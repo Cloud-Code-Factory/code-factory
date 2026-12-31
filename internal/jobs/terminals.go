@@ -21,7 +21,6 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 	"github.com/Cloud-Code-Factory/code-factory/internal/window"
-	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
 // UnknownRepo is a repo name the config doesn't have.
@@ -510,7 +509,7 @@ func (m *Manager) terminalWindows(ctx context.Context, alias string) ([]tmux.Win
 	ws, err := tm.Windows(ctx, sessions.TmuxSession)
 	if err != nil {
 		if tm.Unreachable(err) {
-			m.Reach.Note(alias, workers.UnreachableError{Msg: err.Error()})
+			m.Reach.Note(alias, m.Workers.Unreachable(alias, err))
 		}
 		return nil, false
 	}

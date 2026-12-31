@@ -13,6 +13,9 @@ worker.
 Keep the Sprite's idle suspend on (`auto_idle`, with `--idle-timeout 1h` as in step 2 of [its setup](#set-up-a-sprite-as-a-worker)), so it sleeps once its
 jobs are done.
 
+A Sprite that reaches its monthly spend limit is stopped by Fly: see [Stopped at its spend
+limit](/docs/worker-troubleshooting/#stopped-at-its-spend-limit).
+
 ## Set up a Sprite as a worker
 
 A Sprite needs no SSH server or key copy: Fly runs SSH for it, and its default image already has tmux, git, gh and

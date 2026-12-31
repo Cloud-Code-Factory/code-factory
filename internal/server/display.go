@@ -297,7 +297,7 @@ const (
 )
 
 // displaySummary is GET /api/display: what the wall display shows, from what code-factory holds already. Reading it
-// starts no work: no GitHub or tmux read, no job, no worker check and no connection to a worker. The one thing it reads is
+// starts no work: no GitHub, tmux or Code Factory Cloud read, no job, no worker check and no connection to a worker. The one thing it reads is
 // this machine's own CPU and memory, without a process listing. Only when its address last did is kept, in memory.
 func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
 	now := time.Now()
@@ -326,9 +326,10 @@ func (s *Server) display(now time.Time, on string) Display {
 		}
 		d.Accounts = append(d.Accounts, v)
 	}
+	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
 		health := s.workerHealth(wk)
-		v := DisplayWorker{Name: wk.Alias, Health: health}
+		v := DisplayWorker{Name: wk.Alias, Health: health, UsageCents: usage[wk.Alias]}
 		if health == "ok" {
 			v.Figures = s.displayWorkerFigures(wk.Alias, now)
 		}

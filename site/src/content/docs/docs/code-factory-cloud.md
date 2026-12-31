@@ -224,10 +224,15 @@ This is separate from Claude usage: a job on a cloud worker runs on your own Cla
 toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
 this Mac.
 
-Each cloud worker's line in **Settings › Workers** shows its usage this month, such as **$18.40 this month**. **Settings
-› Cloud** shows the total against your **spend cap**, the monthly limit on cloud worker charges (**$23.15 of
-$50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are read
-from your account while Settings is open, and again before each job starts on a cloud worker.
+Each cloud worker's usage this month, such as **$18.40 this month**, is on its line in **Settings › Workers**, in a
+phone's [Overview](/docs/using-the-console/#the-overview-tab) and at the foot of a [wall display](/docs/wall-display/),
+where anyone who can see the screen can read it. Every device you let in sees it, at every level of remote access. This
+Mac reads it about every 5 minutes, and while Settings is open on it. When a read fails, the last amount stays for up to an
+hour. An amount that isn't known, as while you are signed out, is left out.
+
+**Settings › Cloud**, on this Mac only, shows the total against your **spend cap**, the monthly limit on cloud worker
+charges (**$23.15 of $50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are
+read from your account while Settings is open, and again before each job starts on a cloud worker.
 
 ### A cloud worker takes no jobs
 
@@ -246,6 +251,9 @@ No new job starts there meanwhile, by Auto or by **Start**. Jobs already running
 but the spend cap this Mac can't reach them until you put it right. New ones go to the next kind that is on in their
 repo's [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), your own workers or this Mac, which none of this
 affects, and wait in the queue when there is none.
+
+A cloud worker can also be [stopped at its spend limit](/docs/worker-troubleshooting/#stopped-at-its-spend-limit). It then
+shows **Unreachable**, saying so, and can be used again next month, or once you raise your spend cap on **Your account**.
 
 If only one repo's jobs never go to cloud workers, the [Code Factory GitHub App](#the-code-factory-github-app) isn't
 installed on it.

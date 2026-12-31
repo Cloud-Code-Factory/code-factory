@@ -435,6 +435,13 @@ func TestRunErrorsAndUnreachable(t *testing.T) {
 	if told != 6 {
 		t.Errorf("Refused was told of %d refusals, want 6", told)
 	}
+	spent := &Tmux{Bin: bin, Over: ssh("echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1")}
+	if _, err := spent.Run(ctx, "has-session"); !spent.Unreachable(err) || Gone(err) || !workersAgree(err) {
+		t.Errorf("a Sprite stopped at its spend limit: %v", err)
+	}
+	if s := spent.PaneState(ctx, "%1"); s != StateNotResponding {
+		t.Errorf("a pane on a Sprite stopped at its spend limit is %q", s)
+	}
 	says := &Tmux{Bin: bin, Over: ssh("echo 'SSH session rejected: rate_limited'; exit 1")}
 	if _, err := says.Run(ctx, "has-session"); err == nil || says.Unreachable(err) {
 		t.Errorf("a command that prints the same words: %v", err)

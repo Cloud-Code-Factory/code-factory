@@ -17,6 +17,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/uses"
 )
 
@@ -380,6 +381,36 @@ func TestALoginOnAWorkerIsKeptApartAndChecksTheWorker(t *testing.T) {
 	}
 	if st := m.CancelAt(b); st.Phase != login.Failed || !strings.Contains(st.Error, "canceled") {
 		t.Errorf("Cancel on studio: %+v", st)
+	}
+}
+
+// A sign-in on a Sprite stopped at its spend limit says so; a command that ran and ended with the same words is one that
+// failed, and the mark that it ran isn't shown.
+func TestASignInOnASpriteStoppedAtItsSpendLimit(t *testing.T) {
+	const spent = "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2\nexit 1\n"
+	for name, c := range map[string]struct {
+		script  string
+		stopped bool
+	}{
+		"stopped":            {spent, true},
+		"stopped, warned":    {"echo 'a warning' >&2\n" + spent, true},
+		"a command that ran": {sshrefusal.RanScript + spent, false},
+	} {
+		ssh, _, _ := fakeClaude(t, c.script)
+		m := manager(ssh)
+		var mu sync.Mutex
+		var asked []string
+		m.Remote = remote(ssh, &asked, &mu)
+		m.Stopped = func(worker string, _ sshrefusal.Error) string { return worker + " is stopped" }
+		tg := login.Target{Worker: "mini"}
+		if _, err := m.StartAt(tg); err != nil {
+			t.Fatal(err)
+		}
+		st := waitPhaseAt(t, m, tg, login.Failed)
+		if (st.Error == "mini is stopped") != c.stopped || strings.Contains(st.Error, "code-factory:") {
+			t.Errorf("%s: %q", name, st.Error)
+		}
+		m.Close()
 	}
 }
 

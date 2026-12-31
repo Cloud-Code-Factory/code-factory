@@ -96,11 +96,14 @@ type Manager struct {
 	// Worker is which worker an alias is now (uses.Uses.Now): one added again under it has none of the old one's logins.
 	Worker uses.Now
 	// Remote is the command that runs `claude auth login` for configDir on the worker: over the worker's ssh
-	// connection (workers.SSH.Cmd), the folder made there when missing, its stdin and output claude's. nil: no login
+	// connection (workers.SSH.Cmd), after sshrefusal.RanScript, the folder made there when missing, its stdin and output claude's. nil: no login
 	// runs on a worker.
 	Remote func(ctx context.Context, worker, configDir string) *exec.Cmd
 	// RemoteToken is Remote for a GitHub sign-in with a token, which the command reads as its input's first line.
 	RemoteToken func(ctx context.Context, worker string) *exec.Cmd
+	// Stopped is what is said of a worker that is stopped at its spend limit (workers.SSH.Stopped); nil: what
+	// sshrefusal.Error.Stopped says.
+	Stopped func(worker string, refused sshrefusal.Error) string
 	// OnWorkerSignedIn is OnSignedIn for a login on a worker: the worker's readiness check.
 	OnWorkerSignedIn func(worker, configDir string)
 
@@ -227,7 +230,8 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	cmd.WaitDelay = 2 * time.Second
 	r := &run{st: State{Worker: t.Worker, ConfigDir: t.ConfigDir, Phase: Starting, Token: token != ""}, token: token, cancel: cancel, endUse: endUse, done: make(chan struct{})}
 	w := &output{m: m, r: r}
-	cmd.Stdout, cmd.Stderr = w, w
+	out := &sshrefusal.RanWriter{W: w}
+	cmd.Stdout, cmd.Stderr = out, out
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()
@@ -261,12 +265,21 @@ func (m *Manager) start(t Target, token string) (State, error) {
 	if token != "" {
 		_, _ = io.WriteString(stdin, token+"\n") // a command that is gone already says why itself
 	}
-	go m.wait(cmd, ctx, r, noLink)
+	go m.wait(cmd, ctx, r, out, noLink)
 	return r.st, nil
 }
 
-func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.Timer) {
+// stopped is Stopped, or without one what it stands for.
+func (m *Manager) stopped(worker string, refused sshrefusal.Error) string {
+	if m.Stopped != nil {
+		return m.Stopped(worker, refused)
+	}
+	return refused.Stopped(worker)
+}
+
+func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, w *sshrefusal.RanWriter, noLink *time.Timer) {
 	err := cmd.Wait()
+	w.Flush()
 	noLink.Stop()
 	m.mu.Lock()
 	why := r.why
@@ -275,9 +288,15 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 	}
 	r.cancel()
 	_ = r.stdin.Close()
-	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil &&
-		(cmd.ProcessState.ExitCode() == 255 || !cmd.ProcessState.Success() && sshrefusal.Said(Strip(string(r.out)))) {
-		why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
+	stopped := false // at its spend limit
+	if why == "" && r.st.Worker != "" && cmd.ProcessState != nil && !cmd.ProcessState.Success() {
+		refused, ok := sshrefusal.In("", Strip(string(r.out)))
+		ok = ok && !w.Ran
+		if stopped = ok && refused.SpendLimit; stopped {
+			why = m.stopped(r.st.Worker, refused)
+		} else if ok || cmd.ProcessState.ExitCode() == 255 {
+			why = "ssh " + r.st.Worker + " didn't get through" // what ssh said follows
+		}
 	}
 	why = failure(m.command(), err, cmd.ProcessState, why)
 	r.st.Code = "" // of no more use
@@ -294,7 +313,7 @@ func (m *Manager) wait(cmd *exec.Cmd, ctx context.Context, r *run, noLink *time.
 				why = "GitHub refused the token"
 			}
 		}
-		if last := lastLines(out); last != "" {
+		if last := lastLines(out); last != "" && !stopped {
 			why += ": " + last
 		}
 		r.endUse()

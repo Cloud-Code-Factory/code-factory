@@ -635,6 +635,9 @@ type WorkerHealth struct {
 	Worker string `json:"worker"`
 	Kind   string `json:"kind" tstype:"'cloud' | 'own'"` // a cloud worker, or the operator's own (workerKind)
 	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	// UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+	// isn't known, which isn't the same as 0, and for the operator's own workers.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -693,8 +696,7 @@ type WorkerView struct {
 	// Unavailable says why a cloud worker takes no job now: this Mac signed out of Code Factory Cloud, the
 	// account not including cloud workers, or its spend cap reached. "" when it can.
 	Unavailable string `json:"unavailable,omitempty"`
-	// UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-	// console only.
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
 	UsageCents *int64 `json:"usageCents,omitempty"`
 	// SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
 	SettingUp bool `json:"settingUp,omitempty"`
@@ -954,6 +956,8 @@ type DisplayWorker struct {
 	Name    string          `json:"name"`
 	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 	Figures *DisplayFigures `json:"figures,omitempty"`
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

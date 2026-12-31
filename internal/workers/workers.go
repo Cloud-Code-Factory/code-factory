@@ -259,7 +259,27 @@ func (c *capped) Write(p []byte) (int, error) {
 // UnreachableError too. Output past OutputCap stops the script and fails the call, naming the worker and the cap: the
 // worker answered, so it isn't an UnreachableError.
 func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader) ([]byte, error) {
-	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, script, false) })
+	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, sshrefusal.RanScript+script, false) })
+}
+
+// Unreachable is err, which IsUnreachable is true of, from any command to alias, as an UnreachableError. Of a Sprite
+// stopped at its spend limit it says what Stopped does.
+func (s SSH) Unreachable(alias string, err error) UnreachableError {
+	var refused sshrefusal.Error
+	if errors.As(err, &refused) && refused.SpendLimit {
+		return UnreachableError{s.Stopped(alias, refused)}
+	}
+	return UnreachableError{err.Error()}
+}
+
+// Stopped is that alias, a Sprite, is stopped at its spend limit, which refused says, and what the operator can do: for a
+// cloud worker, whose Fly organization isn't theirs, not what Fly says.
+func (s SSH) Stopped(alias string, refused sshrefusal.Error) string {
+	if s.cloud(alias) {
+		return alias + " is stopped at its spend limit for this month: it can be used again next month, " +
+			"or once you raise your spend cap on your Code Factory Cloud account page"
+	}
+	return refused.Stopped(alias)
 }
 
 // run is RunWith for the command make gives.
@@ -281,12 +301,13 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 	if stdout.over {
 		return out, fmt.Errorf("on %s: its output passed the cap of %d MiB, so the command was stopped", alias, OutputCap>>20)
 	}
-	if refused, ok := sshrefusal.In(stdout.buf.String(), stderr.String()); ok && ctx.Err() == nil {
-		return nil, UnreachableError{fmt.Sprintf("ssh %s: %v", alias, refused)}
+	said, ran := sshrefusal.CutRan(stderr.String())
+	if refused, ok := sshrefusal.In(stdout.buf.String(), said); ok && !ran && ctx.Err() == nil && (err != nil || !refused.SpendLimit) {
+		return nil, s.Unreachable(alias, fmt.Errorf("ssh %s: %w", alias, refused))
 	}
 	if err != nil {
 		var exit *exec.ExitError
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(said)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			// No answer in time: a connection that dropped without a word (the worker asleep, the network gone).
 			return out, UnreachableError{fmt.Sprintf("ssh %s: no answer in time", alias)}

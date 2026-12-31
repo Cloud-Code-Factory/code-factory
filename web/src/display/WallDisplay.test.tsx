@@ -250,6 +250,22 @@ describe("CPU and memory on the wall display", () => {
     expect(graphs()).toEqual([]);
   });
 
+  it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
+    const cloud: Partial<Display> = {
+      workers: [
+        { name: "forge", health: "ok", figures: { cpu: 23, memory: 58 }, usageCents: 1840 },
+        { name: "anvil", health: "problem", usageCents: 0 },
+        { name: "mini", health: "ok", figures: { cpu: 5, memory: 40 } },
+      ],
+      workerCount: 3,
+    };
+    await open(cloud);
+    expect(workers().map((r) => r.textContent)).toEqual(["forge CPU 23% mem 58% $18.40 this month", "anvil problem $0.00 this month", "mini CPU 5% mem 40%"]);
+    cleanup();
+    await open({ ...cloud, graph });
+    expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent(/Memory 58% \$18\.40 this month$/);
+  });
+
   it("draws the last half hour of the worker it is on, with a gap where there were no figures", async () => {
     await open({ ...machines, graph });
     const own = screen.getByRole("region", { name: "forge, the last 30 minutes" });
