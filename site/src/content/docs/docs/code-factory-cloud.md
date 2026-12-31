@@ -34,7 +34,7 @@ instead:
   App](#the-code-factory-github-app) is installed on, with **Select repos**, and a link to the
   [guide to setting one up](/docs/set-up-a-cloud-worker/)
 
-![The console's Cloud settings: an account without the relay that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos they run jobs for, with Select repos](../../../assets/shots/cloud-settings.png)
+![The console's Cloud settings: an account with its relay hostname, up to 3 cloud workers at once, their usage this month against a $50 spend cap, and the repos they run jobs for, with Select repos](../../../assets/shots/cloud-settings.png)
 
 On a remote device, the tab shows only while this Mac is signed in, and only links to **Your account** and **Service
 status**: a remote device can't sign this Mac in or out.

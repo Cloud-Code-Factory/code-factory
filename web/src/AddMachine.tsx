@@ -145,8 +145,8 @@ function AddCloudWorker({ limit, onAdd }: { limit: number; onAdd: (name: string)
   return (
     <form aria-label="Add cloud worker" onSubmit={submit}>
       <p>
-        A cloud worker is one Code Factory Cloud runs for you, billed by use: no machine, SSH key or ~/.ssh/config entry
-        to set up. Your account includes up to {limit}.
+        A cloud worker is one Code Factory Cloud runs for you, billed by subscription plus usage: no machine, SSH key or
+        ~/.ssh/config entry to set up. Your account includes up to {limit}.
       </p>
       <Field label="Name">
         {(id) => (

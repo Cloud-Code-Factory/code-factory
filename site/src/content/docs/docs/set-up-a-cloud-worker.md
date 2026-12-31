@@ -29,7 +29,7 @@ Do all of it in the console on this Mac: a remote device can't sign in, or add a
 **It worked when** the tab shows your GitHub login and, beside **Cloud workers**, how many you may have, such as **Up to 3 at
 once**. If it says **Not included**, your account doesn't have them: change your plan on **Your account**.
 
-![The Cloud tab once signed in as sam: Your account and Sign out, Cloud workers up to 3 at once, and No repos yet with Select repos beside it](../../../assets/shots/cloud-worker-signed-in.png)
+![The Cloud tab once signed in as sam: Your account and Sign out, the relay hostname, Cloud workers up to 3 at once, and No repos yet with Select repos beside it](../../../assets/shots/cloud-worker-signed-in.png)
 
 ## 2. Connect GitHub
 
