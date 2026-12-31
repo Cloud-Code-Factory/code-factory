@@ -2,6 +2,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -50,6 +51,31 @@ func TestIdlePromptOnAScreenStillBusyIsntNeedsYou(t *testing.T) {
 	time.Sleep(stopSettle + 5*stopSettleEvery)
 	if got, _ := m.Store.Job(j.ID); got.Status != state.Working {
 		t.Errorf("status %q (%q), want working", got.Status, got.Waiting)
+	}
+}
+
+// A Stop that lists running background tasks is noted on a job still in Needs you too, so an idle_prompt after it is
+// ignored. One there from an earlier idle_prompt has gone on since, and goes back to its step; one there from a prompt
+// is left to the screen check, as the prompt may be a background agent's, still on the screen.
+func TestAStopWithBackgroundTasksWhileInNeedsYouIsNoted(t *testing.T) {
+	for kind, want := range map[string]state.Status{"idle_prompt": state.Working, "permission_prompt": state.NeedsYou, waitScreen: state.NeedsYou} {
+		m, j, _ := busyPane(t)
+		if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
+			x.Status, x.WaitKind, x.Waiting = state.NeedsYou, kind, "waiting"
+			return true
+		}); err != nil {
+			t.Fatal(err)
+		}
+		var stop HookEvent
+		if err := json.Unmarshal([]byte(`{"hook_event_name":"Stop","background_tasks":[{"status":"running"}]}`), &stop); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.Hook(context.Background(), j.ID, j.HookToken, stop); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := m.Store.Job(j.ID); got.Status != want || !got.Background {
+			t.Errorf("%s: status %q, background %v; want %q, true", kind, got.Status, got.Background, want)
+		}
 	}
 }
 

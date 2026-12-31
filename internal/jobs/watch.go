@@ -197,9 +197,10 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		}) bool {
 			return t.Status == "running" || t.Status == "pending"
 		}) {
-			// A session that waited for your answer has had it: this is the end of a turn since.
+			// A session that waited for your answer, or sat at its prompt, has gone on: this is the end of a turn since.
+			// One on a prompt is left to the screen check: that prompt may be a background agent's, still on its screen.
 			if err := m.move(ctx, id, func(x *state.Job) bool {
-				if !awaitsAnswer(*x) {
+				if !awaitsAnswer(*x) && (x.Status != state.NeedsYou || x.WaitKind != "idle_prompt") {
 					return false
 				}
 				x.Status, x.Waiting, x.WaitKind = busyStatus(*x), "", ""
@@ -210,7 +211,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 			// Noted on the job, so the screen check doesn't end the turn on an idle screen that doesn't say the tasks
 			// run (lostStop): the next Stop, once they finished and the session went on, ends it.
 			if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
-				if !busy(x.Status) || x.Background {
+				if !busy(x.Status) && x.Status != state.NeedsYou || x.Background {
 					return false
 				}
 				x.Background = true
@@ -343,8 +344,8 @@ func (m *Manager) endSettle(key string) {
 }
 
 // settleStop reads j's screen, which read busy at a hook (Stop, or idle_prompt), again until it reads otherwise, for
-// up to stopSettle; it returns the state it last read (busy when it never settled) and whether background agents or
-// shells still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
+// up to stopSettle; it returns the state it last read (busy when it never settled) and whether background tasks
+// still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
 func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, running bool) {
 	seen = tmux.StateBusy
 	every := stopSettleEvery
