@@ -172,6 +172,12 @@ starting the same work, and tells anyone looking at the issue that a job has it.
 The claim comes off, with a comment saying why, when the job is merged, stopped or fails, or when you end one with
 [nothing to build](/docs/concepts/jobs/#nothing-to-build). A stuck merge keeps it, since its session waits for you.
 
+A claim also sets each issue's status on GitHub to **In progress**, so that the issue and your repository boards show
+what is happening. When the claim comes off an issue that is still open, its status goes back to **Todo**, unless
+someone has moved it to a status other than In progress or In review. **In review** is GitHub's own, set when a pull
+request is linked. The status is only for show: Code Factory never reads it to choose work, which goes by the labels. If
+GitHub can't set it, the job goes on as usual.
+
 ### Waiting for a change
 
 When a job's work ends with no pull request, another session would most likely end the same way. So Auto doesn't start

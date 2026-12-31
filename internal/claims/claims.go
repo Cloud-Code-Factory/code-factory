@@ -1,5 +1,6 @@
 // Package claims adds and removes a job's claim on its queue items: the in-progress label and a comment naming the
-// job, so that no other job, repo or hand session takes the same work. It also assigns an issue being triaged to you.
+// job, so that no other job, repo or hand session takes the same work. The issue's status on GitHub follows it, for show
+// (status.go). It also assigns an issue being triaged to you.
 package claims
 
 import (
@@ -25,6 +26,7 @@ const Marker = "<!-- code-factory:claim -->"
 // Claim puts in-progress on each issue, then a comment naming the job (and no folder: the repo may be public). When a label or a comment
 // can't be added, the claim is taken back: the labels already added come off, the comments already posted are
 // deleted, and the error says why. It is Left too when a label couldn't be taken back.
+// Once claimed, the issues' status is In progress (showClaimed).
 func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error {
 	for i, n := range numbers {
 		if err := gh(ctx, "issue", "edit", strconv.Itoa(n), "--repo", r.Name, "--add-label", r.Labels.InProgress); err != nil {
@@ -41,6 +43,7 @@ func Claim(ctx context.Context, r config.Repo, numbers []int, job string) error 
 		}
 		posted = append(posted, string(url))
 	}
+	showClaimed(ctx, r, numbers)
 	return nil
 }
 
@@ -62,7 +65,9 @@ func StillOn(err error) []int {
 
 // takeBack takes in-progress off the issues a claim that failed had put it on; Left when it can't.
 func takeBack(ctx context.Context, r config.Repo, numbers []int) error {
-	if left, err := unlabel(ctx, r, numbers); err != nil {
+	left, err := unlabel(ctx, r, numbers)
+	showReleased(ctx, r, without(numbers, left))
+	if err != nil {
 		return Left{left, fmt.Errorf("its claim may still be on: %w", err)}
 	}
 	return nil
@@ -86,6 +91,7 @@ func deleteComments(ctx context.Context, r config.Repo, urls []string) error {
 
 // Release takes in-progress off each issue, with a comment saying why (stopped, failed, merged), and goes on past a
 // failure; the error names each issue GitHub refused, with the first thing it said of it. It is Left when a label stayed.
+// An open issue whose label came off goes back to the status Todo (showReleased).
 func Release(ctx context.Context, r config.Repo, numbers []int, job, why string) error {
 	refused := make([]error, len(numbers))
 	var on []int
@@ -103,6 +109,7 @@ func Release(ctx context.Context, r config.Repo, numbers []int, job, why string)
 			refused[i] = fmt.Errorf("#%d: %w", n, refused[i])
 		}
 	}
+	showReleased(ctx, r, without(numbers, on))
 	err := errors.Join(refused...)
 	if len(on) > 0 {
 		return Left{on, err}
@@ -118,6 +125,7 @@ func releaseBody(job, why string) string {
 // called with each issue whose claim is wholly off, so the caller leaves it out next time. It goes on past a failure.
 func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why string, done func(number int)) error {
 	var errs []error
+	var off []int
 	for _, n := range numbers {
 		_, err := unlabel(ctx, r, []int{n})
 		if err == nil {
@@ -128,7 +136,9 @@ func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why str
 			continue
 		}
 		done(n)
+		off = append(off, n)
 	}
+	showReleased(ctx, r, off)
 	return errors.Join(errs...)
 }
 
@@ -244,6 +254,11 @@ func unlabel(ctx context.Context, r config.Repo, numbers []int) (left []int, fir
 		}
 	}
 	return left, first
+}
+
+// without is numbers but for those in left.
+func without(numbers, left []int) []int {
+	return slices.DeleteFunc(slices.Clone(numbers), func(n int) bool { return slices.Contains(left, n) })
 }
 
 func gh(ctx context.Context, args ...string) error {

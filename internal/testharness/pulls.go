@@ -236,7 +236,7 @@ func (s *Server) CloseIssue(repo string, number int) {
 		_ = json.Unmarshal(raw, &issues)
 		for i, is := range issues[repo] {
 			if is.Number == number {
-				issues[repo][i].State = "CLOSED"
+				issues[repo][i].State, issues[repo][i].Status = "CLOSED", "" // Done
 			}
 		}
 		return issues

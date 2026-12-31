@@ -44,8 +44,10 @@ type Issue struct {
 	RefuseEdits bool `json:"refuseEdits,omitempty"`
 	// IgnoreAssignees leaves its assignees as they are when one is added, with no error, as GitHub does for a login that
 	// can't be assigned in the repo.
-	IgnoreAssignees bool      `json:"ignoreAssignees,omitempty"`
-	Comments        []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
+	IgnoreAssignees bool `json:"ignoreAssignees,omitempty"`
+	// Status is its status's name; empty is Backlog, or Done once closed.
+	Status   string    `json:"status,omitempty"`
+	Comments []Comment `json:"comments,omitempty"` // posted with gh issue comment, kept until deleted
 
 	pr bool // an open pull request, listed among the issues by the REST issues list
 }
@@ -78,6 +80,8 @@ type World struct {
 	// as GitHub does for a field the token or the GitHub version doesn't offer; gh prints the answer, says the
 	// error on stderr and exits 1, as the real one does.
 	GraphQLErrors map[string]string `json:"graphqlErrors"`
+	// StatusFailures makes every query about a repo's issue statuses fail with this message, as on a GitHub without them.
+	StatusFailures map[string]string `json:"statusFailures,omitempty"`
 	// Clones are the folders gh repo clone clones each repo from, by repo name (a worker's checkout, ADR 0007).
 	Clones map[string]string `json:"clones"`
 	// SignInRefused makes GitHub refuse gh's sign-in on the Mac, as one revoked since.
@@ -196,6 +200,10 @@ func Main() {
 		holdHalfway(dir, args[3])
 		repoClone(w, args[2], args[3], args[4:])
 	case len(args) >= 2 && args[0] == "api" && args[1] == "graphql":
+		if setsStatus(args) {
+			setStatuses(dir, w, args[2:])
+			return
+		}
 		graphql(w, me, args[2:])
 	case len(args) >= 2 && args[0] == "api" && slices.Contains(args, "DELETE"):
 		deleteComment(dir, w, args[1:])
@@ -229,7 +237,7 @@ func writes(args []string) bool {
 	case "label", "pr":
 		return args[1] == "create"
 	case "api":
-		return args[1] != "graphql" && (slices.Contains(args, "DELETE") || slices.Contains(args, "POST"))
+		return setsStatus(args) || args[1] != "graphql" && (slices.Contains(args, "DELETE") || slices.Contains(args, "POST"))
 	}
 	return false
 }
@@ -491,7 +499,7 @@ func issueClose(dir string, w World, number string, args []string) {
 	if is.RefuseClose {
 		fail("GraphQL: You can't close this issue right now.")
 	}
-	is.State = "CLOSED"
+	is.State, is.Status = "CLOSED", "" // GitHub makes it Done
 	save(dir, w)
 }
 
@@ -764,7 +772,7 @@ func issuesREST(w World, m []string, paginate bool) {
 }
 
 // graphql answers the GraphQL queries code-factory makes: a repo's open pull requests (openPulls), those whose review is
-// requested from Me (reviewSearch), those from a branch (branchPulls), one pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
+// requested from Me (reviewSearch), those from a branch (branchPulls), its issues' statuses (issueStatuses), one pull request (onePull), and its open issues, each with its sub-issue summary (total, and closed as completed) and its parent, all on one page. The variables come as -F owner=O -F name=N, or with -f.
 func graphql(w World, me string, args []string) {
 	f := flags(slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--paginate" }), "-f", "-F", "--hostname")
 	vars := map[string]string{}
@@ -779,6 +787,10 @@ func graphql(w World, me string, args []string) {
 	query := vars["query"]
 	if strings.Contains(query, "isArchived") {
 		repoDetails(w, me, vars["owner"]+"/"+vars["name"])
+		return
+	}
+	if strings.Contains(query, "planningStatuses") {
+		issueStatuses(w, vars["owner"]+"/"+vars["name"], query)
 		return
 	}
 	if strings.Contains(query, "viewerPermission") {
