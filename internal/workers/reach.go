@@ -3,6 +3,7 @@ package workers
 import (
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 )
@@ -25,9 +26,12 @@ type failedReads struct {
 	msg string
 }
 
-// readsFailing is how many reads in a row fail before it is said (ReadsFailing): with one every 2 seconds, about 10
+// failingAfter is how many reads in a row fail before it is said (ReadsFailing): with one every 2 seconds, about 10
 // seconds, so a passing failure isn't.
-const readsFailing = 5
+const failingAfter = 5
+
+// maxReadError is the most of a failed read's error kept, in bytes: it may quote a whole line of what the worker said.
+const maxReadError = 300
 
 // answers is the run of answers a worker has given since it last came back.
 type answers struct {
@@ -59,6 +63,9 @@ func (r *Reach) Note(alias string, err error) (changed bool) {
 	defer r.mu.Unlock()
 	now := time.Now()
 	st := r.m[alias]
+	if IsUnreachable(err) {
+		delete(r.unread, alias) // reads before an outage and after it aren't in a row
+	}
 	if err == nil || !IsUnreachable(err) {
 		run := r.up[alias]
 		run.last = now
@@ -145,7 +152,11 @@ func (r *Reach) NoteRead(alias string, err error) {
 	if r.unread == nil {
 		r.unread = map[string]failedReads{}
 	}
-	r.unread[alias] = failedReads{n: r.unread[alias].n + 1, msg: err.Error()}
+	msg := err.Error()
+	if len(msg) > maxReadError {
+		msg = strings.ToValidUTF8(msg[:maxReadError], "") + "…"
+	}
+	r.unread[alias] = failedReads{n: r.unread[alias].n + 1, msg: msg}
 }
 
 // ReadsFailing is whether reads of what alias's jobs do keep failing though it answers, and why the last did.
@@ -156,7 +167,7 @@ func (r *Reach) ReadsFailing(alias string) (msg string, failing bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	f := r.unread[alias]
-	return f.msg, f.n >= readsFailing
+	return f.msg, f.n >= failingAfter
 }
 
 // KeepReads drops the failed reads of every worker but those in aliases: the others have nothing left to read.

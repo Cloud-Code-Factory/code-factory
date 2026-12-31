@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/tmux"
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
 
@@ -89,5 +90,23 @@ func TestASignInCommandGetsThroughWhateverItsFolder(t *testing.T) {
 		if want := dir + "|auth|login|"; err != nil || string(out) != want {
 			t.Errorf("%s: %q %v, want %q", dir, out, err, want)
 		}
+	}
+}
+
+// What is typed into a worker's terminal fits in one argument on Linux (128 KiB), were it all apostrophes, the longest.
+func TestTypedTextFitsAWorkersCommandLine(t *testing.T) {
+	s := workers.SSH{Bin: "true", ControlDir: filepath.Join(t.TempDir(), "ctl")}
+	longest, typed := 0, 0
+	tm := tmux.Tmux{Bin: "tmux", Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {
+		cmd := s.Cmd(ctx, "box", script, tty)
+		longest = max(longest, len(cmd.Args[len(cmd.Args)-1]))
+		typed++
+		return cmd
+	}}
+	if err := tm.Type(context.Background(), "%1", []byte(strings.Repeat("'", 32<<10))); err != nil {
+		t.Fatal(err)
+	}
+	if typed < 2 || longest >= 128<<10 {
+		t.Errorf("%d commands, the longest %d bytes", typed, longest)
 	}
 }

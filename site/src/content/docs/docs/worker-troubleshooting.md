@@ -8,8 +8,8 @@ line. Then go to what you see:
 
 - **[Needs you](#needs-you)**: something stops all its jobs, such as a missing tool or a [locked
   Keychain](#keychain-locked-macos-workers).
-- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, or the connection uses
-  [outdated encryption](#outdated-encryption).
+- **[Ready, with a warning](#ready-with-a-warning)**: something holds back some repos' jobs, its [jobs can't be
+  read](#jobs-that-cant-be-read), or the connection uses [outdated encryption](#outdated-encryption).
 - **[Unreachable](#unreachable)**, or a job with a **worker unreachable** badge: SSH doesn't connect, sometimes [though it
   does from a terminal](#no-route-to-host-but-ssh-works-in-a-terminal).
 - **[Asleep](#asleep)**: a Fly Sprite with nothing running there.

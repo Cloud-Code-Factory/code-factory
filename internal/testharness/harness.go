@@ -729,7 +729,7 @@ func (s *Server) Confirm() {
 // <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
 // <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
-// (Server.WorkerKex).
+// (Server.WorkerKex). While <WorkerHome>/../full exists (Server.WorkerReadsFail), a command that makes a temporary file fails.
 //
 // It refuses a command as a Fly Sprite's SSH side does, which checks its quotes before running it: a backslash escapes what
 // comes after it, in single quotes too, where a shell takes it as it is, and quotes left open are an invalid_command. Tried
@@ -776,6 +776,9 @@ if ! printf '%s\n' "$*" | LC_ALL=C awk '{
 } END { exit open != "" }'; then
 	echo "SSH exec failed: invalid_command" >&2
 	exit 1
+fi
+if [ -e "$FAKE_WORKER_HOME/../full" ]; then
+	case "$*" in *mktemp*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
 fi
 HOME="$FAKE_WORKER_HOME"; FAKE_ON_WORKER=1; export HOME FAKE_ON_WORKER
 cd "$HOME" || exit 255
@@ -866,6 +869,22 @@ func (s *Server) WorkerDown(down bool) {
 		return
 	}
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerReadsFail makes the reads of what the fake worker's jobs do fail there, as on a full disk, or work again: the
+// worker still answers (Options.FakeWorker).
+func (s *Server) WorkerReadsFail(fail bool) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "full")
+	var err error
+	if fail {
+		err = os.WriteFile(f, nil, 0o600)
+	} else {
+		err = os.Remove(f)
+	}
+	if err != nil {
 		s.t.Fatal(err)
 	}
 }

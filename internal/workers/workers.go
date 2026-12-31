@@ -206,15 +206,15 @@ func (s SSH) cmd(ctx context.Context, alias, script string, tty bool, ctl string
 // underSh is the command line that runs script with /bin/sh, whatever the shell that reads it. A worker's login shell may
 // be any, and before it a Fly Sprite's SSH side refuses a line whose quotes it takes to be unbalanced (invalid_command):
 // both it and fish read a backslash before a quote in single quotes as an escape, which sh doesn't, and csh takes no
-// newline or ! there. So none of these is in the line: each quote, backslash, ! and byte that isn't printable ASCII goes as
-// \0 and its three octal digits, which the first sh's printf turns back. The rest stays as it is, to be read in ps and a
+// newline or ! there. So none of these is in the line: each quote, backslash, !, % and byte that isn't printable ASCII goes as
+// a backslash and its three octal digits, which the first sh's printf, whose format it is, turns back. The rest stays as it is, to be read in ps and a
 // log. The second sh runs the script as sh -c alone would, its input and terminal untouched.
 func underSh(script string) string {
 	var b strings.Builder
-	b.WriteString(`/bin/sh -c 'exec /bin/sh -c "$(printf %b "$1")"' sh '`)
+	b.WriteString(`/bin/sh -c 'exec /bin/sh -c "$(printf "$1")"' sh '`)
 	for i := range len(script) {
-		if c := script[i]; c < ' ' || c > '~' || strings.IndexByte(`'"\!`, c) >= 0 {
-			fmt.Fprintf(&b, `\0%03o`, c)
+		if c := script[i]; c < ' ' || c > '~' || strings.IndexByte(`'"\!%`, c) >= 0 {
+			fmt.Fprintf(&b, `\%03o`, c)
 		} else {
 			b.WriteByte(c)
 		}

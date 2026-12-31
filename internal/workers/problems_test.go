@@ -196,6 +196,13 @@ func TestReadsThatKeepFailingAreAProblem(t *testing.T) {
 	if r := last(); r.Status != workers.Unreachable || len(r.Problems) != 0 {
 		t.Errorf("unreachable: %+v", r)
 	}
+	m.Reach.Note("mini", nil)
+	fail(4)
+	wantProblems(t, last()) // those before the outage don't count
+	m.Reach.NoteRead("mini", errors.New(strings.Repeat("é", 5000)))
+	if ps := last().Problems; len(ps) != 1 || len(ps[0].Error) > 310 || !strings.HasSuffix(ps[0].Error, "é…") {
+		t.Errorf("a long error: %+v", ps)
+	}
 }
 
 // A remote device gets each problem, but no login and no command.
