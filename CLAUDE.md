@@ -40,15 +40,16 @@ Those run on Linux. The `Mac tests` workflow (`.github/workflows/mac-tests.yml`)
 
 ### Site docs
 
-The public site's pages (Home, the product page at `/`, whose words are in `site/src/home.ts` and layout in `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`, served under `/docs/`; ADR 0004) describe what users see, so a PR that changes what users see updates the matching page in the same PR. Which page:
+The public site's pages (Home, the product page at `/`, whose words are in `site/src/home.ts` and layout in `site/src/pages/index.astro`, Pricing, the product page at `/pricing/`, whose words are in `site/src/pricing.ts` and layout in `site/src/pages/pricing/index.astro`, and the docs pages in `site/src/content/docs/docs/`, served under `/docs/`; ADR 0004) describe what users see, so a PR that changes what users see updates the matching page in the same PR. Which page:
 
 - **Overview**: the main ideas, and the links by task. **Install**: requirements, installing, first launch. **Prepare your work**: the workflow plugin, adding and setting up a repo, labels, specs, tickets and triage.
 - **The queue**, **Jobs and sessions**, **Terminals** (blank, triage and review), **Merging**, **Accounts and usage**: each its own subject.
 - **Using the console**: the side panel, windows, images, installing it, phones, push notifications.
 - **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
 - **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the By hand on menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.
-- **Code Factory Cloud**: everything that needs it, which isn't available yet; other pages keep at most a sentence that says so and a link, except Reference, which has its commands and fields, and the next page. **Set up a cloud worker**: the steps from signing in to a first job on one, with a picture of each; what isn't a step stays on Code Factory Cloud.
+- **Code Factory Cloud**: everything that needs it, which isn't available yet; other pages keep at most a sentence that says so and a link, except Reference, which has its commands and fields, **Pricing**, and the next page. **Set up a cloud worker**: the steps from signing in to a first job on one, with a picture of each; what isn't a step stays on Code Factory Cloud.
 - **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: a common problem and its fix.
+- **Pricing**: what is free, and what Code Factory Cloud costs (ADR 0023). It is the one home for prices: no other page states one, only links to it.
 - Home, when something it says stops being true.
 
 Revise what the page says rather than only adding to it: rewrite or cut what the change makes wrong, repeated or needless. Each fact has one home, and other pages link to it. A new page goes in the sidebar (`site/src/site-settings.mjs`) and in this list; a heading that moves or is renamed gets an entry in `site/src/moved-sections.ts`.

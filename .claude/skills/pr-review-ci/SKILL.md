@@ -129,8 +129,8 @@ moved into a plugin skill, or a repo-specific rule moved into code-factory's con
 
 **Site docs** (the `CLAUDE.md` section of that name): when the diff changes something users see that
 one of the pages that section lists covers, the pages about workers included, and doesn't touch that
-page in `site/src/content/docs/docs/` (or Home, whose words are in `site/src/home.ts`, when it's what
-Home says that changed), that is a clear rule break: name the behavior that changed and the page that
+page in `site/src/content/docs/docs/` (or Home or Pricing, whose words are in `site/src/home.ts` and
+`site/src/pricing.ts`, when it's what they say that changed), that is a clear rule break: name the behavior that changed and the page that
 should have changed with it. So is text added to a page that leaves what the change made wrong
 standing there, or that repeats a fact another page is the home of instead of linking to it: name
 both places. A change to how the console page (`web/`) looks, with no new screenshots from

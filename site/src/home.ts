@@ -23,6 +23,9 @@ export const macOnly = "Mac only: macOS 13 or later, on Apple silicon or Intel."
 
 export const installGuide = "/docs/install/";
 
+// The pricing page, whose words are in pricing.ts: the one home for prices.
+export const pricingPage = "/pricing/";
+
 // The docs' overview.
 export const docsOverview = "/docs/";
 
@@ -92,7 +95,7 @@ ${summary}
 ${installCommand}
 \`\`\`
 
-${cost} ${macOnly} [Read the install guide](${url(installGuide)})
+${cost} [See pricing](${url(pricingPage)}). ${macOnly} [Read the install guide](${url(installGuide)})
 
 ## How it works
 

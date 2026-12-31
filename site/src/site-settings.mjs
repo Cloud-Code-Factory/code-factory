@@ -1,7 +1,7 @@
 // @ts-check
 // The site's title, summary and sidebar, shared by astro.config.mjs (which hands them to Starlight) and the endpoints
 // that write /llms.txt and each page's Markdown copy, so a page added to the sidebar gets both with no further
-// changes. Home isn't a docs page: what it says is in src/home.ts.
+// changes. Home and Pricing aren't docs pages: what they say is in src/home.ts and src/pricing.ts.
 
 export const title = "Code Factory";
 

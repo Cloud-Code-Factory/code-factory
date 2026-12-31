@@ -10,11 +10,12 @@ no cloud worker to add. Until it opens, the console and the menu bar app show no
 :::
 
 **Code Factory Cloud** is Code Factory's hosted service. Code Factory itself is free and needs no account; an account
-with Code Factory Cloud adds what is paid:
+with Code Factory Cloud adds what is paid ([Pricing](/pricing/) has the prices):
 
 - **[The Relay level](#the-relay-level)**, by subscription: the console from anywhere, with no port opened on your
   router.
-- **[Cloud workers](#cloud-workers)**, billed by use: machines that run jobs, with none of your own to set up.
+- **[Cloud workers](#cloud-workers)**, by a subscription that includes the relay, plus usage: machines that run jobs,
+  with none of your own to set up.
 
 Until this Mac signs in, Code Factory never contacts Code Factory Cloud, and your own workers and the other
 [remote access levels](/docs/remote-access/#the-levels) work without it.
@@ -203,8 +204,8 @@ cap](#billing-usage-and-the-spend-cap) is reached.
 
 ### Billing, usage and the spend cap
 
-A cloud worker is billed by use to your Code Factory Cloud account: what it uses while it runs, not a fixed price per
-worker. It sleeps when it has no jobs, so an idle cloud worker costs little, and [stays awake while it has
+Cloud workers are billed to your Code Factory Cloud account: a monthly subscription, the same however many you have, plus
+what they use while they run ([Pricing](/pricing/) has both). A cloud worker sleeps when it has no jobs, so an idle cloud worker costs little, and [stays awake while it has
 jobs](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs), even with this Mac asleep, so jobs run overnight. Its
 keep-awake token comes from Code Factory Cloud, limited to that one worker, so you need no `fly` login on this Mac.
 
@@ -220,9 +221,11 @@ hour. An amount that isn't known, as while you are signed out, is left out.
 
 ![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
 
-**Settings › Cloud**, on this Mac only, shows the total against your **spend cap**, the monthly limit on cloud worker
-charges (**$23.15 of $50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are
-read from your account while Settings is open, and again before each job starts on a cloud worker.
+**Settings › Cloud**, on this Mac only, shows the total against your **spend cap**, the monthly limit on cloud workers'
+usage (**$23.15 of $50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are
+read from your account while Settings is open, and again before each job starts on a cloud worker. Once the cap is reached,
+no new job starts on a cloud worker until you raise it or the next month begins (see [A cloud worker takes no
+jobs](#a-cloud-worker-takes-no-jobs)).
 
 ### A cloud worker takes no jobs
 
@@ -279,7 +282,7 @@ The [check that a worker can push to a repo](/docs/worker-sign-ins/#repos-it-can
 | | A cloud worker | A worker of your own |
 | --- | --- | --- |
 | **Setting up** | A name and a click, then each account's sign-in | A machine, its address and your SSH key, and its tools ([Add a worker](/docs/add-a-worker/)) |
-| **Cost** | Billed by use to Code Factory Cloud, up to your spend cap | Your own machine, or what your host charges; nothing in Code Factory |
+| **Cost** | A Code Factory Cloud subscription, plus usage up to your spend cap | Your own machine, or what your host charges; nothing in Code Factory |
 | **GitHub** | The Code Factory GitHub App, per job or terminal, ending with it | gh's own sign-in on the worker, for as long as it lasts |
 | **Repos it can reach** | Each job, only its own repo | Whatever its gh sign-in reaches |
 | **Claude accounts** | Your own, signed in on it | Your own, signed in on it |

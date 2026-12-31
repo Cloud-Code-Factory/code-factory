@@ -45,7 +45,7 @@ issue that hasn't been triaged may wait until it is.
   (the template asks). End it with `Closes #<issue>`.
 - `make test` passes: run it once, before you open the pull request. Add tests for what you change.
 - **Site docs:** the public site's pages (Home, whose words are in `site/src/home.ts` and layout in
-  `site/src/pages/index.astro`, and the docs pages in `site/src/content/docs/docs/`) describe what users see, so a
+  `site/src/pages/index.astro`, Pricing, whose words are in `site/src/pricing.ts`, and the docs pages in `site/src/content/docs/docs/`) describe what users see, so a
   pull request that changes what users see updates the matching page in the same pull request. The Site docs section of
   [`CLAUDE.md`](CLAUDE.md#site-docs) lists what each page covers, those about workers included. Revise what the page
   says rather than only adding to it, and keep each fact in one place, with links to it from other pages. Internal
