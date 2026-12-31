@@ -117,11 +117,14 @@ itself awake with `fly sprites keep-awake`, and its jobs keep running while this
   organization's Sprites tokens. Only when `fly` here can't mint one is `SPRITE_TOKEN`, if Code Factory runs with it
   set, copied there instead: jobs on the Sprite can read that file, so prefer the `fly` login over an
   organization-wide token. The token never goes in a log or the console. When the Sprites API refuses three holds in a row (you
-  revoked the token, or it expired), the next job's start has `fly` here mint the Sprite a new one; without a `fly` login
-  here its details have the note (`SPRITE_TOKEN` isn't copied again, as it may be the token refused).
+  revoked the token, or it expired), `fly` here mints the Sprite a new one, while its jobs run, and the loop takes it within
+  a minute. If that fails, or the new token is refused too, Code Factory tries again after 2 minutes, then waits twice as
+  long each time, up to an hour. `SPRITE_TOKEN` isn't copied again, as it may be the token refused.
 
 When the Sprite can't hold itself awake, the worker's details have a note saying so: it stays ready and takes jobs, but a
 job there pauses once this Mac has been asleep for the Sprite's idle timeout, and carries on when it wakes. The note
-shows when `fly` isn't on the Sprite, when the alias's user isn't `NAME--default--ORG`, or when the Sprite has no token
-yet and this Mac can't give it one (`fly` isn't signed in here: run `fly auth login`, and no `SPRITE_TOKEN`). Fix
-that, then click **Check again**.
+shows when `fly` isn't on the Sprite, when the alias's user isn't `NAME--default--ORG`, when the Sprite has no token
+yet and this Mac can't give it one (`fly` isn't signed in here: run `fly auth login`, and no `SPRITE_TOKEN`), or while its
+token is refused and no new one works. Fix
+that, then click **Check again**. For a refused token, that has the Sprite given a new one at once if jobs run there, and the
+note goes once it has worked for a few minutes.

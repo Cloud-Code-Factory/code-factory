@@ -55,6 +55,7 @@ func (m *Manager) noteRefused(alias string, err error) {
 // worker's SSH side may refuse sessions that come too often, so nothing here opens one for each job. No worker waits on
 // another: one still being read is left out of the next round.
 func (m *Manager) WatchWorkers(ctx context.Context, every time.Duration) {
+	defer m.renewing.Wait() // after the reads, which start them
 	var reads sync.WaitGroup
 	defer reads.Wait()
 	var reading sync.Map
@@ -287,9 +288,33 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job, p
 			m.handleGained(ctx, j, c.Spools[i])
 		}
 		m.takeUsage(alias, c.Usage)
+		if len(jobs) > 0 {
+			m.renewHold(ctx, alias, c.HoldRefused)
+		}
 	}
 	m.catchUp(ctx, alias)
 	return c, true
+}
+
+// renewHold gives the Fly Sprite alias, which has live jobs, a new keep-awake token when its last one was refused, as one
+// revoked while no job ran there is, once a job started with it (workers.HoldRenewals says when to try). refused is whether the
+// read of its jobs just now found it marked so. It goes on beside the reads, as a token source may be slow.
+func (m *Manager) renewHold(ctx context.Context, alias string, refused bool) {
+	tried := m.Holds.Read(alias, refused)
+	if tried == nil {
+		return
+	}
+	m.renewing.Go(func() {
+		ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		err := m.Workers.HoldAwake(ctx, alias, m.WorkerSocket)
+		tried(err)
+		if err != nil {
+			slog.Warn("a Fly Sprite's keep-awake token was refused, and it couldn't be given a new one: its jobs pause while the Mac sleeps", "worker", alias, "error", err)
+			return
+		}
+		slog.Info("a Fly Sprite's keep-awake token was refused: it was given a new one", "worker", alias)
+	})
 }
 
 // handleGained handles what j's spool has gained (machine.Gained), up to a part.
