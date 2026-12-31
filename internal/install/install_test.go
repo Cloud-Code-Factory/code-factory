@@ -143,6 +143,25 @@ func TestAFailedInstallNamesItsCommandAndCanBeTriedAgain(t *testing.T) {
 	}
 }
 
+// A Sprite stopped at its spend limit is named as that though ssh warned first, as it may when it opens the connection. A
+// command that ran and ended with the same words is one that failed.
+func TestAnInstallOnAStoppedSpriteWhoseSSHWarnsFirst(t *testing.T) {
+	const says = "echo 'a warning' >&2; echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1"
+	r := newRig(t, "touch ~/ran")
+	r.Cmd = func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "/bin/sh", "-c", says)
+	}
+	r.start(t)
+	if st := r.wait(t, "the end", ended); st.Error != "box is stopped at its spend limit" {
+		t.Errorf("%+v", st)
+	}
+	r = newRig(t, says)
+	r.start(t)
+	if st := r.wait(t, "the end", ended); st.Error != says+" failed (exit 1)" {
+		t.Errorf("a command that ran: %+v", st)
+	}
+}
+
 // The operator's own command of several lines is named by its tools when it fails: its first line may say nothing. What the
 // check after an install still found missing is kept with it.
 func TestAFailedOwnCommandIsNamedByItsTools(t *testing.T) {

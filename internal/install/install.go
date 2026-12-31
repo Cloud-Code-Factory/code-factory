@@ -303,11 +303,12 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	if r.why != "" {
 		return r.why
 	}
-	// Of a stopped Sprite, Fly's answer is all that is said: a command that ran, such as one that reaches another Sprite,
-	// may end with the same words.
+	// Of a stopped Sprite, Fly's answer is all that is said to a command: one that ran, such as one that reaches another
+	// Sprite, may end with the same words. Making the folder never says them, but ssh may warn before them, as it opens the
+	// connection.
 	said := strings.TrimSpace(Text(w.said))
 	refused, never := sshrefusal.In("", said)
-	stopped := never && refused.SpendLimit && !strings.Contains(said, "\n")
+	stopped := never && refused.SpendLimit && (i < 0 || !strings.Contains(said, "\n"))
 	var exit *exec.ExitError
 	switch {
 	case stopped:
