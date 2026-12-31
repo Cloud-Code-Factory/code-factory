@@ -1,5 +1,6 @@
 import type { Job } from "../api";
 import { IssueLinks } from "../IssueLink";
+import { MachineIcon } from "../MachineIcon";
 import { PullRequestLink } from "../Merge";
 import { NotResponding } from "../NotResponding";
 import { duration } from "../sharedWords";
@@ -19,7 +20,7 @@ export function RunningSection({ jobs, now, onOpen }: { jobs: Job[]; now: number
           <OverviewRow
             key={j.id}
             title={j.title}
-            worker={j.worker}
+            icon={<MachineIcon worker={j.worker} />}
             where={
               <>
                 {j.repo} <span className="job-machine">on {j.worker || "the Mac"}</span>

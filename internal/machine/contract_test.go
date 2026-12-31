@@ -49,13 +49,16 @@ type rig struct {
 }
 
 // fakeClaude is the harness's fake claude and its folder, which the test's environment names (FAKE_CLAUDE_DIR), with a
-// forbidden variable set in that environment for a window to leave out.
+// forbidden variable set in that environment for a window to leave out, and no color terminal type or locale, as an app
+// opened from Finder has none.
 func fakeClaude(t *testing.T) (bin, dir string) {
 	bin = filepath.Join(filepath.Dir(testharness.Binary(t)), "claude")
 	dir = t.TempDir()
 	t.Setenv("FAKE_CLAUDE_DIR", dir)
 	t.Setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-	t.Setenv("COLORTERM", "")
+	for _, k := range []string{"COLORTERM", "LC_ALL", "LC_CTYPE", "LANG"} {
+		t.Setenv(k, "")
+	}
 	return bin, dir
 }
 
@@ -171,7 +174,7 @@ esac
 		tmux: &tmux.Tmux{Bin: "tmux", Socket: sock},
 		trips: func() int {
 			b, _ := os.ReadFile(filepath.Join(home, "..", "ssh.log"))
-			return strings.Count(string(b), "/bin/sh -c 'PATH=") // each command over ssh starts so (workers.SSH.Cmd)
+			return strings.Count(string(b), " sh 'PATH=") // each command over ssh starts so (workers.SSH.Cmd)
 		},
 		repo: config.Repo{Name: "acme/widgets", Folder: testharness.GitRepo(t)},
 		base: func(t *testing.T) string { return git(t, src, "rev-parse", "HEAD") },

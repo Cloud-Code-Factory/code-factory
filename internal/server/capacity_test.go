@@ -210,6 +210,25 @@ func TestAWorkerIsHeldThroughItsCapacityTest(t *testing.T) {
 	}
 }
 
+// An SSH session the worker refuses is a lost connection, not a folder that couldn't be made there.
+func TestACapacityTestWhoseSessionIsRefusedLostTheConnection(t *testing.T) {
+	rig, _ := capacityRig(t, box)
+	rig.h.Capacity.Cmd = func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "sh", "-c", refusedSession)
+	}
+	if resp := rig.do("POST", "/api/worker/capacity", testBox); resp.StatusCode != http.StatusOK {
+		t.Fatalf("start: %d %s", resp.StatusCode, refusal(t, resp))
+	}
+	for deadline := time.Now().Add(20 * time.Second); rig.h.Capacity.State("box").Phase != workers.CapacityDone; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("it never ended: %+v", rig.h.Capacity.State("box"))
+		}
+	}
+	if v := rig.h.Capacity.State("box"); !strings.Contains(v.Error, "the connection to box was lost") || !strings.Contains(v.Error, "rate_limited") {
+		t.Errorf("the error is %q", v.Error)
+	}
+}
+
 // macCapacity makes the rig's server one that can test the machine these tests run on, as the Mac, with 8 CPUs and 16 GB: a
 // copy only waits, so a test begun there goes on until it is canceled.
 func macCapacity(t *testing.T, rig *workersRig) (home string) {

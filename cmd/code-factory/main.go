@@ -46,6 +46,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
 	"github.com/Cloud-Code-Factory/code-factory/internal/slowness"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/statusline"
 	"github.com/Cloud-Code-Factory/code-factory/internal/term"
@@ -593,7 +594,11 @@ func start(o options) (*started, error) {
 	h.Jobs.Readiness = monitor.Last
 	// Each worker's figures and memory pressure, read over its connection.
 	remotes := &resources.Remotes{Run: func(ctx context.Context, alias, script string) ([]byte, error) {
-		return ssh.Run(ctx, alias, script)
+		out, err := ssh.Run(ctx, alias, script)
+		if _, ok := cfg.Worker(alias); ok && ctx.Err() == nil && workers.IsUnreachable(err) {
+			h.Jobs.Reach.Note(alias, err) // so no background read asks it again before its backoff is over
+		}
+		return out, err
 	}}
 	h.WorkerResources = remotes
 	operators := o.sshConfig
@@ -626,25 +631,26 @@ func start(o options) (*started, error) {
 		h.Accounts.Recheck(context.Background(), configDir)
 		h.Sched.Kick()
 	}, Remote: func(ctx context.Context, worker, configDir string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.LoginScript(configDir), false)
-	}, OnWorkerSignedIn: checkSignedIn}
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.LoginScript(configDir), false)
+	}, Stopped: ssh.Stopped, OnWorkerSignedIn: checkSignedIn}
 	// A worker signs in to GitHub the same way: gh auth login there, over its connection.
 	h.GitHubLogins = &login.Manager{GitHub: true, Use: h.Use(uses.SignIn), Worker: h.Uses.Now, Remote: func(ctx context.Context, worker, _ string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.GitHubLoginScript(), false)
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.GitHubLoginScript(), false)
 	}, RemoteToken: func(ctx context.Context, worker string) *exec.Cmd {
-		return ssh.Cmd(ctx, worker, workers.GitHubTokenScript(), false)
-	}, OnWorkerSignedIn: checkSignedIn}
+		return ssh.Cmd(ctx, worker, sshrefusal.RanScript+workers.GitHubTokenScript(), false)
+	}, Stopped: ssh.Stopped, OnWorkerSignedIn: checkSignedIn}
 	// An account's first-run setup on a worker is finished in a terminal in Settings.
 	h.FirstRuns = &firstrun.Manager{Worker: h.Uses.Now, Terms: h.Terms, Cmd: ssh.Cmd, Run: ssh.Run, OnFinished: func(worker string) { checkSignedIn(worker, "") }}
 	// What a worker lacks is installed there from Settings, once the operator has seen the commands.
-	h.Installs = &install.Manager{Cmd: ssh.Cmd, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") },
+	h.Installs = &install.Manager{Cmd: ssh.Cmd, Stopped: ssh.Stopped, Use: h.Use(uses.Install), Worker: h.Uses.Now, Plan: h.InstallPlan, OnEnded: func(worker string) { checkSignedIn(worker, "") },
 		Missing: h.ToolsMissing}
 	// A wall display is set up on a worker's own screen the same way.
 	h.RunOnWorker = ssh.Run
 	h.Displays = h.NewDisplays(ssh.Cmd)
+	h.Displays.Stopped = ssh.Stopped
 	// Copies of a built-in workload are run there, or on the Mac itself, to see how many implementers it keeps up with. It
 	// takes no job meanwhile.
-	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Worker: h.Uses.Now, Check: h.CapacityCheck, Dir: o.dir,
+	h.Capacity = &capacity.Manager{Cmd: ssh.Cmd, Stopped: ssh.Stopped, Read: remotes.Pressure, Hold: h.Use(uses.CapacityTest), Worker: h.Uses.Now, Check: h.CapacityCheck, Dir: o.dir,
 		Local:      &capacity.Local{Env: sessions.CleanEnv(os.Environ(), ""), CPUs: runtime.NumCPU(), Memory: resources.System{}.Machine},
 		OnReleased: func(string) { h.Sched.Kick() }}
 	h.Jobs.OnChange = h.Sched.OnChange
@@ -669,8 +675,8 @@ func start(o options) (*started, error) {
 			func(ctx context.Context) { h.Jobs.WatchMacTmux(ctx, o.screenCheck) },
 			// The blank and triage Claude terminals', apart, so a slow one holds no job's up.
 			func(ctx context.Context) { h.Jobs.WatchTerminals(ctx, o.screenCheck) },
-			// The hooks of jobs on workers, from their spools there.
-			func(ctx context.Context) { h.Jobs.WatchSpools(ctx, time.Second) },
+			// The jobs and terminals on workers: their hooks, from their spools there, and their screens.
+			func(ctx context.Context) { h.Jobs.WatchWorkers(ctx, o.screenCheck) },
 			func(ctx context.Context) { h.Sched.Run(ctx, o.refresh) },
 			// The certificate cloud workers are reached with.
 			certs.Watch,
@@ -682,6 +688,8 @@ func start(o options) (*started, error) {
 			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },
+			// What the cloud workers have used this month, read here so a state read never waits on Code Factory Cloud.
+			func(ctx context.Context) { h.WatchCloudUsage(ctx, 15*time.Second) },
 		)
 	}
 	slog.Info("Code Factory started", "port", port, "config", o.cfgPath, "config_status", status.Status,

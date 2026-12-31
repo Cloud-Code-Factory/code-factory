@@ -51,8 +51,8 @@ function useNow(ms: number): number {
 }
 
 // RefreshIcon is two arrows chasing round a circle, drawn as the gear is: about 1em square, in the button's text color,
-// decorative (the button carries the name).
-function RefreshIcon() {
+// decorative (the button carries the name). A disconnected terminal's reconnect button has it too (LiveTerminal.tsx).
+export function RefreshIcon() {
   return (
     <svg
       className="icon"

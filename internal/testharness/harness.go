@@ -150,6 +150,8 @@ type Options struct {
 	GhDelay time.Duration
 	// Refresh is how often the server reads the queues from GitHub; 0 is the harness's Refresh.
 	Refresh time.Duration
+	// ScreenCheck is how often the server reads its sessions' screens, and its workers; 0 is the harness's ScreenCheck.
+	ScreenCheck time.Duration
 	// Listen is the address it is told to listen on; empty is a free loopback port.
 	Listen string
 	// BreakableTmux puts a tmux in front of the real one on the server's PATH, whose calls FailTmux, HangTmux and
@@ -519,6 +521,10 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	if refresh == 0 {
 		refresh = Refresh
 	}
+	screenCheck := o.ScreenCheck
+	if screenCheck == 0 {
+		screenCheck = ScreenCheck
+	}
 	t.Cleanup(func() { killTmux(sock) })
 	plugin := filepath.Join(root, "plugin")
 
@@ -530,7 +536,7 @@ func TryStart(t *testing.T, o Options) (*Server, error) {
 	}
 	s.argv = []string{filepath.Join(bin, "code-factory"), "-config", cfg, "-dir", stateDir, "-listen", listen,
 		"-remote-bind", "127.0.0.1", // remote access, when a test's config turns it on, on loopback only
-		"-tmux-socket", sock, "-screen-check", ScreenCheck.String(), "-refresh", refresh.String(),
+		"-tmux-socket", sock, "-screen-check", screenCheck.String(), "-refresh", refresh.String(),
 		fmt.Sprintf("-choose-folder=%t", o.ChooseFolder)}
 	if o.TmuxLimit > 0 {
 		s.argv = append(s.argv, "-tmux-limit", o.TmuxLimit.String())
@@ -720,9 +726,14 @@ func (s *Server) Confirm() {
 // fakeSSH is the fake worker's ssh (Options.FakeWorker): it takes ssh's options, refuses forwarding of any kind (an
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
-// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off. With -v it
+// <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
-// (Server.WorkerKex).
+// (Server.WorkerKex). While <WorkerHome>/../full exists (Server.WorkerReadsFail), a command that makes a temporary file fails.
+//
+// It refuses a command as a Fly Sprite's SSH side does, which checks its quotes before running it: a backslash escapes what
+// comes after it, in single quotes too, where a shell takes it as it is, and quotes left open are an invalid_command. Tried
+// on a real Sprite (#368): echo 'a\' is refused, and echo 'a\' 'b\' runs.
 const fakeSSH = `#!/bin/sh
 echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
 while [ $# -gt 0 ]; do
@@ -743,11 +754,31 @@ while [ $# -gt 0 ]; do
 done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
+	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
+	cat "$FAKE_WORKER_HOME/../refuse" >&2
+	exit 1
+fi
 if [ -n "$verbose" ]; then
 	echo "debug1: kex: algorithm: $(cat "$FAKE_WORKER_HOME/../kex" 2>/dev/null || echo curve25519-sha256)" >&2
 	echo "debug1: kex: host key algorithm: ssh-ed25519" >&2
 	echo "debug1: kex: server->client cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
 	echo "debug1: kex: client->server cipher: aes128-gcm@openssh.com MAC: <implicit> compression: none" >&2
+fi
+if ! printf '%s\n' "$*" | LC_ALL=C awk '{
+	n = length($0)
+	for (i = 1; i <= n; i++) {
+		c = substr($0, i, 1)
+		if (c == "\\") i++
+		else if (open == "" && (c == "\"" || c == "\047")) open = c
+		else if (c == open) open = ""
+	}
+} END { exit open != "" }'; then
+	echo "SSH exec failed: invalid_command" >&2
+	exit 1
+fi
+if [ -e "$FAKE_WORKER_HOME/../full" ]; then
+	case "$*" in *mktemp*) echo "mktemp: No space left on device" >&2; exit 1 ;; esac
 fi
 HOME="$FAKE_WORKER_HOME"; FAKE_ON_WORKER=1; export HOME FAKE_ON_WORKER
 cd "$HOME" || exit 255
@@ -838,6 +869,54 @@ func (s *Server) WorkerDown(down bool) {
 		return
 	}
 	if err := os.WriteFile(f, nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerReadsFail makes the reads of what the fake worker's jobs do fail there, as on a full disk, or work again: the
+// worker still answers (Options.FakeWorker).
+func (s *Server) WorkerReadsFail(fail bool) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "full")
+	var err error
+	if fail {
+		err = os.WriteFile(f, nil, 0o600)
+	} else {
+		err = os.Remove(f)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerRefuses makes the fake worker refuse every SSH session, as a cloud worker's rate limit does, or take them again:
+// ssh says so on stderr and exits with 1, and the command never runs (Options.FakeWorker).
+func (s *Server) WorkerRefuses(refuse bool) {
+	s.t.Helper()
+	s.refuse(refuse, "SSH session rejected: rate_limited")
+}
+
+// FlySpendLimit is what Fly says of a Sprite stopped at its spend limit.
+const FlySpendLimit = "This Sprite reached its spend limit of $2.00 for December 2026, so it is stopped. To start it now, " +
+	"an org admin can raise the limit above this month's spend, or remove the limit. Otherwise, it can start again on January 1."
+
+// WorkerAtSpendLimit is WorkerRefuses for a Sprite that Fly stopped at its spend limit, or started again.
+func (s *Server) WorkerAtSpendLimit(stopped bool) {
+	s.t.Helper()
+	s.refuse(stopped, "SSH exec failed: "+FlySpendLimit)
+}
+
+// refuse has the fake worker's ssh say says in place of running anything, or run its commands again.
+func (s *Server) refuse(refuse bool, says string) {
+	s.t.Helper()
+	f := filepath.Join(s.WorkerHome, "..", "refuse")
+	if !refuse {
+		if err := os.Remove(f); err != nil && !os.IsNotExist(err) {
+			s.t.Fatal(err)
+		}
+		return
+	}
+	if err := os.WriteFile(f, []byte(says+"\n"), 0o600); err != nil {
 		s.t.Fatal(err)
 	}
 }

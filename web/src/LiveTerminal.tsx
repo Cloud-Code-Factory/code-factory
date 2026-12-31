@@ -3,16 +3,19 @@ import { FitAddon } from "@xterm/addon-fit";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import "./fonts/symbols.css";
-import { useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { addImage } from "./api";
 import { doubleSpace } from "./doubleSpace";
+import { RefreshIcon } from "./Refresh";
 import { statusWord } from "./statusWords";
 import type { Outcome, TerminalProps } from "./Terminal";
 import { ASKED_MS, copyNoticeText, writeOnlyClipboard } from "./terminalClipboard";
 import { type Closed, connectTerminal, type Size } from "./terminalConnection";
 import { filesPasted, isImage, NOT_AN_IMAGE, pastedPath } from "./terminalImages";
 import { attachGestures, FONT_MIN, loadFontSize, saveFontSize } from "./terminalGestures";
-import { afterFailedSetup, imagePlace, targetKey } from "./terminalTarget";
+import { afterFailedSetup, canReconnect, imagePlace, RECONNECT, targetKey } from "./terminalTarget";
+import { TitleBar } from "./TitleBar";
 import { SHIFT_ENTER, type TerminalInput, TouchKeys, useCoarsePointer } from "./TouchKeys";
 
 // A job's session as a live terminal: the server's binary frames are the screen, and what is typed goes back as
@@ -90,6 +93,11 @@ export function LiveTerminal({
   const noticeRef = useRef(copyNotice); // a ref, so a change of it never rebuilds the terminal
   noticeRef.current = copyNotice;
   const [closed, setClosed] = useState<Closed | null>(null);
+  // The reconnect button, in its window's title bar while disconnected; trying is while it connects again, asked to or not.
+  const [trying, setTrying] = useState(false);
+  const titleBar = useContext(TitleBar);
+  const reconnectButton = useRef<HTMLButtonElement>(null);
+  const reconnectRef = useRef<() => void>(() => {});
   // What the last copy came to, while its notice shows. n tells one copy from the next with the same words, so a screen
   // reader hears both.
   const [notice, setNotice] = useState<{ n: number; text: string } | null>(null);
@@ -119,6 +127,8 @@ export function LiveTerminal({
   // the key bar or compose box sends leaves copy mode first, so it reaches the session, not tmux's history.
   const sendRef = useRef<(data: string) => boolean>(() => false);
   const coarse = useCoarsePointer();
+  const coarseRef = useRef(coarse);
+  coarseRef.current = coarse;
   const fullStopRef = useRef(false); // whether two quick spaces type a full stop; a ref, as noticeRef is
   fullStopRef.current = claude && coarse;
   const [input] = useState<TerminalInput>(() => ({
@@ -225,6 +235,7 @@ export function LiveTerminal({
     showMode(false);
     scrolledBack.current = false;
     setClosed(null);
+    setTrying(false);
     // In use here, it sends its size again, unchanged too: another screen may have had the terminal meanwhile.
     const take = () => {
       fitBox();
@@ -248,13 +259,22 @@ export function LiveTerminal({
         if (!on) scrolledBack.current = false;
         showMode(on);
       },
+      trying: setTrying,
       closed: (how) => {
+        // The button goes once connected. If it has the keyboard, the terminal takes it, except on a touch screen, where
+        // that would bring up the on-screen keyboard.
+        const button = reconnectButton.current;
+        if (!how && button && button === document.activeElement && !coarseRef.current) term.focus();
         setClosed(how);
         if (how) showMode(false); // until the server says again
         if (how?.how === "ended") endedRef.current?.();
       },
       ready: () => imagesReady.current(),
     });
+    reconnectRef.current = () => {
+      fitBox();
+      connection.reconnect(sizeOf(term));
+    };
     const send = (d: string) => {
       const sent = connection.type(d);
       if (!sent) spaces.reset();
@@ -334,6 +354,7 @@ export function LiveTerminal({
       el.removeEventListener("focusout", focusOut);
       el.removeEventListener("pointerdown", take, true);
       takeRef.current = () => {};
+      reconnectRef.current = () => {};
       zone.removeEventListener("pointerdown", press, true);
       window.removeEventListener("pointerup", release, true);
       zone.removeEventListener("keydown", asked, true);
@@ -443,8 +464,27 @@ export function LiveTerminal({
     focusedRef.current?.();
   }, [focusTick]);
 
+  const canHelp = closed !== null && closed.how !== "ended" && closed.how !== "access" && canReconnect(target);
   return (
     <section aria-label={`Terminal: ${name}`} className="terminal">
+      {canHelp &&
+        titleBar &&
+        createPortal(
+          // Busy, it isn't disabled, which would drop the keyboard at each try: a click then does nothing (reconnect).
+          <button
+            ref={reconnectButton}
+            type="button"
+            className="icon-button refresh-button"
+            aria-label={RECONNECT}
+            title={trying ? "Reconnecting…" : RECONNECT}
+            aria-disabled={trying || undefined}
+            aria-busy={trying || undefined}
+            onClick={() => reconnectRef.current()}
+          >
+            <RefreshIcon />
+          </button>,
+          titleBar,
+        )}
       {closed && (
         <p role="status">
           {closed.how === "ended"
@@ -452,7 +492,9 @@ export function LiveTerminal({
             : closed.how === "setup"
               ? `The terminal couldn't connect${closed.why ? ` (${closed.why})` : ""}: ${afterFailedSetup(target)}.`
               : closed.how === "unreachable"
-                ? "The worker can't be reached: the terminal connects again once it's back."
+                ? closed.why
+                  ? `${closed.why.charAt(0).toUpperCase()}${closed.why.slice(1)}: the terminal keeps trying to connect.`
+                  : "The worker can't be reached: the terminal connects again once it's back."
                 : closed.how === "access"
                   ? "This device's access has ended, so the terminal closed. The session itself carries on."
                   : "The connection was lost: connecting again…"}

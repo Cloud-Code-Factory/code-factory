@@ -3,6 +3,7 @@ package workers_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/workers"
 )
@@ -61,5 +62,17 @@ func TestMonitorShowsAWorkerThatDroppedOffUnreachable(t *testing.T) {
 	m.Reach.Note("mini", nil)
 	if _, ok := m.Last("mini"); ok {
 		t.Errorf("still a check once it answered")
+	}
+}
+
+// Commands under way that fail together make the next try wait once, not longer for each.
+func TestABurstOfRefusalsIsOneTry(t *testing.T) {
+	var r workers.Reach
+	for range 20 {
+		r.Note("mini", workers.UnreachableError{Msg: "ssh mini: SSH session rejected: rate_limited"})
+	}
+	time.Sleep(1100 * time.Millisecond)
+	if !r.Due("mini") {
+		t.Error("not due a second after a burst of refusals")
 	}
 }

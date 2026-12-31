@@ -840,6 +840,11 @@ export interface WorkerHealth {
   worker: string;
   kind: 'cloud' | 'own'; // a cloud worker, or the operator's own (workerKind)
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
+  /**
+   * UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+   * isn't known, which isn't the same as 0, and for the operator's own workers.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -913,8 +918,7 @@ export interface WorkerView {
    */
   unavailable?: string;
   /**
-   * UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-   * console only.
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
    */
   usageCents?: number /* int64 */;
   /**
@@ -932,6 +936,11 @@ export interface WorkerView {
    * once the display link was replaced or revoked. The Mac's console only; "" when there is none.
    */
   wallDisplay?: 'set-up' | 'unfinished' | 'old-link';
+  /**
+   * WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
+   * is no wall display.
+   */
+  wallDisplayTheme?: 'device' | 'light' | 'dark';
   /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
@@ -1123,6 +1132,11 @@ export interface Display {
    */
   dimmed: boolean;
   /**
+   * Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
+   * isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+   */
+  theme?: 'device' | 'light' | 'dark';
+  /**
    * Page names the built display page this Code Factory serves: a display left open loads itself again when it
    * changes, after an update.
    */
@@ -1232,6 +1246,10 @@ export interface DisplayWorker {
   name: string;
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
   figures?: DisplayFigures;
+  /**
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

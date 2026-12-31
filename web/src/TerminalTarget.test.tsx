@@ -90,7 +90,7 @@ describe("a target handed over again", () => {
 it.each(kinds)("says what to do when it couldn't be set up: %s", (_, target) => {
   render(<JobTerminal target={target} name="t" />);
   act(() => sockets[0]!.socket.onclose?.({ code: 4001, reason: "no pty" }));
-  const what = target.kind === "first-run" ? "close it to try again" : "reload the page to connect again";
+  const what = target.kind === "first-run" ? "close it to try again" : "use Reconnect the terminal, in the window's title bar, to try again";
   expect(screen.getByRole("status")).toHaveTextContent(`The terminal couldn't connect (no pty): ${what}.`);
 });
 

@@ -14,8 +14,41 @@
   cursor: none;
 }
 
+/* The theme chosen for this display (theme.ts), whatever its device has. Dark is palette.css's dark colours again: a test
+   keeps the two the same. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #15171b;
+  --panel: #1e2126;
+  --text: #e5e7eb;
+  --muted: #9aa1ad;
+  --border: #343941;
+  --row: #24282e;
+  --accent: #5b8ff0;
+  --accent-text: #0d1117;
+  --control: #262a30;
+
+  --warn-bg: #3d3214;
+  --warn-border: #b38a26;
+  --warn-text: #f5d27a;
+  --bad-bg: #44201d;
+  --bad-text: #ffaaa3;
+  --done-bg: #1b3a25;
+  --done-text: #8fdca6;
+  --off-bg: #30343a;
+  --off-text: #b9bec7;
+  --busy-bg: #1d2d4a;
+  --busy-text: #9fc0ff;
+}
+
 /* Dimmed (WallDisplay.tsx), light mode or dark: palette.css's dark colours at about half their values, which is about a
-   quarter of their light. The quieter texts keep a little more, to be readable up close. */
+   quarter of their light. The quieter texts keep a little more, to be readable up close. After the themes, to win over
+   them. */
 :root[data-dimmed] {
   color-scheme: dark;
 
@@ -226,7 +259,7 @@ h2 .more {
   font-weight: 600;
 }
 
-/* The cloud or server of a job on a worker (WorkerIcon): in the title's line, which is cut at its other end. */
+/* The Apple logo, cloud or server of the machine a job is on (MachineIcon): in the title's line, which is cut at its other end. */
 .jobs .title .runs-on {
   display: inline-block;
   margin-right: 0.6rem;
@@ -381,6 +414,39 @@ footer b {
   color: var(--text);
 }
 
+footer ul:has(li:nth-child(3)):has(.usage) [data-health] b {
+  max-width: 8rem;
+}
+
+/* Three workers with a cloud worker's usage among them don't fit on one line: the usage goes under its worker. Three
+   columns for each: its name, how it is, and the rest of a usage wider than those. Names alone give way, the longest first.
+   Under a graph there are two at most, and no room for a second line. */
+footer ul:has([data-health]:nth-child(3)):has(.usage) {
+  display: grid;
+  grid-template-columns: repeat(3, auto auto minmax(0, 1fr)) auto;
+  width: fit-content;
+  max-width: 100%;
+
+  li[data-health] {
+    display: grid;
+    grid-template: subgrid / subgrid;
+    grid-area: 1 / auto / span 2 / span 3;
+  }
+
+  [data-health] b {
+    max-width: 9.5rem;
+  }
+
+  .usage {
+    grid-area: 2 / 1 / auto / -1;
+    margin-left: 1.5rem; /* as the name is, past its dot */
+  }
+
+  li + li > .usage {
+    margin-left: 3.1rem;
+  }
+}
+
 /* A name with a dot in its box: room for the dot whatever is cut. */
 footer [data-health] b {
   min-width: 1.5rem;
@@ -460,7 +526,8 @@ footer .more {
 }
 
 .graph .health,
-.graph .figures {
+.graph .figures,
+.graph .usage {
   flex: none;
 }
 

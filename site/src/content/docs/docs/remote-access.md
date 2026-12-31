@@ -390,6 +390,9 @@ A live terminal that loses its connection, as when a phone sleeps or changes net
 says *The connection was lost: connecting again…* until its screen is back, and coming back to the page makes it try
 at once. The session carries on meanwhile. What you type into the terminal before its screen is back isn't sent.
 
+To try now rather than wait, use **Reconnect the terminal** in the window's title bar
+([Reconnecting a terminal](/docs/using-the-console/#reconnecting-a-terminal)).
+
 ### What ends a device's terminal
 
 A live terminal open on another device closes, within a second or so, when what let the device in ends:

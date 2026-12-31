@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 	"github.com/Cloud-Code-Factory/code-factory/plugin"
 )
 
@@ -199,19 +200,39 @@ func (s SSH) cmd(ctx context.Context, alias, script string, tty bool, ctl string
 	if tty {
 		args = append([]string{"-t"}, args...)
 	}
-	// The worker's login shell may be any (fish, csh): the script always runs under sh.
-	return exec.CommandContext(ctx, s.bin(), append(args, "/bin/sh -c "+shellQuote(script))...)
+	return exec.CommandContext(ctx, s.bin(), append(args, underSh(script))...)
+}
+
+// underSh is the command line that runs script with /bin/sh, whatever the shell that reads it. A worker's login shell may
+// be any, and before it a Fly Sprite's SSH side refuses a line whose quotes it takes to be unbalanced (invalid_command):
+// both it and fish read a backslash before a quote in single quotes as an escape, which sh doesn't, and csh takes no
+// newline or ! there. So none of these is in the line: each quote, backslash, !, % and byte that isn't printable ASCII goes as
+// a backslash and its three octal digits, which the first sh's printf, whose format it is, turns back. The rest stays as it is, to be read in ps and a
+// log. The second sh runs the script as sh -c alone would, its input and terminal untouched.
+func underSh(script string) string {
+	var b strings.Builder
+	b.WriteString(`/bin/sh -c 'exec /bin/sh -c "$(printf "$1")"' sh '`)
+	for i := range len(script) {
+		if c := script[i]; c < ' ' || c > '~' || strings.IndexByte(`'"\!%`, c) >= 0 {
+			fmt.Fprintf(&b, `\%03o`, c)
+		} else {
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('\'')
+	return b.String()
 }
 
 // IsUnreachable says whether err, from running a Cmd, is ssh not getting through (exit 255) rather than the script
-// failing.
+// failing, or a session the worker's SSH side refused, which Run's errors and tmux.Tmux's tell: a Cmd's own error has
+// only its exit status (sshrefusal.In reads what it said).
 func IsUnreachable(err error) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(UnreachableError))
+	return errors.As(err, new(sshrefusal.Error)) || errors.As(err, &exit) && exit.ExitCode() == 255 || errors.As(err, new(UnreachableError))
 }
 
 // Run runs script with /bin/sh on the worker and returns what it printed. An ssh that didn't get through (exit 255) is an
-// UnreachableError, with what ssh said.
+// UnreachableError, with what ssh said, and so is a session the worker's SSH side refused, whatever ssh's exit status.
 func (s SSH) Run(ctx context.Context, alias, script string) ([]byte, error) {
 	return s.RunWith(ctx, alias, script, nil)
 }
@@ -257,7 +278,27 @@ func (c *capped) Write(p []byte) (int, error) {
 // UnreachableError too. Output past OutputCap stops the script and fails the call, naming the worker and the cap: the
 // worker answered, so it isn't an UnreachableError.
 func (s SSH) RunWith(ctx context.Context, alias, script string, stdin io.Reader) ([]byte, error) {
-	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, script, false) })
+	return s.run(ctx, alias, stdin, func(ctx context.Context) *exec.Cmd { return s.Cmd(ctx, alias, sshrefusal.RanScript+script, false) })
+}
+
+// Unreachable is err, which IsUnreachable is true of, from any command to alias, as an UnreachableError. Of a Sprite
+// stopped at its spend limit it says what Stopped does.
+func (s SSH) Unreachable(alias string, err error) UnreachableError {
+	var refused sshrefusal.Error
+	if errors.As(err, &refused) && refused.SpendLimit {
+		return UnreachableError{s.Stopped(alias, refused)}
+	}
+	return UnreachableError{err.Error()}
+}
+
+// Stopped is that alias, a Sprite, is stopped at its spend limit, which refused says, and what the operator can do: for a
+// cloud worker, whose Fly organization isn't theirs, not what Fly says.
+func (s SSH) Stopped(alias string, refused sshrefusal.Error) string {
+	if s.cloud(alias) {
+		return alias + " is stopped at its spend limit for this month: it can be used again next month, " +
+			"or once you raise your spend cap on your Code Factory Cloud account page"
+	}
+	return refused.Stopped(alias)
 }
 
 // run is RunWith for the command make gives.
@@ -279,9 +320,13 @@ func (s SSH) run(ctx context.Context, alias string, stdin io.Reader, make func(c
 	if stdout.over {
 		return out, fmt.Errorf("on %s: its output passed the cap of %d MiB, so the command was stopped", alias, OutputCap>>20)
 	}
+	said, ran := sshrefusal.CutRan(stderr.String())
+	if refused, ok := sshrefusal.In(stdout.buf.String(), said); ok && !ran && ctx.Err() == nil && (err != nil || !refused.SpendLimit) {
+		return nil, s.Unreachable(alias, fmt.Errorf("ssh %s: %w", alias, refused))
+	}
 	if err != nil {
 		var exit *exec.ExitError
-		msg := strings.TrimSpace(stderr.String())
+		msg := strings.TrimSpace(said)
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			// No answer in time: a connection that dropped without a word (the worker asleep, the network gone).
 			return out, UnreachableError{fmt.Sprintf("ssh %s: no answer in time", alias)}
@@ -421,6 +466,9 @@ func claudeCommand(config, alias, claude, dir, args string) string {
 			d = remotePath(d)
 		}
 		remote = "CLAUDE_CONFIG_DIR=" + d + " " + remote
+	}
+	if strings.Contains(remote, `\`) { // a folder with a quote or a backslash in its name
+		remote = underSh(remote)
 	}
 	alias = shellWord(alias)
 	ssh := "ssh"
@@ -1044,6 +1092,9 @@ func (r Readiness) ForRemote(alias string) Readiness {
 		if p.Kind == ProblemOtherLogin {
 			p.Login, p.MacLogin, p.Text = nil, nil, differentLogin(p.Account, alias, "", "")
 			out.Problems[i] = p
+		}
+		if p.Kind == ProblemReads {
+			out.Problems[i].Error = ""
 		}
 	}
 	for i, c := range r.Accounts {

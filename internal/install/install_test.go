@@ -3,6 +3,7 @@ package install_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -140,6 +141,38 @@ func TestAFailedInstallNamesItsCommandAndCanBeTriedAgain(t *testing.T) {
 	}
 	if st = r.wait(t, "the end", ended); st.Phase != workers.InstallDone || len(st.Runs) != 1 || !r.has("third") {
 		t.Errorf("tried again: %+v", st)
+	}
+}
+
+// A Sprite stopped at its spend limit is named as that though ssh warned first, as it may when it opens the connection. A
+// command that ran and ended with the same words, and no others, is one that failed. The mark that it ran isn't shown.
+func TestAnInstallOnAStoppedSpriteWhoseSSHWarnsFirst(t *testing.T) {
+	const spent = "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1"
+	const says = "echo 'a warning' >&2; " + spent
+	r := newRig(t, "touch ~/ran")
+	r.Cmd = func(ctx context.Context, _, _ string, _ bool) *exec.Cmd {
+		return exec.CommandContext(ctx, "/bin/sh", "-c", says)
+	}
+	r.start(t)
+	if st := r.wait(t, "the end", ended); st.Error != "box is stopped at its spend limit. Fly says: This Sprite reached its spend limit of $2.00, so it is stopped." {
+		t.Errorf("%+v", st)
+	}
+	r = newRig(t, "touch ~/ran")
+	over := r.Cmd
+	r.Cmd = func(ctx context.Context, worker, script string, tty bool) *exec.Cmd {
+		if strings.Contains(script, "touch ~/ran") { // the folder was made: it stopped since
+			return exec.CommandContext(ctx, "/bin/sh", "-c", says)
+		}
+		return over(ctx, worker, script, tty)
+	}
+	r.start(t)
+	if st := r.wait(t, "the end", ended); !strings.HasPrefix(st.Error, "box is stopped at its spend limit.") {
+		t.Errorf("stopped before the command: %+v", st)
+	}
+	r = newRig(t, spent)
+	r.start(t)
+	if st := r.wait(t, "the end", ended); st.Error != spent+" failed (exit 1)" || strings.Contains(fmt.Sprintf("%+v", st), "code-factory: the script runs") {
+		t.Errorf("a command that ran: %+v", st)
 	}
 }
 

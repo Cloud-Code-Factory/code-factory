@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -151,6 +153,34 @@ func write(ctx context.Context, t *testing.T, c *websocket.Conn, typ websocket.M
 	}
 }
 
+// logBuffer keeps what is logged, for a test to read while the server's goroutines still log.
+type logBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *logBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *logBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLog returns what is logged from now until the test is over, which still goes where it went before. slog's
+// default logger writes through the log package, whose output, unlike that logger, can be put back as it was.
+func captureLog(t *testing.T) *logBuffer {
+	t.Helper()
+	logged, was := &logBuffer{}, log.Writer()
+	log.SetOutput(io.MultiWriter(was, logged))
+	t.Cleanup(func() { log.SetOutput(was) })
+	return logged
+}
+
 // clients lists the clients on tm's server by size.
 func clients(tm *tmux.Tmux) string {
 	out, _ := tm.Run(context.Background(), "list-clients", "-F", "#{client_width}x#{client_height}")
@@ -219,7 +249,8 @@ func TestTerminal(t *testing.T) {
 }
 
 // When tmux refuses the keys (here a read-only client is attached, which tmux 3.7 on makes the current client), they
-// are dropped and the terminal stays open; keys typed once tmux takes them again arrive.
+// are dropped and the terminal stays open; keys typed once tmux takes them again arrive. The client stays until the log
+// says the keys were refused: a pong does not say so, as keys are typed beside the loop that answers a ping.
 func TestTerminalStaysWhenTypingFails(t *testing.T) {
 	tm, panes := privateTmux(t, [2]string{"work", "cat"})
 	base := serve(t, tm, panes)
@@ -244,9 +275,13 @@ func TestTerminalStaysWhenTypingFails(t *testing.T) {
 		return strings.Contains(out, "read-only")
 	})
 	if err := tm.Type(ctx, panes["work"], []byte("x")); err == nil {
-		t.Skip("this tmux takes keys with a read-only client attached")
+		testenv.SkipTmuxTakesKeys(t)
 	}
+	logged := captureLog(t)
 	write(ctx, t, c, websocket.MessageBinary, "dropped\r")
+	waitFor(t, "tmux to refuse the keys", func() bool {
+		return strings.Contains(logged.String(), "terminal: keys dropped")
+	})
 	write(ctx, t, c, websocket.MessageText, `{"type":"ping"}`)
 	if got := readText(ctx, t, c); got != `{"type":"pong"}` {
 		t.Fatalf("ping answered %q", got)
@@ -561,6 +596,51 @@ func TestAWorkersTerminalOutlivesItsSSH(t *testing.T) {
 		c := dial(ctx, t, serve(t, over, panes), "work")
 		if _, _, err := c.Read(ctx); websocket.CloseStatus(err) != CloseUnreachable {
 			t.Errorf("%s: %v, want %d", name, err, CloseUnreachable)
+		}
+	}
+}
+
+// An SSH session the worker refused, whichever of the terminal's calls it was for, closes it as unreachable, saying so:
+// the page connects again. One that tmux itself fails while the view is made is a failed setup, as before.
+func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	const refusal = "echo 'SSH session rejected: rate_limited' >&2; exit 1"
+	const why = "the worker refused the connection (rate_limited)"
+	const spent = "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1"
+	const stopped = "the worker is stopped at its spend limit: Settings › Workers says when it can start"
+	for name, c := range map[string]struct {
+		call, script, why string
+		code              websocket.StatusCode
+	}{
+		"while its pane is looked up": {"display-message", refusal, why, CloseUnreachable},
+		"while its view is made":      {"new-session", refusal, why, CloseUnreachable},
+		"while it attaches":           {"attach-session", refusal, why, CloseUnreachable},
+		"stopped, on the lookup":      {"display-message", spent, stopped, CloseUnreachable},
+		"stopped, on making its view": {"new-session", spent, stopped, CloseUnreachable},
+		"stopped, on attaching":       {"attach-session", spent, stopped, CloseUnreachable},
+		"tmux failing":                {"new-session", "echo 'some tmux error' >&2; exit 1", "couldn't open that window", CloseSetup},
+	} {
+		tm, panes := privateTmux(t, [2]string{"work", "cat"})
+		over := &tmux.Tmux{Bin: "tmux", Socket: tm.Socket, Over: func(ctx context.Context, script string, _ bool) *exec.Cmd {
+			if strings.Contains(script, c.call) {
+				script = c.script
+			}
+			return exec.CommandContext(ctx, "sh", "-c", script)
+		}}
+		conn := dial(ctx, t, serve(t, over, panes), "work")
+		var err error
+		for err == nil {
+			var kind websocket.MessageType
+			var drew []byte
+			// The page takes any screen for a terminal that is back, and starts its retry wait over.
+			if kind, drew, err = conn.Read(ctx); err == nil && kind == websocket.MessageBinary {
+				t.Errorf("%s: %q was drawn", name, drew)
+			}
+		}
+		var closed websocket.CloseError
+		if !errors.As(err, &closed) || closed.Code != c.code || closed.Reason != c.why {
+			t.Errorf("%s: %v, want %d %q", name, err, c.code, c.why)
 		}
 	}
 }

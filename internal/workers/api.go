@@ -93,7 +93,7 @@ type ToolCheck struct {
 // Problem is one thing on a worker that needs the operator, as its kind and the parts the kind has; the page writes the
 // sentence.
 type Problem struct {
-	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption'"`
+	Kind ProblemKind `json:"kind" tstype:"'check-failed' | 'os' | 'cpu' | 'tool' | 'node' | 'github-sign-in' | 'github-push' | 'keychain' | 'sign-in' | 'first-run' | 'other-login' | 'repo-tools' | 'repo-go' | 'repo-docker' | 'encryption' | 'reads'"`
 	// Blocks says the worker takes no jobs because of it; without, it is a warning.
 	Blocks bool   `json:"blocks"`
 	Text   string `json:"text"` // as the CLI prints it: the item of Missing or of Warnings
@@ -113,7 +113,7 @@ type Problem struct {
 	// Docker is, for a repo-docker, why docker can't be used there.
 	Docker   DockerState `json:"docker,omitempty" tstype:"'missing' | 'stopped' | 'denied' | 'silent'"`
 	Outdated []string    `json:"outdated,omitempty"` // what is outdated on the SSH connection: "key exchange (<its name>)"
-	Error    string      `json:"error,omitempty"`    // why the check failed
+	Error    string      `json:"error,omitempty"`    // why the check failed, or, for the Mac's console only, the reads
 }
 
 // SetupStep is a step of a worker's setup checklist, decided from its last readiness check (Setup): the page only shows

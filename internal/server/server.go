@@ -161,6 +161,8 @@ type Server struct {
 	cloudWorkers map[string]cloudWorkerState
 	// cloudAvail is the account's last word on whether cloud workers take jobs (cloudspend.go), under cloudMu.
 	cloudAvail *cloud.Availability
+	// usage is each cloud worker's usage this month as last read (cloudspend.go), under cloudMu.
+	usage *cloud.Usage
 	// app is the Code Factory GitHub App as the account last said (githubapp.go).
 	app appCache
 
@@ -263,6 +265,7 @@ func New(cfg *config.Config, page fs.FS, guard *Guard) *Server {
 	s.handle("POST /api/worker/install/cancel", macOnly, s.configured(s.cancelInstall))
 	s.handle("POST /api/worker/display/check", macOnly, s.configured(s.checkDisplay))
 	s.handle("POST /api/worker/display", macOnly, s.configured(s.startDisplay))
+	s.handle("POST /api/worker/display/theme", macOnly, s.configured(s.setDisplayTheme))
 	s.handle("GET /api/worker/display", macOnly, s.configured(s.displayRun))
 	s.handle("GET /api/worker/display/state", macOnly, s.configured(s.displayState))
 	s.handle("POST /api/worker/display/cancel", macOnly, s.configured(s.cancelDisplay))
@@ -374,7 +377,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 				st.Jobs = append(st.Jobs, v)
 			}
 		}
-		terms = s.Jobs.LastTerminals(r.Context()) // first: an ended one's window goes, and isn't an unknown one
+		terms = s.Jobs.LastTerminals() // first: an ended one's window goes, and isn't an unknown one
 		for _, t := range terms {
 			v := s.terminalView(t)
 			v.CanMerge = s.Jobs.CanMergeTerminal(t)
@@ -389,8 +392,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 	st.NeedsYou = needsYou(st.Jobs, st.Terminals)
 	st.Accounts = s.accountsView()
+	usage := s.usageCents()
 	for _, wk := range s.cfg.WorkerList() {
-		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk)})
+		st.WorkerHealth = append(st.WorkerHealth, WorkerHealth{Worker: wk.Alias, Kind: workerKind(wk), Health: s.workerHealth(wk), UsageCents: usage[wk.Alias]})
 	}
 	toolsOn := s.toolsOnWorkers()
 	st.DefaultModel = s.cfg.GlobalModel()
@@ -687,7 +691,7 @@ func (s *Server) noWindow(w http.ResponseWriter, r *http.Request, id, worker str
 	ws, err := tm.Windows(r.Context(), sessions.TmuxSession)
 	switch {
 	case tm.Unreachable(err):
-		term.Unreachable(w, r)
+		term.Unreachable(w, r, err)
 	case err != nil:
 		httpError(w, http.StatusServiceUnavailable, "tmux couldn't be read")
 	case slices.ContainsFunc(ws, func(x tmux.Window) bool { return x.ID == id }):

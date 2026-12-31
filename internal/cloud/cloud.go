@@ -432,6 +432,11 @@ func (c *Client) Workers(ctx context.Context) ([]Worker, error) {
 	if err != nil {
 		return nil, err
 	}
+	return c.workersOf(ctx, tok)
+}
+
+// workersOf is Workers with the token tok.
+func (c *Client) workersOf(ctx context.Context, tok string) ([]Worker, error) {
 	var out struct {
 		Workers []Worker `json:"workers"`
 	}

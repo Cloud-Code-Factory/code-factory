@@ -88,6 +88,26 @@ describe("Overview's Machines", () => {
     expect(within(await section("Machines")).queryByRole("img")).not.toBeInTheDocument();
   });
 
+  it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
+    open({
+      machine: use(),
+      workerHealth: [
+        { worker: "forge", kind: "cloud", health: "ok", usageCents: 1840 },
+        { worker: "anvil", kind: "cloud", health: "problem", usageCents: 0 },
+        { worker: "unread", kind: "cloud", health: "ok" },
+        { worker: "mini", kind: "own", health: "ok" },
+      ],
+      workerMachines: [workerMachine({ worker: "forge", machine: use() })],
+    });
+    expect(await texts("Machines")).toEqual([
+      "The Mac CPU 12% mem 25%",
+      "forge OK CPU 12% mem 25% $18.40 this month",
+      "anvil problem CPU – mem – $0.00 this month",
+      "unread OK CPU – mem –",
+      "mini OK CPU – mem –",
+    ]);
+  });
+
   it("has only the Mac's line without workers, and says nothing of any", async () => {
     open({ machine: use() });
     expect(await texts("Machines")).toEqual(["The Mac CPU 12% mem 25%"]);

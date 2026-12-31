@@ -15,13 +15,15 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 
   ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, and under it one that asks for permission](../../../assets/shots/wall-display-needs-you.png)
 
-- **Running now** lists each running job, the machine it runs on, for how long, and its status. A server or a
-  cloud before the title means the job is on a worker, and
-  [which kind](/docs/using-the-console/#which-machine-a-window-is-on).
+- **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
+  before the title says [which machine](/docs/using-the-console/#which-machine-a-window-is-on) too: an Apple logo is the
+  Mac.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
-  machine uses now, where that is known. The figures turn amber or red when the console's do.
+  machine uses now, where that is known. The figures turn amber or red when the console's do. A
+  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
+  this month.
 - **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
   set up, with a word for anything but OK. By **The Mac**, green means it answers the display, and grey that it is slow to.
 - **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
@@ -38,12 +40,16 @@ ago.** After 75 seconds without an answer, the whole screen gives way to **Can't
 answered. The page goes back to normal by itself on the next answer. One that has just been opened says **Connecting to
 the Mac…** for up to 75 seconds.
 
-The page is made for 800 × 480, fills any larger screen, and goes light or dark with the device, but for [night hours](#dimming-it-at-night).
+After an update of Code Factory the display loads its new page by itself. If that takes over 15 seconds, the last data
+stays up, with its age and **Code Factory was updated: loading its new page**, until the new page is there.
+
+The page is made for 800 × 480, and fills any larger screen. It goes light or dark with the device, unless
+you [choose one](#light-or-dark) for a worker's screen.
 
 :::caution[Titles are readable on the screen and on the network]
-A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
-screen. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's traffic can read them too,
-and take the display link's token, which opens the wall display and nothing else.
+Anyone who can see the screen can read all that a wall display shows, the titles of your issues and pull requests in
+private repos included. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's
+traffic can read them too, and take the display link's token, which opens the wall display and nothing else.
 :::
 
 ## Creating and opening the display link
@@ -125,7 +131,21 @@ Once it is set up, the same place says whether its browser is open and when the 
 - **Repair**, which checks the Pi again, writes the files again and opens the display again.
 - **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
 
-Only the console on this Mac can do any of this.
+Only the console on this Mac can do any of this, or choose light or dark.
+
+### Light or dark
+
+Under **Wall display** in the worker's details, **Light or dark** is one of:
+
+- **Match the device**, unless you choose another: the page is light or dark as the Pi's desktop is.
+- **Light** or **Dark**, whatever the desktop is.
+
+Choose it above **Run these commands** when you set the display up, or change it at any time later. The screen follows within
+seconds, with nothing run on the Pi. **Repair** and a new display link keep the choice, and **Remove** forgets it. In
+[night hours](#dimming-it-at-night) the display still dims, whichever you chose.
+
+This Mac tells which worker a display is on by its address, as it does for the graphs. While it can't tell, such as just after Code
+Factory starts, the screen keeps the last choice it had. Any other wall display opened on the same Pi follows the choice too.
 
 ## On a Raspberry Pi, by hand
 
@@ -146,7 +166,8 @@ and its desktop, Chromium can show the wall display full screen from boot:
 
 - The `until` line waits for the Mac, which may be off or asleep when the Pi starts: Chromium itself wouldn't load the
   page again. Once the page is open it keeps trying on its own.
-- `--force-dark-mode` makes it dark. Leave it out for light.
+- `--force-dark-mode` makes it dark. Leave it out to match the desktop. **Light or dark** in Settings is only for a display set up
+  from there.
 - The address there has no token on purpose: other users of the Pi can read a running command's arguments.
 
 If the Pi is also a [worker](/docs/workers/), run the browser as a **different Linux user** from the one sessions run

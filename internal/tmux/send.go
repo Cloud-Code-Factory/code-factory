@@ -8,6 +8,8 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/Cloud-Code-Factory/code-factory/internal/sshrefusal"
 )
 
 // tailLines is how much of the bottom of a screen the state rules read: a dialog scrolled further up is over.
@@ -266,11 +268,12 @@ func (t *Tmux) typeLine(ctx context.Context, pane, text string, own bool) error 
 	return t.typeOnce(ctx, pane, "Enter", false)
 }
 
-// typeOnce is SendKeys, with NotResponding for a call that tmux may have carried out without saying so.
+// typeOnce is SendKeys, with NotResponding for a call that tmux may have carried out without saying so. One whose SSH
+// session was refused never ran: only before Enter is there text in the pane already.
 func (t *Tmux) typeOnce(ctx context.Context, pane, keys string, literal bool) error {
 	err := t.SendKeys(ctx, pane, keys, literal)
 	if cutOff(err) || t.Unreachable(err) {
-		return NotResponding{Typed: true, Err: err}
+		return NotResponding{Typed: !literal || !errors.As(err, new(sshrefusal.Error)), Err: err}
 	}
 	return err
 }

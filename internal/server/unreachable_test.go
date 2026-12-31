@@ -2,6 +2,7 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -341,5 +342,45 @@ func TestTheTerminalOfAJobOnAnUnreachableWorkerReattaches(t *testing.T) {
 			t.Fatalf("reading after reconnect: %v (got %q)", err, seen.String())
 		}
 		seen.Write(data)
+	}
+}
+
+// A Sprite Fly stopped at its spend limit is a worker that can't be reached, though ssh exits with 1: its job and blank
+// terminal are kept, nothing starts on it, and once the limit is raised it is ready again by itself.
+func TestAWorkerStoppedAtItsSpendLimit(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{})
+	s.WorkerAtSpendLimit(true)
+	if code, b := s.Post("/api/start", `{"repo":"acme/widgets","number":3,"worker":"cf-test"}`); code != http.StatusConflict || !strings.Contains(string(b), "worker cf-test is unreachable") {
+		t.Errorf("a start on it: %d %s", code, b)
+	}
+	s.WorkerAtSpendLimit(false)
+	s.WaitFor("the worker to show Ready", func() bool { return workerStatus(t, s, "cf-test") == "ready" })
+	j := startOnWorker(t, s)
+	if code, b := s.Post("/api/terminal", `{"repo":"acme/widgets","kind":"shell","worker":"cf-test"}`); code != http.StatusOK {
+		t.Fatalf("a blank terminal: %d %s", code, b)
+	}
+	s.WorkerAtSpendLimit(true)
+	s.WaitFor("the job to show its worker unreachable", func() bool { return unreachableNow(t, s, j.ID).Unreachable != "" })
+	s.WaitFor("the worker to show Unreachable", func() bool { return workerStatus(t, s, "cf-test") == "unreachable" })
+	var all json.RawMessage
+	if s.GetJSON("/api/workers", &all); !strings.Contains(string(all), "cf-test is stopped at its spend limit. Fly says: This Sprite reached") {
+		t.Errorf("the worker doesn't say why: %s", all)
+	}
+	for range 10 {
+		var st struct {
+			Terminals []struct{} `json:"terminals"`
+		}
+		s.StateNow(&st)
+		if now := unreachableNow(t, s, j.ID); now.Status != "working" || len(st.Terminals) != 1 {
+			t.Fatalf("while its worker was stopped: %+v, %d terminals", now, len(st.Terminals))
+		}
+		time.Sleep(testharness.ScreenCheck)
+	}
+	s.WorkerAtSpendLimit(false)
+	s.WaitFor("the worker to show Ready", func() bool { return workerStatus(t, s, "cf-test") == "ready" })
+	s.WaitFor("the badge to clear", func() bool { return unreachableNow(t, s, j.ID).Unreachable == "" })
+	if now := unreachableNow(t, s, j.ID); now.Status != "working" {
+		t.Errorf("after the limit was raised: %+v", now)
 	}
 }

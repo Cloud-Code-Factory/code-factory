@@ -1,8 +1,10 @@
 import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Display, DisplayWait } from "../generated/server";
 import * as reload from "../reload";
 import { token as consoleToken } from "../token";
+import { START_MS } from "./newPage";
 import { POLL_MS } from "./useSummary";
 import { WallDisplay } from "./WallDisplay";
 
@@ -164,17 +166,17 @@ describe("the wall display with nothing waiting", () => {
     expect(screen.getByText("+4 more")).toBeInTheDocument();
   });
 
-  it("has a cloud or a server before the title of a job on a worker, by its kind, and none on the Mac's", async () => {
+  it("has a cloud or a server before the title of a job on a worker, by its kind, and an Apple logo on the Mac's", async () => {
     const on = (worker: string, workerKind?: "cloud" | "own") => ({ ...running.running![0]!, worker, workerKind });
     await open({ running: [...running.running!, on("nimbus", "cloud"), on("forge", "own"), on("gone")], runningCount: 4 });
-    const [mac, ...there] = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
-    expect(mac!.querySelector(".runs-on")).toBeNull();
-    const icons = there.map((row) => row.querySelector(".title")!.firstElementChild!);
+    const rows = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
+    const icons = rows.map((row) => row.querySelector(".title")!.firstElementChild!);
     for (const icon of icons) {
       expect(icon).toHaveClass("runs-on");
-      expect(icon).toHaveAttribute("aria-hidden", "true"); // the worker is named under the title
+      expect(icon).toHaveAttribute("aria-hidden", "true"); // the machine is named under the title
     }
     expect(icons.map((icon) => [icon.getAttribute("data-icon"), icon.getAttribute("title")])).toEqual([
+      ["apple", "Runs on the Mac"],
       ["cloud", "Runs on the cloud worker nimbus"],
       ["server", "Runs on your worker forge"],
       ["server", "Runs on the worker gone"],
@@ -246,6 +248,22 @@ describe("CPU and memory on the wall display", () => {
     expect(within(rows[1]!).getByText("CPU – mem 97%")).toHaveAttribute("data-level", "critical");
     expect(screen.getByText("CPU 12% mem 41%").parentElement).toHaveTextContent("The Mac CPU 12% mem 41%");
     expect(graphs()).toEqual([]);
+  });
+
+  it("says what a cloud worker has used this month, however it is, and nothing for a worker whose usage isn't known", async () => {
+    const cloud: Partial<Display> = {
+      workers: [
+        { name: "forge", health: "ok", figures: { cpu: 23, memory: 58 }, usageCents: 1840 },
+        { name: "anvil", health: "problem", usageCents: 0 },
+        { name: "mini", health: "ok", figures: { cpu: 5, memory: 40 } },
+      ],
+      workerCount: 3,
+    };
+    await open(cloud);
+    expect(workers().map((r) => r.textContent)).toEqual(["forge CPU 23% mem 58% $18.40 this month", "anvil problem $0.00 this month", "mini CPU 5% mem 40%"]);
+    cleanup();
+    await open({ ...cloud, graph });
+    expect(screen.getByRole("region", { name: /^forge/ })).toHaveTextContent(/Memory 58% \$18\.40 this month$/);
   });
 
   it("draws the last half hour of the worker it is on, with a gap where there were no figures", async () => {
@@ -480,19 +498,208 @@ describe("the wall display dimmed", () => {
   });
 });
 
-it("loads itself again once Code Factory has another version of the page", async () => {
-  const again = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
-  document.head.innerHTML = '<meta name="display-page" content="abc" />'; // as summary()'s page
-  await open(running);
-  await pass(POLL_MS);
-  expect(again).not.toHaveBeenCalled();
-  answer = ok(summary({ page: "def" }));
-  await pass(POLL_MS);
-  expect(again).toHaveBeenCalledTimes(1);
+describe("the wall display's theme", () => {
+  const theme = () => document.documentElement.getAttribute("data-theme");
+  const clear = () => document.documentElement.removeAttribute("data-theme");
+  afterEach(clear);
+  const next = async (d: Partial<Display>) => {
+    answer = ok(summary(d));
+    await pass(POLL_MS);
+  };
 
-  // The very first answer may already come from another version than the page did.
-  cleanup();
-  await open();
-  expect(again).toHaveBeenCalledTimes(2);
-  document.head.innerHTML = "";
+  it("is the device's until the Mac says light or dark, and again once it says to match it", async () => {
+    await open();
+    expect(theme()).toBeNull();
+    await next({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    await next({ theme: "device" });
+    expect(theme()).toBeNull();
+  });
+
+  it("stays when an answer has none, and while the Mac can't be reached", async () => {
+    await open({ theme: "dark" });
+    await next({});
+    expect(theme()).toBe("dark");
+    answer = () => Promise.reject(new TypeError("network"));
+    await pass(80_000);
+    expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+    expect(theme()).toBe("dark");
+  });
+
+  it("is there after a reload before the first answer, matching the device included", async () => {
+    await open({ theme: "dark" });
+    const reopen = async () => {
+      cleanup();
+      clear();
+      answer = () => new Promise<Response>(() => {});
+      await open();
+      expect(screen.getByRole("heading", { name: "Connecting to the Mac…" })).toBeInTheDocument();
+    };
+    await reopen();
+    expect(theme()).toBe("dark");
+    cleanup();
+    await open({ theme: "device" });
+    await reopen();
+    expect(theme()).toBeNull();
+  });
+
+  it("works with storage off, without being remembered", async () => {
+    const off = () => {
+      throw new Error("storage is off");
+    };
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(off);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(off);
+    await open({ theme: "dark" });
+    expect(theme()).toBe("dark");
+    await next({});
+    expect(theme()).toBe("dark");
+  });
+
+  it("is kept while dimmed, for when it brightens", async () => {
+    await open({ theme: "light", dimmed: true });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).toHaveAttribute("data-dimmed");
+    await next({ theme: "light" });
+    expect(theme()).toBe("light");
+    expect(document.documentElement).not.toHaveAttribute("data-dimmed");
+  });
+
+  it("has the shared palette's dark colours, and gives way to the dimmed ones", () => {
+    const [palette, display] = ["src/palette.css", "src/display/display.css"].map((f) => readFileSync(f, "utf8")) as [string, string];
+    const colours = (css: string, selector: string) => {
+      const from = css.indexOf(`${selector} {`);
+      expect(from, selector).toBeGreaterThan(-1);
+      return css.slice(from, css.indexOf("}", from)).match(/--[\w-]+: [^;]+/g);
+    };
+    const dark = colours(palette, ':root:not([data-theme="light"])');
+    expect(dark!.length).toBeGreaterThan(15);
+    expect(colours(display, ':root[data-theme="dark"]')).toEqual(dark);
+    // As specific as the themes, so it has to come after them.
+    expect(display.indexOf(":root[data-dimmed] {")).toBeGreaterThan(display.indexOf(':root[data-theme="dark"] {'));
+  });
+});
+
+describe("the wall display once Code Factory has another version of the page", () => {
+  const html = (page: string, css = "new") =>
+    `<!doctype html><html lang="en"><head><meta name="display-page" content="${page}"><script type="module" crossorigin src="/assets/display-1.js"></script>` +
+    `<link rel="modulepreload" crossorigin href="/assets/chunk-1.js"><link rel="stylesheet" crossorigin href="/assets/${css}.css"></head><body><div id="root"></div></body></html>`;
+  let serve: (path: string) => Response; // the page and its files
+  let got: string[]; // what was asked for of them
+  let reloaded: ReturnType<typeof vi.spyOn>;
+  const good = (path: string) => new Response(path === "/display" ? html("def") : "");
+  const shown = () => document.querySelector<HTMLMetaElement>('meta[name="display-page"]')?.content;
+  const script = () => document.querySelector("script")!.getAttribute("src")!;
+
+  beforeEach(() => {
+    reloaded = vi.spyOn(reload, "reloadPage").mockImplementation(() => {});
+    document.head.innerHTML = '<meta name="display-page" content="abc">'; // as summary()'s page
+    got = [];
+    serve = good;
+    const api = fetch;
+    vi.stubGlobal("fetch", async (path: string, init: RequestInit) => {
+      if (path === "/api/display") return api(path, init);
+      got.push(path);
+      return serve(path);
+    });
+  });
+  afterEach(() => {
+    document.head.innerHTML = "";
+    document.body.innerHTML = "";
+  });
+
+  it("puts the new page in its place without a navigation, and stops asking", async () => {
+    await open(running);
+    await pass(POLL_MS);
+    expect(got).toEqual([]);
+    expect(shown()).toBe("abc");
+
+    answer = ok(summary({ page: "def" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(document.compatMode).toBe("CSS1Compat");
+    expect([...got].sort()).toEqual([script(), "/assets/chunk-1.js", "/assets/new.css", "/display"].sort());
+    expect(window.location.href).not.toContain(TOKEN);
+    expect(window.localStorage.getItem("code-factory.display-token")).toBe(TOKEN);
+
+    // The old page is done: neither its polls nor a new link has it ask again.
+    const before = asked.length;
+    document.getElementById("root")!.textContent = "started";
+    window.history.replaceState(null, "", `/display#token=${NEW_TOKEN}`);
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    await pass(20 * POLL_MS);
+    expect(asked).toHaveLength(before);
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("does so when the very first answer comes from another version than the page did", async () => {
+    await open({ page: "def" });
+    await pass(0);
+    expect(shown()).toBe("def");
+  });
+
+  it("gives the page's script a new address each time, so it runs again when its name is the same", async () => {
+    await open({ page: "def" });
+    const first = script();
+    expect(first).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    cleanup();
+    await pass(1000);
+    serve = (path) => new Response(path === "/display" ? html("ghi", "newer") : "");
+    render(<WallDisplay />, { container: document.getElementById("root")! });
+    answer = ok(summary({ page: "ghi" }));
+    await pass(POLL_MS);
+    expect(shown()).toBe("ghi");
+    expect(script()).toMatch(/^\/assets\/display-1\.js\?at=\d+$/);
+    expect(script()).not.toBe(first);
+  });
+
+  const bad: [string, (path: string) => Response][] = [
+    ["can't be fetched", () => { throw new TypeError("network"); }],
+    ["is an error", () => new Response(html("def"), { status: 502 })],
+    ["is something else", () => new Response("<p>Sign in to the network</p>")],
+    ["is yet another version", (path) => new Response(path === "/display" ? html("xyz") : "")],
+    ["has a script that isn't there", (path) => (path.includes(".js") ? new Response("", { status: 404 }) : good(path))],
+    ["has a stylesheet that isn't there", (path) => (path.includes(".css") ? new Response("", { status: 404 }) : good(path))],
+  ];
+  it.each(bad)("keeps what it shows while the new page %s, and tries again", async (_, answers) => {
+    await open(running);
+    serve = answers;
+    answer = ok(summary({ page: "def" }));
+    await pass(2 * POLL_MS);
+    expect(got.filter((p) => p === "/display")).toHaveLength(2);
+    expect(shown()).toBe("abc");
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument(); // screen keeps to the body before a test's new page
+
+    serve = good;
+    await pass(POLL_MS);
+    expect(shown()).toBe("def");
+    expect(reloaded).not.toHaveBeenCalled();
+  });
+
+  it("says it is loading the new page, not that the Mac is away, for as long as the Mac answers", async () => {
+    await open(running);
+    serve = () => { throw new TypeError("network"); };
+    answer = ok(summary({ page: "def" }));
+    await pass(40 * POLL_MS);
+    expect(within(document.body).getByText("Gift cards")).toBeInTheDocument();
+    expect(within(document.body).getByText(/^Code Factory was updated: loading its new page\. Last updated/)).toBeInTheDocument();
+
+    answer = () => { throw new TypeError("network"); };
+    await pass(20 * POLL_MS);
+    expect(within(document.body).getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
+  });
+
+  it("reloads when the new page shows nothing, once the Mac has a good page", async () => {
+    await open({ page: "def" });
+    expect(shown()).toBe("def");
+    serve = () => { throw new TypeError("network"); };
+    await pass(START_MS + 2 * POLL_MS);
+    expect(reloaded).not.toHaveBeenCalled();
+    serve = good;
+    await pass(POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+    await pass(10 * POLL_MS);
+    expect(reloaded).toHaveBeenCalledTimes(1);
+  });
 });

@@ -150,7 +150,7 @@ svg.icon {
   display: block;
   flex: none;
 }
-/* The cloud or server before the name of what runs on a worker (WorkerIcon): never cut or shrunk, the name is. In a line of text
+/* The Apple logo, cloud or server before the name of what runs on a machine (MachineIcon): never cut or shrunk, the name is. In a line of text
    (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
 .runs-on {
   display: inline-block;
@@ -1685,6 +1685,16 @@ body:has(.win-full) main {
   height: 24px;
   padding: 0;
   font-size: 16px;
+}
+/* holds its terminal's reconnect button, there only while disconnected: empty, it takes no room or gap */
+.win-slot {
+  display: contents;
+}
+/* busy, it keeps the keyboard, so it isn't disabled, but looks it */
+.win-slot button[aria-disabled="true"] {
+  border-color: var(--border);
+  opacity: 0.5;
+  cursor: progress;
 }
 /* why closing it failed: one line before the X, cut short, in full in its tooltip */
 .win-title > [role="alert"] {

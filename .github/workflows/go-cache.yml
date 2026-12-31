@@ -8,6 +8,7 @@ name: Go cache
 # internal/testworker build (code-factory, and the fakes and the worker's Linux build, which are CGO_ENABLED=0). Then it
 # saves the caches under a key of this commit's, which the Go job finds by its prefix, and deletes the older ones. The
 # build cache doesn't grow without end: go removes what it hasn't used in five days.
+# Test's Newer tmux job restores this cache too, by the same key: a change to the key goes in both jobs.
 # Trust: runs only on pushes to main and by hand, so only people with write access start it; it reads no secret, only
 # the run's own token, to delete old caches. Caches saved here, on main, are the only ones every pull request restores.
 on:

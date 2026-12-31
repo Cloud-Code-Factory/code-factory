@@ -20,7 +20,7 @@ import (
 )
 
 // A live job moves between working, needs you and turn ended. Its session's hooks say so first (Hook); the screen
-// check (WatchScreens) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
+// check (WatchScreens, and on workers WatchWorkers) is the fallback when a hook doesn't arrive, and the only way to see a prompt answered.
 //
 // Every change of status, here and in Start, Stop, Recover and the flow, goes through move (or changeFrom, recordEnd for
 // a job that ended (ending.go), or add for a new job), which saves it, sends the macOS notification when a job starts
@@ -303,10 +303,11 @@ func (m *Manager) noteStop(ctx context.Context, j state.Job, last string) error 
 }
 
 // stopSettle is how long a Stop hook's screen still reading busy is given to settle (settleStop), read every
-// stopSettleEvery.
+// stopSettleEvery, or on a worker, where each read is an SSH session, every stopSettleWorker.
 const (
-	stopSettle      = time.Second
-	stopSettleEvery = 100 * time.Millisecond
+	stopSettle       = time.Second
+	stopSettleEvery  = 100 * time.Millisecond
+	stopSettleWorker = stopSettle / 2
 )
 
 // startSettle marks key (a job's id, for its Stop hook; with " idle_prompt" after it, for that Notification) as its
@@ -344,15 +345,19 @@ func (m *Manager) endSettle(key string) {
 // shells still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
 func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, running bool) {
 	seen = tmux.StateBusy
+	every := stopSettleEvery
+	if j.Worker != "" {
+		every = stopSettleWorker
+	}
 	for end := time.Now().Add(stopSettle); seen == tmux.StateBusy && time.Now().Before(end); {
-		time.Sleep(stopSettleEvery)
+		time.Sleep(every)
 		seen, running, _ = m.TmuxOf(j.Worker).PaneStateAgents(ctx, j.Pane)
 	}
 	return seen, running
 }
 
-// WatchScreens runs the screen check until ctx ends: every interval for the jobs on workers, and apart from them, at the
-// Mac's pace (onMacsPace), for its own, so a Mac that is slow to answer holds up no check of a job on a worker.
+// WatchScreens runs the screen check of the Mac's jobs until ctx ends, at the Mac's pace (onMacsPace). Those on workers
+// are checked apart (WatchWorkers), so a Mac that is slow to answer holds up no check of a job on a worker.
 func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 	grace := 3 * every
 	var loops sync.WaitGroup
@@ -368,7 +373,6 @@ func (m *Manager) WatchScreens(ctx context.Context, every time.Duration) {
 			return
 		case <-t.C:
 			m.logLaunchProblems()
-			m.checkScreens(ctx, onWorker, grace, 0)
 		}
 	}
 }
@@ -408,7 +412,7 @@ func onWorker(alias string) bool { return alias != "" }
 // CheckScreens is one screen check of every job, as WatchScreens makes them.
 func (m *Manager) CheckScreens(ctx context.Context, grace time.Duration) {
 	m.checkMacScreens(ctx, grace, 0)
-	m.checkScreens(ctx, onWorker, grace, 0)
+	m.checkScreens(ctx, onWorker, grace, 0, screens{})
 }
 
 // checkMacScreens is the screen check of the Mac's jobs (checkScreens). It reads the tmux server's pid first
@@ -424,7 +428,7 @@ func (m *Manager) checkMacScreens(ctx context.Context, grace, most time.Duration
 		}
 		return
 	}
-	m.checkScreens(ctx, onMac, grace, most)
+	m.checkScreens(ctx, onMac, grace, most, screens{})
 }
 
 // checkScreens reads the screen of each live job: a prompt on it puts the job in needs you, a session working again
@@ -433,8 +437,9 @@ func (m *Manager) checkMacScreens(ctx context.Context, grace, most time.Duration
 // (exited or crashed; its window gone or showing a dead pane) makes it a failed job. A job whose screen couldn't be read
 // (not responding) is left as it is and marked so (NotResponding), and one whose next step waited for its session to
 // respond takes it. A job whose status changed within grace is left alone, so a hook's word isn't undone by a screen that
-// hasn't caught up yet. The jobs are those on the machines on says; most is the most idle time one check adds (idleFor).
-func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, grace, most time.Duration) {
+// hasn't caught up yet. The jobs are those on the machines on says; most is the most idle time one check adds (idleFor), and
+// had the screens read already (WatchWorkers): any other is read now.
+func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, grace, most time.Duration, had screens) {
 	m.screens.keep(window.All(m.Store.Jobs(), m.Store.Terminals()))
 	for _, j := range m.Store.Jobs() {
 		if !on(j.Worker) || !j.Status.Live() || j.Pane == "" || time.Since(j.Since) < grace || !m.WorkerReachable(j.Worker) || m.recoveringOnReach(j.Worker) {
@@ -453,7 +458,11 @@ func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, 
 		seen, agents, screen := "", false, ""
 		if !onLost {
 			var pid int
-			seen, agents, screen, pid = m.TmuxOf(j.Worker).PaneStateServer(ctx, j.Pane)
+			if r, ok := had.pane(j.Pane, j.Since); ok {
+				seen, agents, screen, pid = r.State, r.Agents, r.Screen, r.Server
+			} else {
+				seen, agents, screen, pid = m.TmuxOf(j.Worker).PaneStateServer(ctx, j.Pane)
+			}
 			m.noteRead(window.OfJob(j), seen != tmux.StateNotResponding)
 			if j.Worker != "" && pid > 0 {
 				m.noteWorkerServer(j.Worker, pid)

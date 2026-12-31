@@ -635,6 +635,9 @@ type WorkerHealth struct {
 	Worker string `json:"worker"`
 	Kind   string `json:"kind" tstype:"'cloud' | 'own'"` // a cloud worker, or the operator's own (workerKind)
 	Health string `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
+	// UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+	// isn't known, which isn't the same as 0, and for the operator's own workers.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -693,8 +696,7 @@ type WorkerView struct {
 	// Unavailable says why a cloud worker takes no job now: this Mac signed out of Code Factory Cloud, the
 	// account not including cloud workers, or its spend cap reached. "" when it can.
 	Unavailable string `json:"unavailable,omitempty"`
-	// UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-	// console only.
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
 	UsageCents *int64 `json:"usageCents,omitempty"`
 	// SettingUp says its setup isn't finished, so it takes no jobs; CanFinish that it is ready, so Finish is offered.
 	SettingUp bool `json:"settingUp,omitempty"`
@@ -705,6 +707,9 @@ type WorkerView struct {
 	// WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
 	// once the display link was replaced or revoked. The Mac's console only; "" when there is none.
 	WallDisplay string `json:"wallDisplay,omitempty" tstype:"'set-up' | 'unfinished' | 'old-link'"`
+	// WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
+	// is no wall display.
+	WallDisplayTheme string `json:"wallDisplayTheme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }
@@ -855,6 +860,9 @@ type Display struct {
 	AnsweredAt string `json:"answeredAt"`
 	// Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
 	Dimmed bool `json:"dimmed"`
+	// Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
+	// isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+	Theme string `json:"theme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
 	Page          string           `json:"page"`
@@ -948,6 +956,8 @@ type DisplayWorker struct {
 	Name    string          `json:"name"`
 	Health  string          `json:"health" tstype:"'ok' | 'problem' | 'checking' | 'setting-up'"`
 	Figures *DisplayFigures `json:"figures,omitempty"`
+	// UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+	UsageCents *int64 `json:"usageCents,omitempty"`
 }
 
 // DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -102,8 +103,8 @@ func launchFiles(t *testing.T, r rig) []string {
 }
 
 // What the gate prepares launches a window: a blank Claude terminal opens in its worktree through code-factory's
-// launcher, with the account's environment less the forbidden variables and a color terminal type; a shell opens in
-// the checkout. No launch file is left once the window has read it.
+// launcher, with the account's environment less the forbidden variables, a color terminal type and a UTF-8 locale; a
+// shell opens in the checkout. No launch file is left once the window has read it.
 func TestContractWhatTheGatePreparesLaunchesAWindow(t *testing.T) {
 	contract(t, func(t *testing.T, r rig) {
 		ctx := context.Background()
@@ -137,6 +138,10 @@ func TestContractWhatTheGatePreparesLaunchesAWindow(t *testing.T) {
 		}
 		if run.Env["COLORTERM"] == "" || run.Env["TERM"] == "" {
 			t.Errorf("no color terminal type: TERM %q COLORTERM %q", run.Env["TERM"], run.Env["COLORTERM"])
+		}
+		locale := map[string]string{"darwin": "en_US.UTF-8", "linux": "C.UTF-8"}[runtime.GOOS]
+		if got := run.Env["LANG"]; got == "" || got != locale {
+			t.Errorf("LANG is %q, want %q", got, locale)
 		}
 		if cmd := windowCommand(t, r, "widgets-claude-ab12"); !strings.Contains(cmd, " launch ") {
 			t.Errorf("the window's command isn't the launcher's: %q", cmd)

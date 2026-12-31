@@ -184,7 +184,7 @@ describe("a job's terminal", () => {
     render(<JobTerminal target={{ kind: "job", id: "j1" }} name="widgets-spec-3" onEnded={onEnded} />);
     act(() => sockets[0]!.socket.onclose?.({ code: 4001, reason: "couldn't attach" }));
     expect(screen.getByRole("status")).toHaveTextContent(
-      "The terminal couldn't connect (couldn't attach): reload the page to connect again.",
+      "The terminal couldn't connect (couldn't attach): use Reconnect the terminal, in the window's title bar, to try again.",
     );
     expect(onEnded).not.toHaveBeenCalled();
   });

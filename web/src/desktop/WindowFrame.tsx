@@ -1,8 +1,9 @@
-import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef } from "react";
-import { WorkerIcon } from "../WorkerIcon";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { MachineIcon } from "../MachineIcon";
 import { useKeyboardFit } from "../keyboardFit";
 import { CloseIcon, WINDOW_CLOSE } from "../RowIcons";
 import { TAP_SLOP } from "../terminalGestures";
+import { TitleBar } from "../TitleBar";
 import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TITLE_H } from "./geometry";
 
 // A window's frame on the desktop: its title bar and controls, moved by the title bar, resized by its edges, snapped
@@ -11,7 +12,7 @@ import { GRAB, magnet, MIN_H, MIN_W, type Rect, type Size, type Snap, snapAt, TI
 // spaces or animations library.
 //
 // On a phone (onBack given) a window is only ever full screen: its bar starts with a back chevron to the Windows
-// list, then the icon of one on a worker and its heading (name, status, actions), and while the on-screen keyboard is up it fits the space above it.
+// list, then its machine's icon and its heading (name, status, actions), and while the on-screen keyboard is up it fits the space above it.
 //
 // Pressed, a window comes to the front at once. One small in Spotlight's column (onPlainClick given) comes only as a plain
 // click in it ends (plainClick), so that it can be used where it is, and doesn't move under the pointer.
@@ -93,7 +94,7 @@ function plainClick(e: ReactPointerEvent<HTMLElement>, node: HTMLElement, done: 
 
 export function WindowFrame(p: {
   label: string;
-  worker?: string; // the worker it runs on: its icon before the heading, which stays whole however short the space is
+  worker?: string; // the worker it runs on, none on the Mac: the machine's icon is before the heading and stays whole however short the space is
   workerUnnamed?: boolean; // the heading doesn't name the worker: the icon says it to a screen reader
   heading: ReactNode; // the title bar's own content: name, badge, buttons
   rect: Rect; // where it shows on the desktop
@@ -123,6 +124,7 @@ export function WindowFrame(p: {
   backName?: string; // its name, which says where it goes
 }) {
   const ref = useRef<HTMLElement>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); // for its terminal's button (TitleBar)
   const onDesk = !p.full;
   const phone = p.full && !!p.onBack;
   const backName = p.backName ?? "Back to the windows";
@@ -270,7 +272,7 @@ export function WindowFrame(p: {
             </svg>
           </button>
         )}
-        <WorkerIcon worker={p.worker} spoken={p.workerUnnamed} />
+        <MachineIcon worker={p.worker} spoken={p.workerUnnamed} />
         <div className="win-heading">
           {p.heading}
           {p.attention && (
@@ -284,6 +286,7 @@ export function WindowFrame(p: {
             </span>
           )}
         </div>
+        <span ref={setSlot} className="win-slot" />
         {onDesk && (
           <button
             type="button"
@@ -322,7 +325,9 @@ export function WindowFrame(p: {
         )}
         {p.closeButton}
       </header>
-      <div className="win-body">{p.children}</div>
+      <div className="win-body">
+        <TitleBar value={slot}>{p.children}</TitleBar>
+      </div>
       {onDesk &&
         !p.max &&
         EDGES.map((edge) => (
