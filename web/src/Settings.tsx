@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, type TouchEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, type TouchEvent, useCallback, useEffect, useRef, useState } from "react";
 import { type AccountEditing, AccountsPanel } from "./Accounts";
 import type { Account, Model, RepoAdd, RepoEdit, RepoState } from "./api";
 import { SETTINGS_TABS, type SettingsTab, selectSettingsTab, settingsTabId } from "./hash";
@@ -12,6 +12,7 @@ import { SignOut } from "./SignOut";
 import { RemoteAccessSettings } from "./RemoteSettings";
 import { CloudSettings, RemoteCloudSettings, useCloud } from "./CloudSettings";
 import type { ConsoleLevel } from "./webInstall";
+import { WallDisplaySettings } from "./WallDisplaySettings";
 import { WorkersSettings } from "./Workers";
 
 const tabLabels: Record<SettingsTab, string> = {
@@ -19,6 +20,7 @@ const tabLabels: Record<SettingsTab, string> = {
   repos: "Repos",
   workers: "Workers",
   remote: "Remote access",
+  "wall-display": "Wall display",
   cloud: "Cloud",
 };
 
@@ -28,7 +30,8 @@ const tabLabels: Record<SettingsTab, string> = {
 // an edit not yet saved on one (an account, Add worker, Remote access) is still there after a look at another tab.
 // Accounts, added, edited and removed here; Repos, each with a button to its own Settings modal (where it can also be
 // removed), under the default model they follow, and Add repo, the side panel's own; Workers (Workers.tsx); Remote access
-// (RemoteSettings.tsx), with Install the console (Install.tsx) above it; and Cloud (CloudSettings.tsx), once
+// (RemoteSettings.tsx), with Install the console (Install.tsx) above it; Wall display (WallDisplaySettings.tsx), on the
+// Mac's console only; and Cloud (CloudSettings.tsx), once
 // Code Factory Cloud has an address: on the Mac's console, and on a remote device while the Mac is signed in. Closing it clears the route.
 export function Settings({
   open,
@@ -68,11 +71,14 @@ export function Settings({
   cloudAccountPage?: string; // on a remote device while the Mac is signed in to Code Factory Cloud: what its Cloud tab links to
 }) {
   const hasCloud = cloudAvailable && (mac === true || cloudAccountPage !== "");
-  const tabs = SETTINGS_TABS.filter((t) => t !== "cloud" || hasCloud);
+  const tabs = SETTINGS_TABS.filter((t) => (t !== "cloud" || hasCloud) && (t !== "wall-display" || mac === true));
   const tab = tabs.includes(asked) ? asked : tabs[0]!;
   // The Mac's Code Factory Cloud status: the Cloud tab changes it, Remote access offers Relay by it, so a sign-in or
   // sign-out shows in both at once.
   const cloud = useCloud(open && mac === true && cloudAvailable, tab === "remote" || tab === "cloud");
+  // The worker whose wall display Workers asked to have removed first, until Wall display shows how.
+  const [removeDisplay, setRemoveDisplay] = useState<string | null>(null);
+  const displayAsked = useCallback(() => setRemoveDisplay(null), []);
   return (
     <Modal open={open} onClose={onClose} title="Settings">
       <SettingsTabs tabs={tabs} tab={tab} />
@@ -92,15 +98,24 @@ export function Settings({
               onAdd={onAdd}
             />
           ),
-          workers: () => <WorkersSettings />,
+          workers: () => (
+            <WorkersSettings
+              shown={tab === "workers"}
+              onRemoveDisplay={(alias) => {
+                setRemoveDisplay(alias);
+                selectSettingsTab("wall-display");
+              }}
+            />
+          ),
           remote: () => (
             <>
               {level && <InstallSection level={level} />}
               {push && <PushNotifications />}
               {push && <SignOut />}
-              <RemoteAccessSettings mac={mac} cloud={cloud.status} cloudProblem={cloud.problem} cloudAvailable={cloudAvailable} />
+              <RemoteAccessSettings shown={tab === "remote"} mac={mac} cloud={cloud.status} cloudProblem={cloud.problem} cloudAvailable={cloudAvailable} />
             </>
           ),
+          "wall-display": () => <WallDisplaySettings shown={tab === "wall-display"} remove={removeDisplay} onRemoveShown={displayAsked} />,
           cloud: () => (mac ? <CloudSettings cloud={cloud} /> : <RemoteCloudSettings accountPage={cloudAccountPage} />),
         }}
       </SettingsPanels>

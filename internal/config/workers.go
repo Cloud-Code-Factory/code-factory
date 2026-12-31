@@ -50,15 +50,7 @@ type WallDisplay struct {
 	// Link is when the display token was made whose link was last written there, which tells one replaced since; "" while
 	// no setup has gone through.
 	Link string `json:"link,omitempty"`
-	// Theme is the colours chosen for it, ThemeLight or ThemeDark; "": it matches its device.
-	Theme string `json:"theme,omitempty"`
 }
-
-// The themes a wall display can have, but for matching its device.
-const (
-	ThemeLight = "light"
-	ThemeDark  = "dark"
-)
 
 // WorkerAddress is how a worker added by its address is reached over SSH: its host name or IP address, the user, the
 // port (0: 22), and the host key the operator confirmed, "<type> <base64>" (HostKey), the only one it may answer with.
@@ -199,9 +191,6 @@ func (w Worker) check() error {
 		if key, err := HostKey(a.HostKey); err != nil || key != a.HostKey {
 			return Invalid{fmt.Sprintf("worker %s: its host key isn't usable", w.Alias)}
 		}
-	}
-	if d := w.WallDisplay; d != nil && d.Theme != "" && d.Theme != ThemeLight && d.Theme != ThemeDark {
-		return Invalid{fmt.Sprintf("worker %s: its wall display's theme is %q, not %s or %s", w.Alias, d.Theme, ThemeLight, ThemeDark)}
 	}
 	if w.SessionsAtOnce < 1 {
 		return Invalid{fmt.Sprintf("worker %s: sessions at once is %d: it must be at least 1", w.Alias, w.SessionsAtOnce)}
@@ -407,53 +396,16 @@ func (c *Config) FinishWorker(alias string) error {
 	})
 }
 
-// NoteWallDisplay keeps that the worker has a wall display, with the display link made at link, and the theme it has; an
-// alias the config doesn't have is NotFound.
-func (c *Config) NoteWallDisplay(alias, link string) error {
-	return c.editWallDisplay(alias, func(d *WallDisplay) (*WallDisplay, error) {
-		if d == nil {
-			d = &WallDisplay{}
-		}
-		d.Link = link
-		return d, nil
-	})
-}
-
-// SetWallDisplayTheme sets the theme of the worker's wall display, "" to match its device. One without a wall display is a
-// Conflict, and an alias the config doesn't have NotFound.
-func (c *Config) SetWallDisplayTheme(alias, theme string) error {
-	return c.editWallDisplay(alias, func(d *WallDisplay) (*WallDisplay, error) {
-		if d == nil {
-			return nil, Conflict{alias + " has no wall display"}
-		}
-		d.Theme = theme
-		return d, nil
-	})
-}
-
-// ForgetWallDisplay drops all that is kept of the worker's wall display, its theme too, once it is removed; an alias the
-// config doesn't have is NotFound.
-func (c *Config) ForgetWallDisplay(alias string) error {
-	return c.editWallDisplay(alias, func(*WallDisplay) (*WallDisplay, error) { return nil, nil })
-}
-
-// editWallDisplay keeps what edit makes of a copy of the worker's wall display, nil for none.
-func (c *Config) editWallDisplay(alias string, edit func(d *WallDisplay) (*WallDisplay, error)) error {
+// SetWallDisplay sets what is kept of the worker's wall display, nil once it is removed; an alias the config doesn't have
+// is NotFound.
+func (c *Config) SetWallDisplay(alias string, d *WallDisplay) error {
 	return c.editWorkers(func(next *Config) error {
 		i := slices.IndexFunc(next.Workers, func(o Worker) bool { return o.Alias == alias })
 		if i < 0 {
 			return NotFound{"no worker " + alias + " in the config"}
 		}
-		d := next.Workers[i].WallDisplay
-		if d != nil {
-			was := *d // the config being replaced holds d too
-			d = &was
-		}
-		d, err := edit(d)
-		if err == nil {
-			next.Workers[i].WallDisplay = d
-		}
-		return err
+		next.Workers[i].WallDisplay = d
+		return nil
 	})
 }
 

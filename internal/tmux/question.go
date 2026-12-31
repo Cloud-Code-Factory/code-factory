@@ -28,7 +28,7 @@ type Turn struct {
 	// Asks is whether the session, idle, ended its turn on a plain-text question. The state stays idle, as such a session
 	// still takes typed text.
 	Asks Asks
-	// Running is whether background agents or shells still run after its last turn.
+	// Running is whether background tasks (agents, shells, monitors) still run after its last turn.
 	Running bool
 	// Ended is whether the session, idle, shows a turn that ended, with nothing typed since.
 	Ended bool

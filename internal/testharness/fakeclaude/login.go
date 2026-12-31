@@ -17,7 +17,7 @@ const LoginURL = "https://claude.ai/oauth/authorize?code=true&client_id=fake&sta
 
 // authLogin is `claude auth login`. It records the call in login.jsonl and its pid in login-pids.txt, then does what
 // $FAKE_CLAUDE_DIR/login-mode says: "fail" exits 1 at once with an error; "nolink" prints no link and sleeps; anything
-// else prints the link and the paste prompt and waits until a code comes on stdin ("bad" fails, any other signs in)
+// else prints the link and the paste prompt and waits until a code comes on stdin ("bad#code" fails, any other signs in)
 // or the file callback appears (the sign-in finished in a browser on this machine). Signed in, it adds its
 // CLAUDE_CONFIG_DIR ("default" when unset; configDir) to signed-in.txt.
 func authLogin(dir string, args []string) {
@@ -54,7 +54,7 @@ func authLogin(dir string, args []string) {
 				os.Exit(1)
 			}
 			appendLine(filepath.Join(dir, "login-codes.txt"), code)
-			if code == "bad" {
+			if code == "bad#code" {
 				fmt.Fprintln(os.Stderr, "Login failed: Invalid code")
 				os.Exit(1)
 			}

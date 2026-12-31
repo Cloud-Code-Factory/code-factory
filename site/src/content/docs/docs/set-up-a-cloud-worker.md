@@ -115,8 +115,9 @@ installed, click **Check again**.
 
 Jobs there run on your own Claude subscription, so the worker is signed in to it on its own. For each account listed:
 
-1. Click **Sign in**, then **Open the claude.ai sign-in page**, and sign in there as the **same login as on this Mac**.
-2. claude.ai shows a code. Paste it in the **Code** box and click **Send code**.
+1. Click **Sign in**. The claude.ai sign-in page opens in a new tab after a few seconds; if it doesn't, click **open the
+   claude.ai sign-in page**. Sign in there as the **same login as on this Mac**.
+2. claude.ai shows a code. Copy all of it, including the `#` in the middle, paste it in the **Code** box and click **Send code**.
 
    ![The Claude accounts step during a sign-in: the link to the claude.ai sign-in page, the Code box with Send code, and Cancel sign-in](../../../assets/shots/cloud-worker-claude.png)
 

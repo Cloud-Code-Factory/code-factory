@@ -162,7 +162,7 @@ status and its slot, and catches up once the worker is back (see
 
 | Status | What it means | Holds a slot |
 | --- | --- | --- |
-| **working** | Its session is at work, or waits on work it runs in the background (its window says "· 1 shell still running", or agents): that isn't waiting on you. | Yes |
+| **working** | Its session is at work, or waits on work it runs in the background (its window says "· 1 shell still running", or agents or monitors): that isn't waiting on you. | Yes |
 | **needs you** | Its session waits for your answer: to a prompt or question on its screen, to what it [stopped to ask you](#when-a-session-stops-to-ask-you), or to Claude Code's first-run setup (its account isn't set up on that machine; see the [FAQ](/docs/faq/#a-job-shows-claude-codes-welcome-or-sign-in-screen)). | Yes |
 | **turn ended** | Its session finished a turn, and Code Factory is moving it on. | Yes |
 | **PR open** | Its pull request is open, but its session [stopped to ask you](#when-a-session-stops-to-ask-you) something, or a prompt on its screen kept the merge step from starting. **Merge** works here too. | Yes |
