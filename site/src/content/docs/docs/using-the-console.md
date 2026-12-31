@@ -263,8 +263,8 @@ and each [terminal](/docs/concepts/terminals/).
 
 - Windows that wait on you come first, in alphabetical order, then all the others, also in alphabetical order.
 - Each row shows the window's name, its repo and its status; one waiting on you also says why. The icon
-  before the name says [which machine](#which-machine-a-window-is-on) it's on: an Apple logo for this Mac, a server or a
-  cloud for a worker. The row names the worker too, unless it's a tmux window Code Factory doesn't own.
+  before the name says [which machine](#which-machine-a-window-is-on) it's on, an Apple logo for this Mac. The row
+  names a worker too, unless it's a tmux window Code Factory doesn't own.
 - A row also shows what the **Terminals** view shows of it: for a job, its issue links, its pull request, its CPU and
   memory while it runs, and its error if it has one; for a blank terminal, its CPU and memory; for a triage terminal, its
   issue link; and for a review terminal, its pull request link.
