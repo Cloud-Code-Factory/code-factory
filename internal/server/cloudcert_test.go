@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -36,6 +37,55 @@ func TestTheAppAndTheCLIGetACloudWorkersCertificate(t *testing.T) {
 		if strings.Contains(strings.Join(sshLog(s), "\n"), tok.Token) || strings.Contains(string(conf), tok.Token) {
 			t.Error("a token is on a command line or in the ssh config")
 		}
+	}
+}
+
+// With a certificate whose token was revoked, a job starts on a cloud worker as it does with a good one, and Check again on
+// the worker's card finds it Ready: each gets another certificate by itself.
+func TestARevokedCertificateIsReplacedByAStartAndByCheckAgain(t *testing.T) {
+	testharness.Parallel(t)
+	t.Run("start", func(t *testing.T) {
+		s, fake := cloudWorkerServer(t)
+		s.RevokeWorkerCertificate()
+		if j := startOnWorker(t, s); j.Status != "working" {
+			t.Errorf("job %+v", j)
+		}
+		if n := len(fake.SSHTokens()); n != 2 {
+			t.Errorf("%d tokens", n)
+		}
+	})
+	t.Run("check again", func(t *testing.T) {
+		s, fake := cloudWorkerServer(t)
+		s.RevokeWorkerCertificate()
+		if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK {
+			t.Fatalf("check: %d %s", code, b)
+		}
+		if st := workerStatus(t, s, "cf-test"); st != string(workers.Ready) {
+			t.Errorf("it is %s", st)
+		}
+		if n := len(fake.SSHTokens()); n != 2 {
+			t.Errorf("%d tokens", n)
+		}
+	})
+}
+
+// A cloud worker that closes every connection shows Unreachable, however often it is checked, and costs one new certificate.
+func TestACloudWorkerThatKeepsClosingIsUnreachable(t *testing.T) {
+	testharness.Parallel(t)
+	s, fake := cloudWorkerServer(t)
+	s.WorkerCloses()
+	start := time.Now()
+	for range 3 {
+		if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK {
+			t.Fatalf("check: %d %s", code, b)
+		}
+		if st := workerStatus(t, s, "cf-test"); st != string(workers.Unreachable) {
+			t.Errorf("it is %s", st)
+		}
+	}
+	// One more, unless this took longer than the first wait.
+	if n := len(fake.SSHTokens()); n != 2 && time.Since(start) < 15*time.Second {
+		t.Errorf("%d tokens", n)
 	}
 }
 

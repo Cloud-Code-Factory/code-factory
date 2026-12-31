@@ -30,14 +30,26 @@ import (
 )
 
 // cloudHost is a cloud worker's host, reached with the real ssh: it lets a key in only with a certificate whose token
-// the fake Code Factory Cloud gave, closes a connection when the token it was opened with ends, and runs what it is asked.
+// the fake Code Factory Cloud gave, closes a connection when the token it was opened with ends, or as soon as it is signed
+// in when that was revoked, and runs what it is asked.
 type cloudHost struct {
 	port int
+	ln   net.Listener
 	kex  []string // nil: the ssh package's own
 
 	mu    sync.Mutex
 	bare  int // keys offered with no certificate
 	conns int // connections let in
+	// closes has it close every connection once signed in, whatever its token.
+	closes bool
+	// drops has it close the connection after running a command with this in it, before saying how that ended.
+	drops string
+}
+
+func (h *cloudHost) set(change func(*cloudHost)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	change(h)
 }
 
 func startCloudHost(t *testing.T, fake *testharness.Cloud, kex ...string) *cloudHost {
@@ -55,7 +67,7 @@ func startCloudHost(t *testing.T, fake *testharness.Cloud, kex ...string) *cloud
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	h := &cloudHost{port: ln.Addr().(*net.TCPAddr).Port, kex: kex}
+	h := &cloudHost{ln: ln, port: ln.Addr().(*net.TCPAddr).Port, kex: kex}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -71,6 +83,7 @@ func startCloudHost(t *testing.T, fake *testharness.Cloud, kex ...string) *cloud
 func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 	defer c.Close()
 	var ends time.Time
+	revoked := false
 	cfg := &ssh.ServerConfig{Config: ssh.Config{KeyExchanges: h.kex}, PublicKeyCallback: func(_ ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions, error) {
 		if _, ok := k.(*ssh.Certificate); !ok {
 			h.mu.Lock()
@@ -79,6 +92,9 @@ func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 		}
 		var err error
 		ends, err = fake.CheckSSHCertificate(k)
+		if revoked = errors.Is(err, testharness.ErrSSHTokenRevoked); revoked {
+			err = nil
+		}
 		return nil, err
 	}}
 	cfg.AddHostKey(key)
@@ -88,7 +104,12 @@ func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 	}
 	h.mu.Lock()
 	h.conns++
+	closes, drops := h.closes || revoked, h.drops
 	h.mu.Unlock()
+	if closes {
+		conn.Close()
+		return
+	}
 	defer time.AfterFunc(time.Until(ends), func() { conn.Close() }).Stop()
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
@@ -111,6 +132,10 @@ func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 					if run.Run() != nil {
 						code = 1
 					}
+					if drops != "" && strings.Contains(cmd.Line, drops) {
+						conn.Close()
+						return
+					}
 					_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{code}))
 					ch.Close()
 				}()
@@ -132,6 +157,7 @@ type certRig struct {
 	dir   string
 	certs *workers.CloudCerts
 	ssh   *workers.SSH
+	cfg   *config.Config
 
 	mu    sync.Mutex
 	ahead time.Duration // how far the Mac's clock runs ahead
@@ -157,6 +183,7 @@ func startCerts(t *testing.T, kex ...string) *certRig {
 	if err := os.WriteFile(operators, []byte("Host mini\n  HostName mini.local\nHost *\n  CertificateFile "+filepath.Join(r.dir, "theirs-cert.pub")+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	r.cfg = cfg
 	write := func() error { _, err := workers.WriteWorkersSSHConfig(cfg, r.dir, operators, ""); return err }
 	if err := write(); err != nil {
 		t.Fatal(err)
@@ -172,7 +199,7 @@ func startCerts(t *testing.T, kex ...string) *certRig {
 			defer r.mu.Unlock()
 			return time.Now().Add(r.ahead)
 		}}
-	r.ssh.Certify = r.certs.Ready
+	r.ssh.Certify = r.certs.Connect
 	t.Cleanup(func() {
 		r.ssh.Close(context.Background(), "forge")
 		_ = os.RemoveAll(ctl)

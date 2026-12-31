@@ -129,6 +129,11 @@ type CloudCerts struct {
 	lastMu    sync.Mutex     // guards last, for Why
 	ending    sync.WaitGroup // the old shared connections being ended
 	unwritten bool           // the ssh config doesn't name the certificate yet; guarded by mu
+
+	replaced time.Time  // when a certificate last took the place of one a host closed on; guarded by mu
+	openMu   sync.Mutex // guards opening and closed, never held for long
+	opening  map[string]*opening
+	closed   map[string]closure // by alias, as opening is
 }
 
 // certTry is the last try to get a certificate, when it failed: the zero one is a try that worked, or none.
@@ -202,7 +207,7 @@ func (c *CloudCerts) current() (cloudCert, bool) {
 const certNote = "obtained=%d expires=%d sign-in=%s"
 
 // Ready is nil once a cloud worker may be connected to: at once while there is a certificate, else after getting one.
-// Otherwise it is why not. It is SSH.Certify. It waits no longer than ctx; one being got then is still got, for the others.
+// Otherwise it is why not. It waits no longer than ctx; one being got then is still got, for the others.
 func (c *CloudCerts) Ready(ctx context.Context, alias string) error {
 	if err := cloudKexWith(c.SSH.Bin); err != nil {
 		return err
@@ -348,13 +353,18 @@ func (c *CloudCerts) setLast(t certTry) {
 // try gets a certificate, unless the last try failed too short a time ago: then it is that failure again. One that
 // ctx's end stopped doesn't count as a failure. c.mu is held.
 func (c *CloudCerts) try(ctx context.Context) error {
-	now, signIn, last := c.now(), c.signIn(), c.lastTry()
-	if last.err == nil || last.signIn != signIn {
-		last = certTry{}
-	}
 	limit := cloudCertRetryNone
 	if _, ok := c.current(); ok {
 		limit = cloudCertRetryMax
+	}
+	return c.tryWithin(ctx, limit)
+}
+
+// tryWithin is try with limit as the longest wait after a failed one. c.mu is held.
+func (c *CloudCerts) tryWithin(ctx context.Context, limit time.Duration) error {
+	now, signIn, last := c.now(), c.signIn(), c.lastTry()
+	if last.err == nil || last.signIn != signIn {
+		last = certTry{}
 	}
 	// A try ahead of the clock, which was set back since, says nothing of its age.
 	if since := now.Sub(last.at); last.err != nil && since >= 0 && since < min(last.wait, limit) {
