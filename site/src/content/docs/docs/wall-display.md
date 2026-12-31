@@ -18,7 +18,9 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
-  machine uses now, where that is known. The figures turn amber or red when the console's do.
+  machine uses now, where that is known. The figures turn amber or red when the console's do. A
+  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
+  this month.
 - **The dot** by a machine's name says how it is. By a worker, green is OK, red is a problem, and grey is one being checked or
   set up, with a word for anything but OK. By **The Mac**, green means it answers the display, and grey that it is slow to.
 - **On a worker's own screen**, that worker has a line of its own: its dot, and two graphs of its CPU and memory over the last
@@ -42,8 +44,9 @@ The page is made for 800 × 480, and fills any larger screen. It goes light or d
 you [choose one](#light-or-dark) for a worker's screen.
 
 :::caution[Titles are readable on the screen and on the network]
-A wall display shows the titles of your issues and pull requests, private repos' included, to anyone who can see the
-screen. It works at the LAN level, which is plain HTTP, so anyone who can watch the network's traffic can read them too,
+A wall display shows the titles of your issues and pull requests, private repos' included, and each worker's figures, usage
+this month among them, to anyone who can see the screen. It works at the LAN level, which is plain HTTP, so anyone who can
+watch the network's traffic can read them too,
 and take the display link's token, which opens the wall display and nothing else.
 :::
 

@@ -686,6 +686,8 @@ func start(o options) (*started, error) {
 			},
 			// Each ready worker's figures, sampled here so a state read never waits on ssh.
 			func(ctx context.Context) { h.WatchWorkerUse(ctx, 5*time.Second) },
+			// What the cloud workers have used this month, read here so a state read never waits on Code Factory Cloud.
+			func(ctx context.Context) { h.WatchCloudUsage(ctx, 15*time.Second) },
 		)
 	}
 	slog.Info("Code Factory started", "port", port, "config", o.cfgPath, "config_status", status.Status,
