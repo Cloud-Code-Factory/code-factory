@@ -26,6 +26,10 @@ and starts with Remote Control on, as a job's does, so you can reach it from you
 window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
 and `code-factory-review-20` for pull request 20's review terminal.
 
+When Code Factory's own environment, or the worker's, sets no locale (`LC_ALL`, `LC_CTYPE` or `LANG`), every terminal and
+job starts with a UTF-8 one: `LANG=en_US.UTF-8` on a Mac, `LANG=C.UTF-8` on Linux. For another in a shell, set `LANG` in
+its startup file, such as `~/.zshrc`.
+
 ## Closing a terminal
 
 The X at the far right of a terminal's window, **Close**, ends the terminal and whatever is running in it, as the X on

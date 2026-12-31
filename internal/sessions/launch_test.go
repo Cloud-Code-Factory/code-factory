@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -56,9 +58,56 @@ func TestLaunchFillsInEmptyTerminalVariables(t *testing.T) {
 
 // Run from a terminal, code-factory's own TERM and COLORTERM are kept as they are.
 func TestLaunchKeepsTheTerminalVariablesItHas(t *testing.T) {
-	env := launched(t, Launch{Argv: []string{"/bin/claude"}, Env: []string{"TERM=foo", "COLORTERM=24bit"}})
-	if !slices.Equal(env, []string{"TERM=foo", "COLORTERM=24bit"}) {
-		t.Errorf("env %v, want TERM=foo COLORTERM=24bit untouched", env)
+	env := launched(t, Launch{Argv: []string{"/bin/claude"}, Env: []string{"TERM=foo", "COLORTERM=24bit", "LANG=de_DE.UTF-8"}})
+	if !slices.Equal(env, []string{"TERM=foo", "COLORTERM=24bit", "LANG=de_DE.UTF-8"}) {
+		t.Errorf("env %v, want TERM=foo COLORTERM=24bit LANG=de_DE.UTF-8 untouched", env)
+	}
+}
+
+// localeOf is env's locale variables, in order.
+func localeOf(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); k == "LC_ALL" || k == "LC_CTYPE" || k == "LANG" {
+			out = append(out, kv)
+		}
+	}
+	return out
+}
+
+// Opened from Finder, the app has no locale either: everything the launcher starts gets this machine's UTF-8 one.
+func TestLaunchFillsInAUTF8Locale(t *testing.T) {
+	want := []string{"LANG=" + utf8Locale(runtime.GOOS)}
+	for _, argv := range [][]string{
+		{"/bin/claude", "--session-id", "x"}, // a job's claude
+		{"/bin/zsh", "-l"},                   // a blank terminal's shell
+		{"/bin/claude"},                      // a blank terminal's claude
+	} {
+		env := launched(t, Launch{Argv: argv, Env: CleanEnv([]string{"PATH=/bin", "HOME=/h"}, "/cfg")})
+		if got := localeOf(env); !slices.Equal(got, want) {
+			t.Errorf("%v: locale %q, want %q", argv, got, want)
+		}
+	}
+}
+
+// The locale is filled in only when none of its variables has a value (empty counts as missing); otherwise they are
+// all passed on as they are, UTF-8 or not.
+func TestTerminalEnvLocale(t *testing.T) {
+	for _, c := range []struct {
+		goos      string
+		env, want []string
+	}{
+		{"darwin", nil, []string{"LANG=en_US.UTF-8"}},
+		{"linux", nil, []string{"LANG=C.UTF-8"}},
+		{"darwin", []string{"LC_ALL=", "LANG=", "LC_CTYPE="}, []string{"LANG=en_US.UTF-8"}},
+		{"linux", []string{"LANG="}, []string{"LANG=C.UTF-8"}},
+		{"darwin", []string{"LANG=C"}, []string{"LANG=C"}},
+		{"linux", []string{"LC_CTYPE=UTF-8"}, []string{"LC_CTYPE=UTF-8"}},
+		{"darwin", []string{"LANG=", "LC_ALL=POSIX"}, []string{"LANG=", "LC_ALL=POSIX"}},
+	} {
+		if got := localeOf(terminalEnv(c.env, c.goos)); !slices.Equal(got, c.want) {
+			t.Errorf("%s, %q: locale %q, want %q", c.goos, c.env, got, c.want)
+		}
 	}
 }
 
