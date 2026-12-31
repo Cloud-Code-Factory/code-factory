@@ -402,7 +402,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
-	// Every machine being held back holds every repo back as the global Pause does: no finish estimate under either.
+	// Every machine being held back holds every repo back as the global Pause does: under either, a repo with Auto on finishes with its running jobs.
 	held := st.Paused || st.AutoHeld
 	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
 	var wg sync.WaitGroup
