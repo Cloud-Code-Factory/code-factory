@@ -43,6 +43,8 @@ describe("Cloud workers", () => {
     openAdd(section);
     const form = within(section).getByRole("form", { name: "Add cloud worker" });
     expect(form).toHaveTextContent("up to 2");
+    expect(form).toHaveTextContent("billed by subscription plus usage");
+    expect(form).not.toHaveTextContent("$");
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "forge" } });
     fireEvent.click(within(form).getByRole("button", { name: "Add cloud worker" }));
     const list = await within(section).findByRole("list", { name: "Machines" });

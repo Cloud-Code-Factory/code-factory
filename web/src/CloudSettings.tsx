@@ -135,7 +135,7 @@ function Offers() {
           <p>Open the console from anywhere, with nothing to set up on your router.</p>
         </li>
         <li aria-label="Cloud workers">
-          <b>Cloud workers</b> <Cost>Paid · billed by use</Cost>
+          <b>Cloud workers</b> <Cost>Paid · subscription plus usage</Cost>
           <p>Workers that Code Factory Cloud runs for you.</p>
         </li>
       </ul>
