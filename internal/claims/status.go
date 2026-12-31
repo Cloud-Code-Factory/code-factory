@@ -68,6 +68,7 @@ func (is planned) has(status string) bool {
 // closing says whether a pull request that closes the issue has merged lately (closeWithin) and the issue hasn't been closed
 // since. GitHub closes it a few seconds after the merge, and an open status set after that would open it again. An issue
 // still open long after a merge stays so: it was opened again, or the merge doesn't close it (a repo can turn that off).
+// In such a repo, an issue released just after its merge keeps its status: nothing here tells it from one about to close.
 func (is planned) closing() bool {
 	var closed time.Time
 	for _, c := range is.LastClosed.Nodes {
