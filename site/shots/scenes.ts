@@ -1222,30 +1222,37 @@ scenes.push({
   },
 });
 
-// Set up a cloud worker, a scene for each of its steps on a screen of Code Factory's own; Select repos is cloud-settings above,
-// and the account page's two pictures aren't scenes: Code Factory Cloud's page isn't in this repo.
-const cloudSignIn = (name: string, cloud: CloudStatus, then: Scene["then"]): Scene => ({
+// Set up a cloud worker, a scene for each of its steps on a screen of Code Factory's own; the
+// account page's two pictures aren't scenes: Code Factory Cloud's page isn't in this repo.
+const cloudTab = (name: string, cloud: CloudStatus, then: Scene["then"]): Scene => ({
   ...scene("cloud-settings"),
   name,
   api: { ...scene("cloud-settings").api, "/api/cloud": cloud },
   then,
 });
 const cloudAccountPage = "https://cloud.example.net/account";
+const newAccount = {
+  login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 0,
+  app: { installed: false, repos: [], installUrl: "https://github.com/apps/code-factory/installations/new" },
+};
+const signedIn = (page: Page) => page.getByRole("button", { name: "Sign out" }).waitFor();
 scenes.push(
   // "Sign this Mac in": the code to enter on GitHub's page, then the account, with its cloud workers and no repos yet.
-  cloudSignIn(
+  cloudTab(
     "cloud-worker-sign-in",
     { signedIn: false, accountPage: cloudAccountPage, macName: "Sam's MacBook Pro", signIn: { state: "pending", userCode: "WDJB-MJHT", verificationUri: "https://github.com/login/device" } },
     (page) => page.getByText("WDJB-MJHT").waitFor(),
   ),
-  cloudSignIn(
+  cloudTab(
     "cloud-worker-signed-in",
-    {
-      signedIn: true,
-      account: { login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 0, app: { installed: false, repos: [], installUrl: "https://github.com/apps/code-factory/installations/new" } },
-      accountPage: cloudAccountPage,
-    },
-    (page) => page.getByRole("button", { name: "Sign out" }).waitFor(),
+    { signedIn: true, account: newAccount, accountPage: cloudAccountPage },
+    signedIn,
+  ),
+  // "Choose the repos": the same new account, with the App installed.
+  cloudTab(
+    "cloud-worker-app",
+    { signedIn: true, account: { ...newAccount, app: { ...newAccount.app, installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`] } }, accountPage: cloudAccountPage },
+    signedIn,
   ),
 );
 

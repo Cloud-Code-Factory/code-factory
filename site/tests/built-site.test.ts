@@ -276,7 +276,7 @@ describe("Set up a cloud worker", () => {
   it("shows each step on a screen of Code Factory's, each picture with alt text", () => {
     const images = [...content().querySelectorAll("img")];
     expect(images.map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1])).toEqual(["cloud-worker-sign-in", "cloud-worker-signed-in",
-      "account-connect-github", "account-github-connected", "cloud-settings", "cloud-worker-add", "cloud-worker-creating", "cloud-worker-repos",
+      "account-connect-github", "account-github-connected", "cloud-worker-app", "cloud-worker-add", "cloud-worker-creating", "cloud-worker-repos",
       "cloud-worker-claude", "cloud-worker-first-run", "cloud-worker-finish", "cloud-worker-job"]);
     for (const img of images) expect(img.getAttribute("alt")).toBeTruthy();
   });

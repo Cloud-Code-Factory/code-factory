@@ -51,13 +51,13 @@ A cloud worker runs jobs only for repos the Code Factory GitHub App is installed
 
 1. Back in the console's **Cloud** tab, click **Select repos**. It opens GitHub's page for installing the App. If it
    opens your account page instead, GitHub isn't connected yet: go back to step 2.
-2. On GitHub, pick the account or organization that owns the repo, choose **only the repos whose jobs should run on cloud
-   workers**, and install the App. In an organization, an owner may have to approve it.
+2. On GitHub, pick the account or organization that owns the repo, choose the repos whose jobs should run on cloud
+   workers, and install the App. In an organization, an owner may have to approve it.
 
 **It worked when** the **Cloud** tab names the repos: **Runs jobs for acme/storefront**, say. It reads your account again
 every half minute.
 
-![The Cloud tab with the App installed: Runs jobs for acme/storefront and acme/billing-api, with Select repos beside it](../../../assets/shots/cloud-settings.png)
+![The Cloud tab with the App installed: Runs jobs for acme/storefront and acme/billing-api, with Select repos beside it](../../../assets/shots/cloud-worker-app.png)
 
 ## 4. Add the worker
 
@@ -96,6 +96,8 @@ you turn it on. The step can say **Done** before you do, as when a repo already 
 
 Each change is saved at once.
 
+**It worked when** the step says **Done** and **Cloud workers** is ticked, first in the list, under each of those repos.
+
 ![The setup checklist with Repos open: acme/storefront with Cloud workers ticked above The Mac, and acme/billing-api with only The Mac ticked; Connect and Tools are Done](../../../assets/shots/cloud-worker-repos.png)
 
 ### Tools
@@ -106,6 +108,8 @@ Docker or a tool Code Factory doesn't know, is yours to install (see [Tools a re
 needs](/docs/where-jobs-run/#tools-a-repo-needs)). The console opens no terminal on the worker until step 6, so connect from a
 terminal on this Mac with `ssh -F ~/.config/code-factory/ssh_config forge`, with your worker's name for `forge`. Once the tool is
 installed, click **Check again**.
+
+**It worked when** the step says **Done**.
 
 ### Claude accounts
 
@@ -158,7 +162,6 @@ here it is a job like any other, and it carries on while this Mac sleeps.
 - **Finish wasn't clicked.** The worker's line still says **Setting up**: see [Finish](#6-finish).
 - **The worker lacks a tool the repo needs.** It can be finished, and say **Ready**, without one, but takes none of that repo's
   jobs: open its setup checklist and see [Tools](#tools).
-- **The spend cap is reached.** The worker says **Takes no jobs**: see [Billing, usage and the spend
-  cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap).
-- **This Mac's `ssh` is too old** for cloud workers: see [A cloud worker takes no
+- **The worker's details say Takes no jobs**, with why: the spend cap is reached, this Mac's `ssh` is too old, this Mac is signed
+  out, or the account no longer includes cloud workers. See [A cloud worker takes no
   jobs](/docs/code-factory-cloud/#a-cloud-worker-takes-no-jobs).

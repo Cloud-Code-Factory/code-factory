@@ -174,14 +174,16 @@ function AccountRows({ status, busy, onSignOut }: { status: CloudStatus; busy: b
               <b>Cloud workers</b>
               <span>{account.workers ? `Up to ${account.workerLimit ?? 0} at once` : "Not included"}</span>
             </div>
-            {account.workers && <CloudSpend account={account} />}
-            {account.workers && account.app && <GitHubAppState app={account.app} />}
             {account.workers && (
-              <p>
-                <a href={CLOUD_WORKER_SETUP_DOCS} target="_blank" rel="noopener noreferrer">
-                  How to set up a cloud worker
-                </a>
-              </p>
+              <>
+                <CloudSpend account={account} />
+                {account.app && <GitHubAppState app={account.app} />}
+                <p>
+                  <a href={CLOUD_WORKER_SETUP_DOCS} target="_blank" rel="noopener noreferrer">
+                    How to set up a cloud worker
+                  </a>
+                </p>
+              </>
             )}
           </li>
         </>

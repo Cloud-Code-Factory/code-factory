@@ -21,15 +21,17 @@ Until this Mac signs in, Code Factory never contacts Code Factory Cloud, and you
 
 ## Signing in to Code Factory Cloud
 
-In the console on this Mac, open **Settings › Cloud**, which lists what is paid, and choose **Sign in**: it shows a code
-and opens GitHub's page, where you enter it. Once signed in, the tab shows instead:
+In the console on this Mac, **Settings › Cloud** lists what is paid, with **Sign in**: [Sign this Mac
+in](/docs/set-up-a-cloud-worker/#1-sign-this-mac-in) has the steps, the same for the relay. Once signed in, the tab shows
+instead:
 
 - your GitHub login, with **Your account**, the account page where you subscribe, change your plan or cancel, and
   **Sign out**
 - **Relay**: your relay hostname, or **Not included**
 - **Cloud workers**: how many you may have at once, or **Not included**. With them, their usage this month against your
   [spend cap](#billing-usage-and-the-spend-cap), and the repos the [Code Factory GitHub
-  App](#the-code-factory-github-app) is installed on, with **Select repos**
+  App](#the-code-factory-github-app) is installed on, with **Select repos**, and a link to the
+  [guide to setting one up](/docs/set-up-a-cloud-worker/)
 
 ![The console's Cloud settings: an account without the relay that includes up to 3 cloud workers, their usage this month against a $50 spend cap, and the repos they run jobs for, with Select repos](../../../assets/shots/cloud-settings.png)
 
@@ -251,9 +253,8 @@ installed on it.
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
 cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and
 **Review** terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is
-refused, saying so. [Connect GitHub](/docs/set-up-a-cloud-worker/#2-connect-github) on your account page first: until then,
-**Select repos** leads there. Once your account includes cloud workers, **Settings › Cloud** names the repos it is installed on,
-with **Select repos** to install it or change its repos on GitHub.
+refused, saying so. The guide has the steps: [connect GitHub](/docs/set-up-a-cloud-worker/#2-connect-github), then [choose
+the repos](/docs/set-up-a-cloud-worker/#3-choose-the-repos).
 
 A job's access reaches only that job's own repo, not the others the App is installed on. Still, **install it only on
 the repos whose jobs should run on cloud workers**.
