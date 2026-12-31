@@ -63,6 +63,32 @@ func TestARevokedCertificateIsReplacedWithNoSharedConnection(t *testing.T) {
 	r.wantTokens(t, "after it", 2)
 }
 
+// So it is when the host takes the session before it closes the connection: ssh then says nothing at all. A command that
+// comes while the connection is still being tried waits for that, rather than be sent on one about to close.
+func TestARevokedCertificateIsReplacedWhenTheHostClosesLate(t *testing.T) {
+	r := startCerts(t)
+	if err := r.run(t); err != nil {
+		t.Fatal(err)
+	}
+	r.host.set(func(h *cloudHost) { h.lingers = time.Second })
+	_, before := r.host.seen()
+	r.revoke()
+	first := make(chan error, 1)
+	go func() {
+		_, err := r.ssh.Run(context.Background(), "forge", "true")
+		first <- err
+	}()
+	eventually(t, "the host let the revoked certificate in", func() bool { _, n := r.host.seen(); return n > before })
+	time.Sleep(200 * time.Millisecond) // for its shared connection to listen
+	if err := r.run(t); err != nil {
+		t.Errorf("while it is tried: %v", err)
+	}
+	if err := <-first; err != nil {
+		t.Errorf("the first: %v", err)
+	}
+	r.wantTokens(t, "after both", 2)
+}
+
 // Commands that find the token revoked at once share one new certificate, to one cloud worker or to several.
 func TestConnectionsThatFailTogetherShareOneNewCertificate(t *testing.T) {
 	r := startCerts(t)

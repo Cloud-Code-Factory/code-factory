@@ -42,6 +42,8 @@ type cloudHost struct {
 	conns int // connections let in
 	// closes has it close every connection once signed in, whatever its token.
 	closes bool
+	// lingers is how long a connection it is to close stays open first, taking sessions and running nothing.
+	lingers time.Duration
 	// drops has it close the connection after running a command with this in it, before saying how that ended.
 	drops string
 }
@@ -104,9 +106,18 @@ func (h *cloudHost) serve(c net.Conn, key ssh.Signer, fake *testharness.Cloud) {
 	}
 	h.mu.Lock()
 	h.conns++
-	closes, drops := h.closes || revoked, h.drops
+	closes, lingers, drops := h.closes || revoked, h.lingers, h.drops
 	h.mu.Unlock()
 	if closes {
+		if lingers > 0 {
+			go ssh.DiscardRequests(reqs)
+			time.AfterFunc(lingers, func() { conn.Close() })
+			for nc := range chans {
+				if _, reqs, err := nc.Accept(); err == nil {
+					go ssh.DiscardRequests(reqs)
+				}
+			}
+		}
 		conn.Close()
 		return
 	}

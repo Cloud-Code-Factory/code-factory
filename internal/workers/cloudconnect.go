@@ -33,11 +33,15 @@ type closure struct {
 	wait time.Duration // how long after that it gets no other
 }
 
+// closedSilently is a try that ended with nothing said: the host took its session, then closed the connection, which only the
+// shared connection's own process, in the background by then, was told.
+const closedSilently = "the host closed the connection"
+
 // closedOnce matches what ssh says when the host closes a connection it let in, or refuses the certificate: what a revoked
 // token can cause. A host that closes one before that (kex_exchange_identification) says nothing of the token.
 var closedOnce = regexp.MustCompile(`(?m)^(Connection to .* closed by remote host|Shared connection to .* closed|` +
 	`Failed to connect to new control master|Read from remote host .*|client_loop: send disconnect: .*|` +
-	`mux_client_request_session: read from master failed: .*|.*Permission denied \(.*\))\.?\s*$`)
+	`mux_client_request_session: (read from master failed|write packet|send fds failed).*|` + closedSilently + `|.*Permission denied \(.*\))\.?\s*$`)
 
 // Connect is nil once a command may be sent to a cloud worker: there is a certificate (Ready), and a shared connection made
 // with it that ran a command. When the host closes the connection as it does for a revoked token, it gets another
@@ -47,11 +51,15 @@ func (c *CloudCerts) Connect(ctx context.Context, alias string) error {
 	if err := c.Ready(ctx, alias); err != nil {
 		return err
 	}
-	if ctl := c.SSH.readyControlDir(); ctl != "" && listening(ctx, c.SSH.controlPath(alias, ctl)) {
-		return nil
-	}
+	ctl := c.SSH.readyControlDir()
+	up := ctl != "" && listening(ctx, c.SSH.controlPath(alias, ctl))
 	c.openMu.Lock()
 	o := c.opening[alias]
+	if o == nil && up {
+		c.openMu.Unlock()
+		return nil
+	}
+	// One still being tried listens too, but its host may be about to close it: this waits for the try.
 	if o == nil {
 		o = &opening{done: make(chan struct{})}
 		if c.opening == nil {
@@ -164,7 +172,7 @@ func (s SSH) tryConnection(alias string) error {
 		return nil
 	}
 	if said == "" {
-		said = err.Error()
+		said = closedSilently
 	}
 	return errors.New(said)
 }
