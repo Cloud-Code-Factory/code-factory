@@ -66,7 +66,7 @@ func (s *Server) skip(w http.ResponseWriter, r *http.Request) {
 	}
 	kind, numbers := req.item()
 	q, err := s.queue(r.Context(), repo)
-	if err != nil {
+	if !q.Known(err) {
 		httpError(w, http.StatusBadGateway, "couldn't read the queue: "+err.Error())
 		return
 	}
@@ -89,6 +89,7 @@ func (s *Server) skip(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.Jobs.TakeOut(repo.Name, numbers) // GitHub may not be read again for a while
 	s.refreshQueue(r.Context(), repo)
 	writeJSON(w, http.StatusOK, map[string]any{"skipped": it})
 }

@@ -81,6 +81,9 @@ func (m *Manager) nothingToBuild(ctx context.Context, repo config.Repo, j state.
 		return false
 	}
 	built, err := closable(ctx, repo.Name, j, r.built)
+	if m.stepWaits(j, err) {
+		return true
+	}
 	if err != nil {
 		m.wait(ctx, j, state.Stalled, "couldn't read its spec's sub-issues: "+err.Error())
 		return true
@@ -232,7 +235,7 @@ func (m *Manager) reclaim(ctx context.Context, id string) {
 		return
 	}
 	open := slices.DeleteFunc(slices.Clone(j.Numbers), func(n int) bool { return slices.Contains(j.Closed, n) })
-	err := claims.Claim(ctx, repo, open, j.Name)
+	err := m.claim(ctx, repo, open, j.Name)
 	if err != nil {
 		slog.Warn("claiming a job's issues again", "job", j.Name, "repo", j.Repo, "error", err)
 	}

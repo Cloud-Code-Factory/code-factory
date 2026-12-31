@@ -106,8 +106,21 @@ type World struct {
 	// MacSignedOut leaves gh on the Mac signed out.
 	MacSignedOut bool `json:"macSignedOut,omitempty"`
 
+	// Limit is GitHub's rate limit, which refuses reads over HTTP; nil: none.
+	Limit *RateLimit `json:"limit,omitempty"`
+
 	out io.Writer // where an answer goes: gh's stdout, or the HTTP answer
 }
+
+// RateLimit is how GitHub refuses the reads whose gh arguments, joined with spaces, have On in them ("": every one).
+type RateLimit struct {
+	Status  int               `json:"status"` // 0: 403
+	Headers map[string]string `json:"headers,omitempty"`
+	On      string            `json:"on,omitempty"`
+}
+
+// RateLimitSays starts what GitHub says to a read that RateLimit refuses.
+const RateLimitSays = "You have exceeded a secondary rate limit"
 
 // PR is one pull request as the fake keeps it.
 type PR struct {

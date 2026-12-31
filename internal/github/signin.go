@@ -97,11 +97,18 @@ func warnLogin(err error, lastUsed bool) {
 
 // Login is the login gh is signed in as on the Mac, as remembered. It is looked up when none is known, an hour after the
 // last lookup, after Refresh, after GitHub refused gh's sign-in, and when gh has another token than it was read with. When
-// that fails for a reason other than the sign-in, it is the last login known for that token, and an error only with none.
+// that fails for a reason other than the sign-in, it is the last login known for that token, and an error only with none. While
+// GitHub limits requests it is a RateLimit, as any read is.
 func Login(ctx context.Context) (string, error) { return mac.whoami(ctx) }
 
 func (c *client) whoami(ctx context.Context) (string, error) {
+	if _, err := c.limit.try(); err != nil {
+		return "", err
+	}
 	s, err := c.signIn.get(ctx)
+	if IsRateLimit(err) {
+		return "", err
+	}
 	if err != nil {
 		err = named(err, "api user")
 		if ctx.Err() == nil {

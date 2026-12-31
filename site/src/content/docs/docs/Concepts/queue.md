@@ -13,7 +13,9 @@ pull requests merged on GitHub, and has Auto fill any free slots. The icon spins
 when GitHub was last read, such as **Read from GitHub 2 min ago**.
 
 A repo you've just added says **Reading issues from GitHub…** until its queue has been read for the first time. A repo
-whose queue couldn't be read shows the error in its card.
+whose queue couldn't be read shows the error in its card. Only while
+[GitHub is limiting requests](/docs/faq/#github-is-limiting-requests) does the card keep the last queue it read, with when
+that was; nothing starts from it until GitHub can be read again.
 
 ![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
@@ -229,8 +231,8 @@ Each row links its issue on GitHub. **Start triage** opens a
 starts with `/triage` and the issue's number. It isn't a job, so it holds no slot and claims nothing. While it is open the
 row has a window icon, **Open its terminal**, instead, and says **needs you** while it
 [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). It stays open after the issue leaves
-the triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
-triage terminal is open, by number only, under **Mine** too.
+the triage queue, until you close it. While the card shows an error in place of the queue, the section still lists each
+issue whose triage terminal is open, by number only, under **Mine** too.
 
 `/triage` comes from the `mattpocock-skills` plugin, [installed](/docs/prepare-your-work/#install-the-plugin) on this Mac
 in the repo's account (the Guide, under the header's `?`, shows which accounts have it). On a [worker](/docs/workers/), Code

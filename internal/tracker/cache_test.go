@@ -2,11 +2,14 @@ package tracker
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 )
 
 // gatedCache is a Cache whose reads wait for release and count how many started.
@@ -103,4 +106,56 @@ func TestAFirstReadPastItsDeadlineIsReadAgain(t *testing.T) {
 		return started.Load() == 2
 	})
 	waitFor(t, "the second read to land", func() bool { _, read, err := c.Peek(t.Context(), r, nil); return read && err == nil })
+}
+
+// While GitHub limits requests, the last queue read stays, with the limit as its error and when it was read; an item taken
+// from it is gone. The next read that works takes its place. The caller of a refused read gets no queue: nothing may start
+// from the old one.
+func TestTheLastQueueStaysWhileGitHubLimitsRequests(t *testing.T) {
+	limit := github.RateLimit{Until: time.Now().Add(time.Hour)}
+	var q Queue
+	var fails error
+	c := &Cache{Read: func(context.Context, config.Repo, []int) (Queue, error) { return q, fails }}
+	r := config.Repo{Name: "acme/widgets"}
+	read := func(now Queue, err error) (Queue, error) {
+		q, fails = now, err
+		return c.Refresh(t.Context(), r, nil)
+	}
+	good := Queue{Items: []Item{{Kind: Spec, Number: 1}, {Kind: Issues, Issues: []Issue{{Number: 2}, {Number: 3}}}, {Kind: Spec, Number: 4}},
+		Held: []Held{{Number: 5, StartAnyway: true}, {Number: 6}}, MissingLabels: []MissingLabel{{Name: "a"}, {Name: "b"}}, Pulls: []PullRequest{{Number: 9}}}
+
+	_, _ = read(Queue{}, limit)
+	if got, was, err := c.Last(r.Name); !was || !github.IsRateLimit(err) || got.Known(err) {
+		t.Errorf("limited before any read: %+v, %v, %v", got, was, err)
+	}
+	before := time.Now()
+	_, _ = read(good, nil)
+	for range 2 {
+		if got, err := read(Queue{Pulls: []PullRequest{{Number: 10}}}, fmt.Errorf("reading: %w", limit)); !github.IsRateLimit(err) || len(got.Items) != 0 {
+			t.Errorf("the refused read gave its caller %+v, %v", got, err)
+		}
+	}
+	c.Take(r.Name, []int{3, 5})
+	c.HasLabel(r.Name, "a")
+	got, _, err := c.Last(r.Name)
+	if !github.IsRateLimit(err) || !got.Known(err) || got.ReadAt.Before(before) {
+		t.Errorf("after a refused read: known %v, read at %v, %v", got.Known(err), got.ReadAt, err)
+	}
+	if len(got.Items) != 2 || got.Items[0].Number != 1 || got.Items[1].Number != 4 || len(got.Held) != 1 || got.Held[0].Number != 6 ||
+		got.Missing("a") || !got.Missing("b") || got.Pulls[0].Number != 9 {
+		t.Errorf("the queue kept: %+v", got)
+	}
+	if len(good.Items) != 3 || good.Items[1].Kind != Issues {
+		t.Errorf("a queue already given out changed: %+v", good.Items)
+	}
+	_, _ = read(Queue{}, nil)
+	if got, _, err := c.Last(r.Name); err != nil || len(got.Items) != 0 {
+		t.Errorf("after a read that worked: %+v, %v", got, err)
+	}
+	_, _ = read(good, nil)
+	_, _ = read(Queue{}, errors.New("no access"))
+	_, _ = read(Queue{}, limit)
+	if got, _, err := c.Last(r.Name); got.Known(err) {
+		t.Errorf("a queue came back after another error took its place: %+v", got)
+	}
 }
