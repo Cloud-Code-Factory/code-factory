@@ -63,6 +63,20 @@ describe("A worker's wall display", () => {
     expect(within(s).queryByRole("button", { name: "Run these commands" })).not.toBeInTheDocument();
   });
 
+  it("keeps a first setup under way listed, with Cancel, when another worker is picked", async () => {
+    const api = fake(pi());
+    api.workers = { ...api.workers, workers: [pi(), { ...pi(), alias: "shelf" }] };
+    await openTab("pick");
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
+    fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
+    await within(s).findByText("Setting up the wall display on pi…");
+    fireEvent.change(screen.getByLabelText("Worker"), { target: { value: "shelf" } });
+    expect(await screen.findByRole("region", { name: "Wall display on shelf" })).toBeVisible();
+    expect(within(await section()).getByText("Setting up the wall display on pi…")).toBeVisible();
+    expect(within(await section()).getByRole("button", { name: "Cancel" })).toBeVisible();
+  });
+
   it("shows the commands and who can read the token, and runs them by their plan on a second click", async () => {
     const api = fake(pi());
     await openTab("pick");

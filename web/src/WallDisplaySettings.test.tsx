@@ -111,6 +111,18 @@ describe("what every wall display shares", () => {
     expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
   });
 
+  it("shows a remote access change that waits, which a new link would drop", async () => {
+    const api = installFakeApi(noRepos);
+    lanOn(api, "2026-12-18T12:00:00Z");
+    api.remoteAccess = { ...api.remoteAccess, pending: { id: "c1", from: settingsOf({ level: "LAN" }), to: settingsOf({ level: "LAN", allowTerminal: true }) } };
+    const section = await openTab();
+    expect(within(section).getByText("Live terminal from other devices: not allowed → allowed")).toBeVisible();
+    expect(section).toHaveTextContent("Replace the display link and this one, from Remote access, is dropped.");
+    press(section, "Replace the display link");
+    expect(await within(section).findByText(/every wall display stops/)).toBeVisible();
+    expect(section).not.toHaveTextContent("is dropped");
+  });
+
   it("has the night hours, which turn on without a confirmation", async () => {
     const api = installFakeApi(noRepos);
     lanOn(api);
@@ -207,6 +219,8 @@ describe("the workers in Wall display", () => {
     const api = fake(worker({ alias: "pi" }));
     await openTab();
     expect(within(setup()).queryByLabelText("Worker")).not.toBeInTheDocument();
+    expect(setup()).toHaveTextContent("Checking the workers…");
+    expect(setup()).not.toHaveTextContent("There is no");
     api.workers = workers({ workers: [worker({ alias: "pi", readiness: linux })] });
     expect(await within(setup()).findByRole("option", { name: "pi" }, { timeout: 3000 })).toBeInTheDocument();
   });

@@ -66,6 +66,20 @@ function adopt(form: Form | null, was: RemoteAccess | null, next: RemoteAccess):
   return { settings: { ...next.settings, ...internetOf(form.settings) }, ownCert: form.ownCert };
 }
 
+// follow is the form once the settings were read again with nothing saved here: what was edited stays, On this network and
+// From anywhere each on its own, and the rest is next's, was being the ones the form had before.
+function follow(form: Form, was: RemoteAccess, next: RemoteAccess): Form {
+  const merged = <T,>(edited: T, before: T, now: T) => (edited === before ? now : edited);
+  const levels = [form.settings.level, was.settings.level, next.settings.level] as const;
+  const [lan, lanWas, lanNow] = levels.map(hasLAN) as [boolean, boolean, boolean];
+  const [anywhere, anywhereWas, anywhereNow] = levels.map(anywhereOf) as [Anywhere, Anywhere, Anywhere];
+  const settings = { ...next.settings, level: levelOf(merged(lan, lanWas, lanNow), merged(anywhere, anywhereWas, anywhereNow)) };
+  const keep = <K extends keyof RemoteSettings>(k: K) => (settings[k] = merged(form.settings[k], was.settings[k], next.settings[k]));
+  INTERNET_FIELDS.forEach(keep);
+  keep("allowTerminal");
+  return { settings, ownCert: merged(form.ownCert, was.ownCert, next.ownCert) };
+}
+
 // advancedSet is whether v has something under Advanced that isn't its default, or that needs changing.
 function advancedSet(v: RemoteAccess): boolean {
   const s = v.settings;
@@ -199,7 +213,9 @@ export function RemoteAccessSettings({
     if (advancedSet(v)) setAdvanced(true);
   }, []);
   const { view, read } = useRemoteAccess((change, confirmed, v) => {
-    setNote(endText(change, confirmed));
+    // How a change to the display link ended is Wall display's to say. Only that it was made is said here too: one that
+    // wasn't may have gone with the link, revoked there.
+    if (confirmed || !change.display) setNote(endText(change, confirmed));
     if (!change.display) take(v); // the display link changes no setting here: what is typed stays
   });
   const load = useCallback(
@@ -210,10 +226,18 @@ export function RemoteAccessSettings({
     [read, take],
   );
 
-  // Read again each time its tab is shown, as Wall display changes some of it; what is typed here stays.
+  // Read again each time its tab is shown, as Wall display and the menu bar change some of it; what is edited here stays.
   useEffect(() => {
-    if (shown) load(adopted.current === null).catch((err: unknown) => setProblem(errorMessage(err)));
-  }, [shown, load]);
+    if (!shown) return;
+    const again = async () => {
+      const v = await read();
+      const was = adopted.current;
+      if (!was) return take(v);
+      adopted.current = v;
+      setForm((f) => f && follow(f, was, v));
+    };
+    again().catch((err: unknown) => setProblem(errorMessage(err)));
+  }, [shown, read, take]);
   // Signing out on the Cloud tab turns the Relay level off on the server (and a sign-in may change what is offered): the
   // settings are read again when the signed-in state changes, not only on opening.
   const signedIn = macCloud?.signedIn;

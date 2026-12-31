@@ -96,3 +96,26 @@ func TestTheDisplaysThemeIsTheMacsAlone(t *testing.T) {
 		t.Errorf("a remote device is told: %d %s", w.Code, w.Body)
 	}
 }
+
+// The running program takes the theme from its console, and the wall display's summary has it.
+func TestTheProgramGivesDisplaysTheChosenTheme(t *testing.T) {
+	testharness.Parallel(t)
+	s := testharness.Start(t, testharness.Options{})
+	want := func(theme string) {
+		t.Helper()
+		var d server.Display
+		s.GetJSON("/api/display", &d)
+		if d.Theme != theme {
+			t.Errorf("the summary has %q, want %q", d.Theme, theme)
+		}
+	}
+	want("device")
+	if code, b := s.Post("/api/display-theme", `{"theme": "dark"}`); code != http.StatusOK {
+		t.Fatalf("dark: %d %s", code, b)
+	}
+	want("dark")
+	if code, b := s.Post("/api/display-theme", `{"theme": "sepia"}`); code != http.StatusBadRequest {
+		t.Errorf("sepia: %d %s", code, b)
+	}
+	want("dark")
+}

@@ -90,7 +90,8 @@ export function WallDisplaySettings({ shown, remove, onRemoveShown }: { shown: b
 
   const lan = view !== null && hasLAN(view.settings.level);
   const made = view?.displayTokenMade;
-  const pending = view?.pending && isChange(view.pending) && view.pending.display ? view.pending : null;
+  const pending = view?.pending && isChange(view.pending) ? view.pending : null;
+  const linkWaits = pending?.display !== undefined;
   const theme = view?.displayTheme ?? "device";
   return (
     <section aria-labelledby="settings-display" className="display-settings">
@@ -132,7 +133,12 @@ export function WallDisplaySettings({ shown, remove, onRemoveShown }: { shown: b
         )}
         {problem && <p role="alert">{problem}</p>}
         {pending && <RemotePending pending={pending} />}
-        {!pending && note && <p role="status">{note}</p>}
+        {pending && !linkWaits && lan && (
+          <p>
+            Only one change waits at a time: {made ? "Replace" : "Create"} the display link and this one, from Remote access, is dropped.
+          </p>
+        )}
+        {!linkWaits && note && <p role="status">{note}</p>}
         {/* What was sent is said of this link only, not of one made since. */}
         <OldDisplays key={made ?? ""} old={view?.oldDisplays ?? []} reload={reload} />
         {view && (lan || view.nightHours) && <NightHours hours={view.nightHours} reload={async () => void (await read())} />}
@@ -227,8 +233,13 @@ function OnWorkers({
   if (!workers) return problem ? <p role="alert">{problem}</p> : <p>Loading…</p>;
   const having = workers.filter((w) => w.wallDisplay);
   const choices = bare.filter((w) => canHave(w) || w.alias === picked);
+  const checking = bare.some((w) => !w.settingUp && !w.readiness); // whether one can be set up there isn't known yet
   const settingUp = bare.filter((w) => w.alias === picked || found.includes(w.alias));
-  const display = (w: Worker) => <WorkerDisplay key={w.alias} worker={w} reload={reload} askRemove={shown && remove === w.alias} onAsked={onRemoveShown} />;
+  // A setup that starts here stays listed, whichever worker is picked next.
+  const started = (alias: string) => setFound((f) => (f.includes(alias) ? f : [...f, alias]));
+  const display = (w: Worker) => (
+    <WorkerDisplay key={w.alias} worker={w} reload={reload} askRemove={shown && remove === w.alias} onAsked={onRemoveShown} onStarted={started} />
+  );
   return (
     <>
       {problem && <p role="alert">{problem}</p>}
@@ -254,6 +265,8 @@ function OnWorkers({
               )}
             </Field>
           </div>
+        ) : checking ? (
+          <p role="status">Checking the workers…</p>
         ) : (
           <p>
             There is no {having.length > 0 ? "other " : ""}worker to set one up on. It needs a Linux worker of your own with a screen, such as a Raspberry Pi, with its setup

@@ -633,6 +633,35 @@ describe("the wall display in Remote access settings", () => {
     expect(section).not.toHaveTextContent("wall display");
   });
 
+  it("follows a change made elsewhere on return to the tab, keeping only what was edited here", async () => {
+    const api = installFakeApi(noRepos);
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }) };
+    const section = await openRemoteSettings();
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "cf.example.net");
+    fireEvent.click(screen.getByRole("tab", { name: "Wall display" }));
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf() }; // On this network turned off in the menu bar
+    fireEvent.click(screen.getByRole("tab", { name: "Remote access" }));
+    await waitFor(() => expect(network(section)).not.toBeChecked());
+    expect(choice(section, "Your own hostname")).toBeChecked();
+    expect(within(section).getByLabelText("Hostname")).toHaveValue("cf.example.net");
+  });
+
+  it("doesn't say nothing changed when the display link was revoked while its replacement waited", async () => {
+    const api = installFakeApi(noRepos);
+    api.remoteAccess = {
+      ...api.remoteAccess,
+      settings: settingsOf({ level: "LAN" }),
+      displayTokenMade: "2026-12-18T12:00:00Z",
+      pending: { id: "c1", from: settingsOf({ level: "LAN" }), to: settingsOf({ level: "LAN" }), display: "replace" },
+    };
+    const section = await openRemoteSettings();
+    await within(section).findByText(/Waiting for confirmation/);
+    api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: undefined };
+    await waitFor(() => expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument(), { timeout: 4000 });
+    expect(within(section).queryByText(/Not confirmed/)).not.toBeInTheDocument();
+  });
+
   it("shows a change to the display link that waits, and what is typed stays when that ends", async () => {
     const api = installFakeApi(noRepos);
     api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }) };

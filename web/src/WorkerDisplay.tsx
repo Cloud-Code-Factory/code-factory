@@ -30,8 +30,21 @@ const stateText = (s: DisplayState) =>
 // WorkerDisplay is the wall display on a worker's own screen (ADR 0020), by the rules an install has: Set up looks at the
 // machine and names what is missing, or shows the commands, which a second click runs by their plan's ID. Once set up it
 // says how the display is, with Repair, the same again, and Remove. askRemove is set when the worker's own Remove, in
-// Workers, asks for the display to go first: its commands then open here, once, and onAsked clears it.
-export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: Worker; reload: () => Promise<unknown>; askRemove: boolean; onAsked: () => void }) {
+// Workers, asks for the display to go first: its commands then open here, once, and onAsked clears it. onStarted is told of a run
+// under way here.
+export function WorkerDisplay({
+  worker,
+  reload,
+  askRemove,
+  onAsked,
+  onStarted,
+}: {
+  worker: Worker;
+  reload: () => Promise<unknown>;
+  askRemove: boolean;
+  onAsked: () => void;
+  onStarted: (alias: string) => void;
+}) {
   const { alias, wallDisplay } = worker;
   const { state: run, running, ending, problem, act, setProblem } = useFollow<Install>(alias, {
     read: async () => (await getDisplay(alias)).install,
@@ -46,6 +59,11 @@ export function WorkerDisplay({ worker, reload, askRemove, onAsked }: { worker: 
   const heading = useRef<HTMLHeadingElement>(null);
   const asked = useRef(onAsked);
   asked.current = onAsked;
+  const began = useRef(onStarted);
+  began.current = onStarted;
+  useEffect(() => {
+    if (running) began.current(alias);
+  }, [running, alias]);
 
   const readState = useCallback(async () => {
     setState(null);
