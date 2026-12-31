@@ -1,5 +1,7 @@
 # code-factory
 
+**The factory floor for Claude Code.** Your GitHub issues, turned into pull requests.
+
 Code Factory is a Mac app for developers who use Claude Code on GitHub repos. It finds the ready work in your repos
 (issues and specs you've labelled for an agent), runs each piece in a Claude Code session on a branch of its own, and
 shows those sessions in a console in your browser, where you watch them, answer them when they need you, and merge what

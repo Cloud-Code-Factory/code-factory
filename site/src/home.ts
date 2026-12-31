@@ -6,8 +6,8 @@ import { title } from "./site-settings.mjs";
 
 export { title };
 
-// Who it is for: a small line above the pitch.
-export const tagline = "Built for developers, by developers.";
+// The tagline, a small line above the pitch. The README opens with both.
+export const tagline = "The factory floor for Claude Code.";
 
 export const pitch = "Your GitHub issues, turned into pull requests.";
 
