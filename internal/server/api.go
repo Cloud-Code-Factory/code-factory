@@ -118,7 +118,7 @@ type RepoState struct {
 	// each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
 	WaitingForWorker string `json:"waitingForWorker,omitempty"`
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
-	// job length over its running jobs.
+	// job length over its running jobs, as while Auto is paused and jobs run.
 	Estimate *RepoEstimate `json:"estimate,omitempty"`
 	// ToolChecks is what its workers have of the commands its jobs need there, for its settings; nil with no workers.
 	ToolChecks *workers.ToolChecks `json:"toolChecks,omitempty"`
@@ -371,23 +371,25 @@ type Pause struct {
 // RepoEstimate is a repo's finish estimate (internal/estimate), as the page shows it: with Auto on, from its Auto rate
 // and work left; with Auto off (AutoOff), from its typical job length and its running jobs.
 type RepoEstimate struct {
-	AutoOff   bool     `json:"autoOff,omitempty"`                                                                      // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
-	Rate      *float64 `json:"rate,omitempty"`                                                                         // Auto on: issues merged per hour of busy time; none before a merge
-	JobLength *int64   `json:"jobLength,omitempty"`                                                                    // Auto off: the typical job length in seconds; none before a merge
-	WorkLeft  int      `json:"workLeft"`                                                                               // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
-	Held      int      `json:"held"`                                                                                   // held issues: shown as +N held, not in the estimate
-	Finish    string   `json:"finish,omitempty"`                                                                       // the finish estimate; none when Why says why not
-	Why       string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused or queue-empty; with Auto off no-history or no-jobs
+	AutoOff       bool     `json:"autoOff,omitempty"`                                                                      // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
+	Rate          *float64 `json:"rate,omitempty"`                                                                         // Auto on: issues merged per hour of busy time; none before a merge
+	JobLength     *int64   `json:"jobLength,omitempty"`                                                                    // Auto off: the typical job length in seconds; none before a merge
+	WorkLeft      int      `json:"workLeft"`                                                                               // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
+	Held          int      `json:"held"`                                                                                   // held issues: shown as +N held, not in the estimate
+	PausedRunning bool     `json:"pausedRunning,omitempty"`                                                                // Auto is on but paused, and Finish is only its running jobs'
+	Finish        string   `json:"finish,omitempty"`                                                                       // the finish estimate; none when Why says why not
+	Why           string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (with no finish of running jobs) or queue-empty; with Auto off no-history or no-jobs
 }
 
 // GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
 type GlobalEstimate struct {
-	Rate         *float64 `json:"rate,omitempty"`                                                                         // the sum of the Auto-on repos' rates; none when none has one
-	Finish       string   `json:"finish,omitempty"`                                                                       // the latest finish of those not paused
-	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
-	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
-	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
-	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
+	Rate          *float64 `json:"rate,omitempty"`                                                                         // the sum of the Auto-on repos' rates; none when none has one
+	Finish        string   `json:"finish,omitempty"`                                                                       // the latest of the repos' finishes
+	NotEstimated  int      `json:"notEstimated"`                                                                           // repos with Auto on, not paused, and no rate yet
+	PausedRunning int      `json:"pausedRunning"`                                                                          // paused repos with Auto on and running jobs: in Finish for those only, counted apart
+	Paused        int      `json:"paused"`                                                                                 // repos with Auto on and work left that pauses hold, with no finish: not in Finish
+	AutoOff       int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
+	Why           string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 
 // Guide is GET /api/guide.

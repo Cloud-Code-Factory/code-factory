@@ -371,6 +371,17 @@ describe("the estimate", () => {
     ).toHaveTextContent("3.0 issues/h · queue empty");
   });
 
+  it("says a paused repo's finish is its running jobs' only, beside its rate if it has one", async () => {
+    const est = { workLeft: 3, held: 1, pausedRunning: true, finish: at(17, 14, 10) };
+    expect(await line({ ...est, rate: 3 })).toHaveTextContent(
+      /^3\.0 issues\/h · paused · running jobs ~2:10 PM \(in 40m\) · \+1 held$/,
+    );
+    cleanup();
+    expect(await line(est)).toHaveTextContent(
+      /^paused · running jobs ~2:10 PM \(in 40m\) · \+1 held$/,
+    );
+  });
+
   it("shows nothing with Auto off when the server sends no estimate", async () => {
     installFakeApi({ repos: [repo] });
     openLink();
@@ -448,7 +459,7 @@ describe("the finish estimate over all repos", () => {
     vi.unstubAllGlobals();
   });
 
-  const none = { paused: 0, autoOff: 0, notEstimated: 0 };
+  const none = { pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 };
   const chipName = /^All repos should finish around /;
 
   async function chip(estimate: GlobalEstimate) {
@@ -476,6 +487,7 @@ describe("the finish estimate over all repos", () => {
       const c = await chip({
         rate: 7.7,
         finish: at(17, 23, 17),
+        pausedRunning: 1,
         paused: 2,
         autoOff: 3,
         notEstimated: 1,
@@ -507,6 +519,7 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 7.7,
         finish: at(17, 14, 4),
+        pausedRunning: 4,
         paused: 2,
         autoOff: 3,
         notEstimated: 2,
@@ -514,6 +527,7 @@ describe("the finish estimate over all repos", () => {
     ).toEqual([
       "34m left",
       "7.7 issues/h",
+      "4 repos paused, running jobs only",
       "2 repos paused, not counted",
       "3 repos with Auto off, running jobs only",
       "2 repos with no estimate yet",
@@ -525,6 +539,7 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 6,
         finish: at(17, 16, 30),
+        pausedRunning: 1,
         paused: 1,
         autoOff: 1,
         notEstimated: 1,
@@ -532,6 +547,7 @@ describe("the finish estimate over all repos", () => {
     ).toEqual([
       "3h 0m left",
       "6.0 issues/h",
+      "1 repo paused, running jobs only",
       "1 repo paused, not counted",
       "1 repo with Auto off, running jobs only",
       "1 repo with no estimate yet",
