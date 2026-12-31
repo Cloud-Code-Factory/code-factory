@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/sessions"
@@ -33,10 +34,10 @@ const (
 	HoldTokenFile = ".code-factory/sprite-token"
 	// holdLog is the loop's log on the Sprite, under its home: fly's own output, never the token.
 	holdLog = ".code-factory/keep-awake.log"
-	// holdRefused, on the Sprite under its home, says the loop's last hold failed, as with a token revoked or expired
-	// since: the token there doesn't count (the readiness note shows when none can be given), and the next job's start
-	// gives the Sprite a new one. The next hold that takes removes it.
-	holdRefused = ".code-factory/keep-awake.refused"
+	// HoldRefusedFile, on the Sprite under its home, says the loop's last hold failed, as with a token revoked or expired
+	// since: the token there doesn't count (the readiness note shows when none can be given), and the Sprite is given a
+	// new one, by the next read of its jobs (HoldRenewals) or the next job's start. The next hold that takes removes it.
+	HoldRefusedFile = ".code-factory/keep-awake.refused"
 	// holdRefusedAfter is how many holds in a row must fail before the loop marks the token refused.
 	holdRefusedAfter = 3
 	// holdGen, on the Sprite under its home, is bumped by each job's start (HoldAwake): a loop that finds it changed
@@ -223,8 +224,8 @@ func (s SSH) target(ctx context.Context, alias string) (host, user string, proxi
 // spriteProbe is the readiness probe's lines for a Sprite: whether fly is there (also in ~/.fly/bin, where fly's
 // installer puts it) and whether its token is. The token itself is never printed.
 const spriteProbe = `( PATH="$PATH:$HOME/.fly/bin"; command -v fly >/dev/null 2>&1 ) && echo "has fly"
-[ -s "$HOME/` + HoldTokenFile + `" ] && [ ! -e "$HOME/` + holdRefused + `" ] && echo "sprite-token"
-[ -e "$HOME/` + holdRefused + `" ] && echo "sprite-refused"
+[ -s "$HOME/` + HoldTokenFile + `" ] && [ ! -e "$HOME/` + HoldRefusedFile + `" ] && echo "sprite-token"
+[ -e "$HOME/` + HoldRefusedFile + `" ] && echo "sprite-refused"
 `
 
 // canHold says whether the Sprite alias can hold itself awake, from what its probe found: fly is there, and its
@@ -237,9 +238,15 @@ func (s SSH) canHold(ctx context.Context, alias, user string, hasFly, hasToken, 
 	return hasToken || s.tokens().CanGive(ctx, Sprite{Alias: alias, Name: name, Org: org}, refused)
 }
 
+// holding has a one-place channel for each Sprite, by its ssh config and alias: full while a HoldAwake is under way on it.
+var holding sync.Map
+
 // HoldAwake starts the Sprite alias's hold loop, its jobs' tmux server being socket: it gives the Sprite its
-// token first if it has none (from its token source), then (re)starts the loop in HoldSession, so a loop that was
-// just ending as this job started doesn't leave the job without one. A worker that isn't a Sprite is left alone.
+// token first if it has none, or its last one was refused (from its token source), then (re)starts the loop in
+// HoldSession, so a loop that was just ending as this job started doesn't leave the job without one. With no fly there
+// every hold fails, whatever the token, so a refused one isn't replaced. A worker that isn't a Sprite is left alone.
+// One runs at a time on each Sprite: a job's start beside a renewal (HoldRenewals) finds the token the other put there,
+// rather than have a second one minted.
 func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	host, user, _ := s.target(ctx, alias)
 	if !IsSprite(host) {
@@ -249,18 +256,31 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	if !ok {
 		return fmt.Errorf("the SSH user of %s, %q, isn't a Sprite's NAME--default--ORG", alias, user)
 	}
-	out, err := s.Run(ctx, alias, `if [ -e "$HOME/`+holdRefused+`" ]; then echo refused; elif [ -s "$HOME/`+HoldTokenFile+`" ]; then echo yes; fi; exit 0`)
+	v, _ := holding.LoadOrStore([2]string{s.Config, alias}, make(chan struct{}, 1))
+	turn := v.(chan struct{})
+	select {
+	case turn <- struct{}{}:
+		defer func() { <-turn }()
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for another keep-awake start on %s: %w", alias, ctx.Err())
+	}
+	out, err := s.Run(ctx, alias, `if [ -e "$HOME/`+HoldRefusedFile+`" ]; then PATH="$PATH:$HOME/.fly/bin"; `+
+		`if command -v fly >/dev/null 2>&1; then echo refused; else echo no-fly; fi; elif [ -s "$HOME/`+HoldTokenFile+`" ]; then echo yes; fi; exit 0`)
 	if err != nil {
 		return err
 	}
-	if have := strings.TrimSpace(string(out)); have != "yes" {
+	have := strings.TrimSpace(string(out))
+	if have == "no-fly" {
+		return fmt.Errorf("fly isn't on %s, so it can't hold itself awake", alias)
+	}
+	if have != "yes" {
 		tok, err := s.tokens().Token(ctx, Sprite{Alias: alias, Name: name, Org: org}, have == "refused")
 		if err != nil {
 			return err
 		}
 		// The token goes over stdin, never on a command line, into a file only the Sprite's user can read.
 		if _, err := s.RunWith(ctx, alias, `umask 077; f="$HOME/`+HoldTokenFile+`"; mkdir -p "$HOME/`+path.Dir(HoldTokenFile)+`" && `+
-			`cat > "$f.$$" && chmod 600 "$f.$$" && mv -f "$f.$$" "$f" && rm -f "$HOME/`+holdRefused+`"`, strings.NewReader(tok+"\n")); err != nil {
+			`cat > "$f.$$" && chmod 600 "$f.$$" && mv -f "$f.$$" "$f"`, strings.NewReader(tok+"\n")); err != nil {
 			return fmt.Errorf("putting the Sprites token on %s: %w", alias, err)
 		}
 	}
@@ -272,6 +292,10 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	script := fmt.Sprintf(`PATH="%s:$PATH:$HOME/.fly/bin"; export PATH; mkdir -p "$HOME/%s" && echo "$$-$(date +%%s)" > "$HOME/%s" || exit 1; `+
 		`%s has-session -t %s 2>/dev/null || %s new-session -d -s %s -n hold /bin/sh -c %s || %s has-session -t %s`,
 		s.SearchPath(), path.Dir(holdGen), holdGen, t, hs, t, HoldSession, shellQuote(HoldScript(socket, name, HoldRenew, HoldEvery)), t, hs)
+	if have == "refused" {
+		// The old token's mark goes last, once a loop runs: cut short before that, the Sprite is still seen to need this.
+		script += ` && rm -f "$HOME/` + HoldRefusedFile + `"`
+	}
 	if _, err := s.Run(ctx, alias, script); err != nil {
 		return fmt.Errorf("starting the keep-awake hold on %s: %w", alias, err)
 	}
@@ -290,7 +314,7 @@ func tmuxArgs(socket string) string {
 // the job windows in the jobs' session: live panes that are neither the session's first window (home) nor a blank
 // terminal. While there is one, it holds the Sprite awake for holdFor, renewed once renew has passed since the last
 // hold that took (and at once after the Sprite resumes, its clock having moved on); a failed one is tried again next
-// time, and holdRefusedAfter failed in a row mark the token refused (holdRefused) until one takes, so a passing failure
+// time, and holdRefusedAfter failed in a row with one token mark it refused (HoldRefusedFile) until one takes, so a passing failure
 // (the network not up yet after a resume, the API down a moment) doesn't have the next job's start mint another token.
 // Once there is none, or the tmux server is gone, it releases the hold and ends. fly reads the token from the
 // environment, for its command alone; its output goes to holdLog.
@@ -298,9 +322,11 @@ func HoldScript(socket, name string, renew, every time.Duration) string {
 	t := tmuxArgs(socket)
 	return fmt.Sprintf(`PATH="$PATH:$HOME/.fly/bin"; export PATH
 tok="$HOME/%[1]s"; log="$HOME/%[2]s"; bad="$HOME/%[10]s"; genf="$HOME/%[12]s"; last=0; fails=0
+t=$(cat "$tok" 2>/dev/null)
 gen=$(cat "$genf" 2>/dev/null)
 fly_() { SPRITE_TOKEN=$(cat "$tok" 2>/dev/null) fly sprites keep-awake "$@" %[3]s >>"$log" 2>&1; }
 while :; do
+	n=$(cat "$tok" 2>/dev/null); [ "$n" = "$t" ] || { t=$n; fails=0; } # a new token: the old one's failures aren't its
 	g=$(cat "$genf" 2>/dev/null); [ "$g" = "$gen" ] || { gen=$g; last=0; }
 	n=0
 	for w in $(%[4]s list-windows -t '=%[5]s' -F '#{pane_dead}:#{%[6]s}:#{window_name}' 2>/dev/null | tr ' ' '_'); do
@@ -324,5 +350,5 @@ while :; do
 	sleep %[9]d
 done
 `, HoldTokenFile, holdLog, shellQuote(name), t, sessions.TmuxSession, tmux.TerminalOption,
-		int(renew.Seconds()), holdFor, max(1, int(every.Seconds())), holdRefused, holdRefusedAfter, holdGen)
+		int(renew.Seconds()), holdFor, max(1, int(every.Seconds())), HoldRefusedFile, holdRefusedAfter, holdGen)
 }
