@@ -311,7 +311,8 @@ export function MissingLabels({ labels, onCreate }: { labels: MissingLabel[]; on
 // counts it. While the queue isn't read (being read, or its read failed) a line says so in place of the first three; the
 // server then lists only the issues whose triage terminal is open, so Open its terminal stays offered, and the open pull
 // requests, which are read on their own. While GitHub limits requests a line says until when, above the last queue that was
-// read and when that was (or in place of the queue, with none read yet), and nothing starts. The
+// read and when that was (or in place of the queue, with none read yet), and neither Start nor Review works; once that is over,
+// that the queue is being read again. The
 // queue shows its first HEAD items until Show all; past FILTER_FROM items in all, a filter narrows them all at once (and
 // lifts the queue's head, so every match shows). An open section taller than the panel allows scrolls inside itself.
 function Sections({
@@ -395,9 +396,9 @@ function Sections({
         <p role="status">{repo.queueReading ? "Reading issues from GitHub…" : (limit ?? repo.error)}</p>
       ) : (
         <>
-          {limit && repo.queueReadAt && (
+          {repo.queueReadAt && (
             <p role="status">
-              {limit} This is the queue as read at {clock(repo.queueReadAt)}.
+              {limit ?? "Reading issues from GitHub again."} This is the queue as read at {clock(repo.queueReadAt)}.
             </p>
           )}
           <SectionHeading id={`${id}-queue`} name="Queue" open={queueOpen} onToggle={() => setQueueOpen(!queueOpen)} shown={queue.length} total={items.length} filtering={m !== null} />
@@ -517,7 +518,7 @@ function Sections({
         open={pullsOpen}
         onToggle={() => setPullsOpen(!pullsOpen)}
         filtering={m !== null}
-        terminalWhy={terminalWhy}
+        terminalWhy={limit ?? terminalWhy}
         onReview={onReview}
         onShowTerminal={onShowTerminal}
         mine={pullsMine}

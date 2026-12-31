@@ -77,7 +77,7 @@ func (m *Manager) readForReview(ctx context.Context, repo string, n int, fix boo
 	}
 	pr, err := tracker.ReadPull(ctx, repo, n)
 	if err != nil {
-		return tracker.PullNow{}, unread(err, "no review terminal opened: couldn't read #%d", n)
+		return tracker.PullNow{}, refusedRead(err, "no review terminal opened: couldn't read #%d", n)
 	}
 	if pr.State != "OPEN" {
 		return refused("#%d is %s", n, strings.ToLower(pr.State))
@@ -316,7 +316,7 @@ func (m *Manager) MergeTerminal(ctx context.Context, id string) (state.Terminal,
 	}
 	pr, err := m.readPull(ctx, t)
 	if err != nil {
-		return t, unread(err, "nothing was typed into %s: couldn't read #%d", t.Name, t.PullRequest)
+		return t, refusedRead(err, "nothing was typed into %s: couldn't read #%d", t.Name, t.PullRequest)
 	}
 	if why := whyNotMergeable(pr, t.Branch); why != "" {
 		return refused(why)

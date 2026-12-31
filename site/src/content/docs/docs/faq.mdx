@@ -34,13 +34,14 @@ A repo's card says **GitHub is limiting requests for now. Trying again at 3:15 P
 from your sign-in in a short time. The limit is on your GitHub account, so other tools that use it, and the jobs' own
 sessions, count too.
 
-You don't have to do anything. Code Factory reads nothing from GitHub, for any repo, until that time, then reads every
-queue again and carries on. **Refresh from GitHub** doesn't make it sooner. Until then:
+You don't have to do anything. Code Factory reads no queue or pull request from GitHub, for any repo, until that time, then
+reads every queue again and carries on. **Refresh from GitHub** doesn't make it sooner. Until then:
 
-- The card shows the last queue it read, and when that was. If it hasn't read one since Code Factory started, it shows only
-  the message.
-- Nothing new starts. **Start**, and **Merge** in a review terminal, are refused. Auto isn't paused: it goes on by itself
-  once the queues are read.
+- The card shows the last queue it read, and when that was. It shows only the message if it hasn't read one since Code
+  Factory started, or since you changed a setting that decides what is in the queue.
+- No job starts, and you can't use **Start**, **Start anyway**, **Review** or **Review & fix**, or **Merge** in a review
+  terminal. **Start triage** and blank terminals still open. Auto isn't paused: it goes on by itself once the queues are
+  read.
 - Running jobs carry on. One whose next step depends on GitHub waits, and takes the step by itself afterwards.
 
 ## A Claude account is not signed in

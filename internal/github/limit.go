@@ -20,8 +20,11 @@ type RateLimit struct {
 	Until time.Time // when GitHub may be asked again
 }
 
+// Limiting is what a RateLimit says but for its time, for words that are kept, or read in another time zone than the Mac's.
+const Limiting = "GitHub is limiting requests for now"
+
 func (e RateLimit) Error() string {
-	return "GitHub is limiting requests for now. Trying again at " + e.Until.Local().Format("15:04") + "."
+	return Limiting + ". Trying again at " + e.Until.Local().Format("15:04") + "."
 }
 
 // IsRateLimit is whether err is, or wraps, a RateLimit.

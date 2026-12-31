@@ -141,15 +141,15 @@ const assignTimeout = 15 * time.Second
 func (m *Manager) assignTriaged(ctx context.Context, repo config.Repo, t state.Terminal) state.Terminal {
 	ctx, cancel := context.WithTimeout(ctx, assignTimeout)
 	defer cancel()
-	err := claims.AssignIfNobodys(ctx, repo, t.Issue, func(ctx context.Context) (string, error) {
-		github.Refresh() // gh makes the change as who it is signed in as now, which the login in memory may not be
-		return github.Login(ctx)
-	})
+	err := claims.AssignIfNobodys(ctx, repo, t.Issue, github.LoginOfGh)
 	if err == nil {
 		return t
 	}
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		err = fmt.Errorf("GitHub didn't answer within %v", assignTimeout)
+	}
+	if github.IsRateLimit(err) {
+		err = errors.New(github.Limiting) // the notice stays, and has no time zone to say until when in
 	}
 	slog.Warn("a triaged issue wasn't assigned to you", "repo", repo.Name, "issue", t.Issue, "terminal", t.ID, "error", err)
 	says := fmt.Sprintf("#%d wasn't assigned to you: %v", t.Issue, err)

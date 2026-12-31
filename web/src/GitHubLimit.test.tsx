@@ -32,6 +32,9 @@ describe("while GitHub limits requests", () => {
     expect(panel.getByRole("status")).toHaveTextContent(`${says} This is the queue as read at 3:05 PM.`);
     expect(panel.getByRole("list", { name: "Queue" })).toHaveTextContent("Spec: gears");
     expect(panel.getByRole("button", { name: /^Skipped/ })).toBeInTheDocument();
+    api.state.repos[0] = { ...read, queueReadAt: readAt };
+    await act(() => vi.advanceTimersByTimeAsync(5000)); // the next poll
+    expect(panel.getByRole("status")).toHaveTextContent("Reading issues from GitHub again. This is the queue as read at 3:05 PM.");
     api.state.repos[0] = read;
     await act(() => vi.advanceTimersByTimeAsync(5000)); // the next poll
     expect(panel.queryByRole("status")).not.toBeInTheDocument();
@@ -45,6 +48,25 @@ describe("while GitHub limits requests", () => {
       expect(panel.getByRole("button", { name })).toBeDisabled();
       expect(panel.getByRole("button", { name })).toHaveAttribute("title", says);
     }
+  });
+
+  it("disables Review and Review & fix too, but not Start triage, which reads nothing", async () => {
+    const { panel } = await shown({
+      ...read,
+      limitedUntil: until,
+      queueReadAt: readAt,
+      triage: [{ number: 30, title: "Broken", mine: true }],
+      pullRequests: [{ number: 20, title: "Gears", author: "sam", branch: "gears", draft: false, fork: false, mine: true }],
+    });
+    for (const name of ["Triage", "Open pull requests"]) {
+      const heading = panel.getByRole("button", { name: new RegExp(`^${name}`) });
+      if (heading.getAttribute("aria-expanded") === "false") fireEvent.click(heading);
+    }
+    for (const name of ["Review #20", "Review & fix #20"]) {
+      expect(panel.getByRole("button", { name })).toBeDisabled();
+      expect(panel.getByRole("button", { name })).toHaveAttribute("title", says);
+    }
+    expect(panel.getByRole("button", { name: "Start triage #30" })).toBeEnabled();
   });
 
   it("shows only the message when no queue was read yet", async () => {

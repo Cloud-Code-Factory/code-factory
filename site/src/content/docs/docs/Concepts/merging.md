@@ -205,6 +205,7 @@ To get a stuck merge moving, pick one:
   request. You can [resume it](/docs/concepts/jobs/#resuming-a-job) later.
 
 A job can also show as **stalled**: Code Factory couldn't move it on for a reason that's no prompt on its screen
-(GitHub couldn't be read, say, or a job you
+(it couldn't read the pull request for a reason other than
+[GitHub limiting requests](/docs/faq/#github-is-limiting-requests), say, or a job you
 [resumed](/docs/concepts/jobs/#resuming-a-job) ended its turn with no pull request and
 [no question for you](/docs/concepts/jobs/#when-a-session-stops-to-ask-you)). **Needs you** says why. Typing anything into its session sets it working again.

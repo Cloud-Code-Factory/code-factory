@@ -406,7 +406,6 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	// Every machine being held back holds every repo back as the global Pause does: under either, a repo with Auto on finishes with its running jobs.
 	pausedAll := st.Paused || st.AutoHeld
 	ests := make([]estimate.Repo, len(repos))
-	limitedUntil, limited := github.RateLimited()
 	var wg sync.WaitGroup
 	for i, repo := range repos {
 		wg.Go(func() {
@@ -418,24 +417,22 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			rs.Cloning = s.Jobs != nil && s.Jobs.Cloning(repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
 			known := read && q.Known(err)
-			// The limit is on every repo, also one whose own last read worked; once its wait is over, it is on those not read
-			// since.
-			limit, held := errors.AsType[github.RateLimit](err)
-			if limited && (held || known) {
-				limit.Until, held = limitedUntil, true
+			// The limit is on every repo, also one whose own last read worked. Once the wait is over, the pass that follows it
+			// reads again those not read since.
+			refusedRead := github.IsRateLimit(err)
+			until, limited := github.RateLimited()
+			if limited = limited && (refusedRead || known); limited {
+				rs.LimitedUntil = timeView(until)
 			}
-			if held {
-				rs.LimitedUntil = timeView(limit.Until)
-				if known {
-					rs.QueueReadAt = timeView(q.ReadAt)
-				}
+			if known && (limited || refusedRead) {
+				rs.QueueReadAt = timeView(q.ReadAt)
 			}
 			switch {
-			case !read:
+			case !read, refusedRead && !known && !limited:
 				rs.QueueReading = true
 				rs.Triage = openTriage(repo.Name, terms)
 			case !known:
-				if !held {
+				if !limited {
 					rs.Error = err.Error()
 				}
 				rs.Triage = openTriage(repo.Name, terms)
@@ -452,8 +449,11 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case q.PullsErr != nil:
 				rs.PullRequestsError = q.PullsErr.Error()
+				if github.IsRateLimit(q.PullsErr) {
+					rs.PullRequestsError = github.Limiting
+				}
 				rs.PullRequests = openReviews(repo.Name, terms)
-			case !read, held && !known:
+			case !read, refusedRead && !known:
 				rs.PullRequests = openReviews(repo.Name, terms)
 			default:
 				rs.PullRequests = pullsView(repo.Name, q.Pulls, all, terms)

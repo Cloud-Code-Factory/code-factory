@@ -175,8 +175,7 @@ status and its slot, and catches up once the worker is back (see
 | **failed** | It ended without a result (see [Failed jobs](#failed-jobs)). | No |
 | **stopped** | You stopped it, or ended it with nothing to build. | No |
 
-A job whose turn ends while [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests) isn't stalled: it keeps
-its status, and takes its next step by itself once GitHub can be read again.
+A job isn't stalled because [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests).
 
 A job that waits on you (needs you, PR open, awaiting merge, merge stuck, stalled or nothing to build) is also in
 **Needs you**, a yellow chip in the middle of the console's header that counts everything waiting, such as **2 need

@@ -13,9 +13,8 @@ pull requests merged on GitHub, and has Auto fill any free slots. The icon spins
 when GitHub was last read, such as **Read from GitHub 2 min ago**.
 
 A repo you've just added says **Reading issues from GitHub…** until its queue has been read for the first time. A repo
-whose queue couldn't be read shows the error in its card. Only while
-[GitHub is limiting requests](/docs/faq/#github-is-limiting-requests) does the card keep the last queue it read, with when
-that was; nothing starts from it until GitHub can be read again.
+whose queue couldn't be read shows the error in its card, except while
+[GitHub is limiting requests](/docs/faq/#github-is-limiting-requests).
 
 ![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
@@ -272,7 +271,8 @@ On a remote device, they show only where the live terminal is
 
 A merged or closed pull request leaves the list at the next read. When the pull requests can't be read, only that section
 says so, and the queue, triage and Auto carry on; when the queue can't be read, the pull requests still show. While the
-list can't be read, it still has each pull request whose review terminal is open, by number only, under **Mine** too.
+list can't be read, it still has each pull request whose review terminal is open, by number only, under **Mine** too. When
+the reason is that [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests), that holds for the whole card.
 
 The list changes nothing on GitHub, and Auto never starts anything from it. Open pull requests aren't work left: they
 don't change a repo's finish estimate.

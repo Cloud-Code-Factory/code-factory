@@ -229,3 +229,95 @@ func TestAReportOfNothingToBuildWaitsForGitHubsRateLimit(t *testing.T) {
 	s.LimitGitHub(nil)
 	s.WaitFor("nothing to build", func() bool { got, _ := nothingNow(s, j.ID); return got.Status == "nothing-to-build" })
 }
+
+// numbersNow are the numbers in the one repo's queue as the page shows it.
+func numbersNow(s *testharness.Server) (out []int) {
+	for _, it := range limitedNow(s).Repos[0].Queue {
+		out = append(out, it.Number)
+	}
+	return out
+}
+
+// During the wait an item can be skipped and is back once it is unskipped. A change of the settings that choose the queue takes
+// the old one off the card: only the limit is shown.
+func TestTheQueueShownDuringTheRateLimitFollowsClicks(t *testing.T) {
+	testharness.Parallel(t)
+	s := autoRepo(t, 1, specs(3, 5), testharness.Options{})
+	s.WaitFor("the queue", func() bool { return len(numbersNow(s)) == 2 })
+	limited(t, s)
+	item := map[string]any{"repo": "acme/widgets", "kind": "spec", "number": 3}
+	mustPost(t, s, "/api/skip", item)
+	if got := numbersNow(s); !slices.Equal(got, []int{5}) {
+		t.Errorf("after a skip: %v", got)
+	}
+	mustPost(t, s, "/api/unskip", item)
+	if got := numbersNow(s); !slices.Equal(got, []int{3, 5}) {
+		t.Errorf("after its unskip: %v", got)
+	}
+	mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets", "onlyAssignedToMe": true})
+	if r := limitedNow(s).Repos[0]; r.LimitedUntil == "" || r.QueueReadAt != "" || len(r.Queue) != 0 || r.Error != "" {
+		t.Errorf("after other settings: %+v", r)
+	}
+}
+
+// Once the wait is over and until its repo is read again, a card gives no time that is past: it says when its queue was read.
+func TestAfterTheRateLimitTheQueueIsBeingReadAgain(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{Refresh: time.Hour})
+	s.WaitFor("the queue", func() bool { return len(numbersNow(s)) == 1 })
+	s.LimitGitHub(limitFor("3"))
+	mustPost(t, s, "/api/refresh", map[string]any{})
+	s.WaitFor("the limit", func() bool { return waiting(s) })
+	s.LimitGitHub(nil)
+	release := s.HoldGh()
+	s.WaitFor("the wait's end", func() bool { return !waiting(s) })
+	if r := limitedNow(s).Repos[0]; r.QueueReadAt == "" || len(r.Queue) != 1 || r.Error != "" || r.QueueReading {
+		t.Errorf("before the read: %+v", r)
+	}
+	release()
+	s.WaitFor("the read", func() bool { r := limitedNow(s).Repos[0]; return r.QueueReadAt == "" && len(r.Queue) == 1 })
+}
+
+// The search for reviews asked of your teams can be the read that meets the limit: it is then on the whole read.
+func TestTheRateLimitOnTheTeamsReadIsOnTheRepo(t *testing.T) {
+	testharness.Parallel(t)
+	s := pullsServer(t, testharness.Options{Me: "alex", MyTeams: []string{"gears"}},
+		testharness.PR{Number: 20, Head: "a", Author: "sam", ReviewerTeams: []string{"gears"}})
+	mine := func() []int { return mineNumbers(pullsNow(t, s).PullRequests) }
+	s.WaitFor("the team's pull request", func() bool { return slices.Equal(mine(), []int{20}) })
+	l := limitFor(hours)
+	l.On = "review-requested"
+	s.LimitGitHub(l)
+	mustPost(t, s, "/api/refresh", map[string]any{})
+	s.WaitFor("the limit", func() bool { return waiting(s) })
+	if r := limitedNow(s).Repos[0]; r.QueueReadAt == "" || r.Error != "" || !slices.Equal(mine(), []int{20}) {
+		t.Errorf("during the wait: %+v, mine %v", r, mine())
+	}
+}
+
+// Start triage goes on during the wait, and gh assigns the issue to the login already known. After a restart none is: the
+// notice says why the issue wasn't assigned, without a time in the Mac's own zone.
+func TestStartTriageAssignsDuringTheRateLimit(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := assignServer(t, true)
+	triageNow(t, s)
+	limited(t, s)
+	before := readsSent(s)
+	startTriage(t, s, "1")
+	if got := s.Assignees("acme/widgets", 1); !slices.Equal(got, []string{"alex"}) {
+		t.Errorf("#1 is assigned to %q", got)
+	}
+	if got := readsSent(s); got != before {
+		t.Errorf("%d reads reached GitHub", got-before)
+	}
+	s.AddIssue("acme/widgets", testharness.Issue{Number: 5, Title: "Also nobody's", Labels: []string{"needs-triage"}})
+	s.Restart()
+	s.WaitFor("the limit, met again", func() bool { return waiting(s) })
+	startTriage(t, s, "5")
+	ns := terminalNotices(s)
+	if got := ns[len(ns)-1]; got != "#5 wasn't assigned to you: GitHub is limiting requests for now" {
+		t.Errorf("notice %q", got)
+	}
+	code, b := s.Post("/api/skip", `{"repo":"acme/widgets","kind":"spec","number":3}`)
+	refusedForLimit(t, code, b)
+}

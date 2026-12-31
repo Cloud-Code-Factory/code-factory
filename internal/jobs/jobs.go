@@ -148,7 +148,7 @@ func (m *Manager) PeekQueue(ctx context.Context, repo config.Repo) (q tracker.Qu
 // LastQueue is repo's queue as last read from GitHub, and read is false when it was never read: unlike PeekQueue, it
 // starts no read (the wall display's summary starts no work).
 func (m *Manager) LastQueue(repo string) (q tracker.Queue, read bool, err error) {
-	return m.queues.Last(repo)
+	return m.queues.Last(repo, m.Store.Skipped(repo))
 }
 
 // RefreshQueue reads repo's queue from GitHub now and keeps it: the refresh, and after a change to the queue.
@@ -156,16 +156,13 @@ func (m *Manager) RefreshQueue(ctx context.Context, repo config.Repo) (tracker.Q
 	return m.queues.Refresh(ctx, repo, m.Store.Skipped(repo.Name))
 }
 
-// TakeOut takes the items with any of numbers out of repo's last queue read, as they are skipped or claimed (claim): it stays
-// while GitHub limits requests (tracker.Cache.Take).
-func (m *Manager) TakeOut(repo string, numbers []int) { m.queues.Take(repo, numbers) }
+// LabelMade notes that GitHub has the label named name in repo now, which the last queue read may not say.
+func (m *Manager) LabelMade(repo, name string) { m.queues.LabelMade(repo, name) }
 
-// LabelMade notes in repo's last queue read that GitHub has the label named name now (tracker.Cache.HasLabel).
-func (m *Manager) LabelMade(repo, name string) { m.queues.HasLabel(repo, name) }
-
-// claim is claims.Claim, with the issues taken out of the last queue read first.
+// claim is claims.Claim, after which no queue read before it offers the issues: GitHub may not be read again for a while.
 func (m *Manager) claim(ctx context.Context, repo config.Repo, numbers []int, name string) error {
-	m.TakeOut(repo.Name, numbers)
+	m.queues.Claimed(repo.Name, numbers)
+	defer m.queues.Claimed(repo.Name, numbers) // for a read begun meanwhile too
 	return claims.Claim(ctx, repo, numbers, name)
 }
 
@@ -183,8 +180,8 @@ type Limited struct{ github.RateLimit }
 
 func (e Limited) Unwrap() []error { return []error{Refused{e.Error()}, e.RateLimit} }
 
-// unread refuses a click for a read that failed with err: with why, in the words of format and args, or as Limited.
-func unread(err error, format string, args ...any) error {
+// refusedRead refuses a click for a read that failed with err: with why, in the words of format and args, or as Limited.
+func refusedRead(err error, format string, args ...any) error {
 	if e, ok := errors.AsType[github.RateLimit](err); ok {
 		return Limited{e}
 	}
@@ -369,7 +366,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	// The queue is the truth: the item must still be ready and unclaimed in GitHub, and not skipped.
 	q, err := m.RefreshQueue(ctx, repo)
 	if err != nil {
-		return state.Job{}, unread(err, "couldn't read the queue")
+		return state.Job{}, refusedRead(err, "couldn't read the queue")
 	}
 	if q.Missing(repo.Labels.InProgress) {
 		return state.Job{}, Refused{MissingClaimLabel(repo)}
@@ -452,7 +449,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		case st.stopped():
 			return state.Job{}, errStopped
 		case err != nil:
-			return state.Job{}, unread(err, "couldn't read the queue")
+			return state.Job{}, refusedRead(err, "couldn't read the queue")
 		case q.Missing(repo.Labels.InProgress):
 			return state.Job{}, Refused{MissingClaimLabel(repo)}
 		}

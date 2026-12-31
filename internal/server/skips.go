@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 )
@@ -67,6 +68,10 @@ func (s *Server) skip(w http.ResponseWriter, r *http.Request) {
 	kind, numbers := req.item()
 	q, err := s.queue(r.Context(), repo)
 	if !q.Known(err) {
+		if github.IsRateLimit(err) {
+			refuse(w, err, err.Error())
+			return
+		}
 		httpError(w, http.StatusBadGateway, "couldn't read the queue: "+err.Error())
 		return
 	}
@@ -89,12 +94,11 @@ func (s *Server) skip(w http.ResponseWriter, r *http.Request) {
 		httpError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.Jobs.TakeOut(repo.Name, numbers) // GitHub may not be read again for a while
 	s.refreshQueue(r.Context(), repo)
 	writeJSON(w, http.StatusOK, map[string]any{"skipped": it})
 }
 
-// unskip takes a skip off: the item's issues go back to the queue at the next read.
+// unskip takes a skip off: the item is back in a queue read before the skip at once, and otherwise its issues at the next read.
 func (s *Server) unskip(w http.ResponseWriter, r *http.Request) {
 	var req itemRequest
 	if !decode(w, r, &req) || !s.needJobs(w) {

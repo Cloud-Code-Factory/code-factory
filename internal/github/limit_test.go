@@ -308,3 +308,36 @@ func TestARateLimitOnTheSignInLookup(t *testing.T) {
 		}
 	})
 }
+
+// Who gh makes a change as is known during the wait too, with nothing sent: the last login known, while gh has the token it was
+// read with.
+func TestTheLoginOfGhDuringTheWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := startLimited(t, refusal{200, nil, "unused"})
+		l.http = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			l.sent.Add(1)
+			return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"login":"alex"}`)), Request: r}, nil
+		})}
+		token := func(is string, err error) func(context.Context) (string, error) {
+			return func(context.Context) (string, error) { return is, err }
+		}
+		if name, err := l.loginOfGh(t.Context(), token("", errors.New("not asked"))); name != "alex" || err != nil {
+			t.Fatalf("before the wait: %q, %v", name, err)
+		}
+		_ = l.limit.refused(l.limit.refusals, "api x", "limited", nil)
+		l.signIn.forgetLookup()
+		l.login.forgetLookup()
+		sent := l.sent.Load()
+		if name, err := l.loginOfGh(t.Context(), token("t", nil)); name != "alex" || err != nil {
+			t.Errorf("with the same token: %q, %v", name, err)
+		}
+		for _, other := range []func(context.Context) (string, error){token("another", nil), token("", errors.New("signed out"))} {
+			if name, err := l.loginOfGh(t.Context(), other); name != "" || !IsRateLimit(err) {
+				t.Errorf("without it: %q, %v", name, err)
+			}
+		}
+		if got := l.sent.Load(); got != sent {
+			t.Errorf("%d requests during the wait", got-sent)
+		}
+	})
+}

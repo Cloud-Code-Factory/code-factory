@@ -52,7 +52,7 @@ The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: 
 _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
 
 **GitHub's rate limit**:
-GitHub refusing reads because the operator's sign-in made too many requests. code-factory then reads nothing from GitHub, for any repo, until the time GitHub gives, or one it picks itself. Each repo's card says until when, over the last queue read; nothing starts, and a job's next step waits. It pauses no repo's Auto and fails or stalls no job. It isn't saved: after a restart GitHub is asked again.
+GitHub refusing reads because the operator's sign-in made too many requests. code-factory then reads no queue or pull request, for any repo, until the time GitHub gives, or one it picks itself. Each repo's card says until when, over the last queue read; no job starts, and a job's next step waits. It pauses no repo's Auto and fails or stalls no job. It isn't saved: after a restart GitHub is asked again.
 _Avoid_: pause (Auto's), stalled (a job status), usage cap (an account's)
 
 **Machine**:
