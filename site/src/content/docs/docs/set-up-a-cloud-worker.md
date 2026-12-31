@@ -63,7 +63,8 @@ every half minute.
 
 1. Open the **Workers** tab and click **Add a machine**.
 2. Leave the first form alone: it is for machines of your own. In the one under it, about cloud workers, type a **Name** of lowercase
-   letters, digits and hyphens, such as `forge`.
+   letters, digits and hyphens, such as `forge`. If there is no second form, close Settings and open it again: a Workers tab
+   opened before you signed in doesn't show it.
 3. Click **Add cloud worker**.
 
 ![Add a machine open in the Workers tab: under the form for your own machines, the cloud worker's form with the name forge typed in and Add cloud worker](../../../assets/shots/cloud-worker-add.png)
@@ -101,8 +102,10 @@ Each change is saved at once.
 
 Usually nothing to do, as in the picture above: a cloud worker comes with what every job needs. If a repo needs more, the step
 names what is missing: click **Install**, then **Run these commands**. What it lists under **Install by hand** instead, such as
-Docker or a tool Code Factory doesn't know, is yours to install: see [Tools a repo
-needs](/docs/where-jobs-run/#tools-a-repo-needs).
+Docker or a tool Code Factory doesn't know, is yours to install (see [Tools a repo
+needs](/docs/where-jobs-run/#tools-a-repo-needs)). The console opens no terminal on the worker until step 6, so connect from a
+terminal on this Mac with `ssh -F ~/.config/code-factory/ssh_config forge`, with your worker's name for `forge`. Once the tool is
+installed, click **Check again**.
 
 ### Claude accounts
 
@@ -153,6 +156,8 @@ here it is a job like any other, and it carries on while this Mac sleeps.
 - **Cloud workers is off for the repo**, or below a machine that takes the jobs first: see [In a repo's
   order](/docs/code-factory-cloud/#in-a-repos-order).
 - **Finish wasn't clicked.** The worker's line still says **Setting up**: see [Finish](#6-finish).
+- **The worker lacks a tool the repo needs.** It can be finished, and say **Ready**, without one, but takes none of that repo's
+  jobs: open its setup checklist and see [Tools](#tools).
 - **The spend cap is reached.** The worker says **Takes no jobs**: see [Billing, usage and the spend
   cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap).
 - **This Mac's `ssh` is too old** for cloud workers: see [A cloud worker takes no
