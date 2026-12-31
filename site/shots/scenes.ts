@@ -1245,3 +1245,160 @@ scenes.push({
     } satisfies Display,
   },
 });
+
+// Set up a cloud worker, a scene for each of its steps on a screen of Code Factory's own; the
+// account page's two pictures aren't scenes: Code Factory Cloud's page isn't in this repo.
+const cloudTab = (name: string, cloud: CloudStatus, then: Scene["then"]): Scene => ({
+  ...scene("cloud-settings"),
+  name,
+  api: { ...scene("cloud-settings").api, "/api/cloud": cloud },
+  then,
+});
+const cloudAccountPage = "https://cloud.example.net/account";
+const newAccount = {
+  login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 0,
+  app: { installed: false, repos: [], installUrl: "https://github.com/apps/code-factory/installations/new" },
+};
+const signedIn = (page: Page) => page.getByRole("button", { name: "Sign out" }).waitFor();
+scenes.push(
+  // "Sign this Mac in": the code to enter on GitHub's page, then the account, with its cloud workers and no repos yet.
+  cloudTab(
+    "cloud-worker-sign-in",
+    { signedIn: false, accountPage: cloudAccountPage, macName: "Sam's MacBook Pro", signIn: { state: "pending", userCode: "WDJB-MJHT", verificationUri: "https://github.com/login/device" } },
+    (page) => page.getByText("WDJB-MJHT").waitFor(),
+  ),
+  cloudTab(
+    "cloud-worker-signed-in",
+    { signedIn: true, account: newAccount, accountPage: cloudAccountPage },
+    signedIn,
+  ),
+  // "Choose the repos": the same new account, with the App installed.
+  cloudTab(
+    "cloud-worker-app",
+    { signedIn: true, account: { ...newAccount, app: { ...newAccount.app, installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`] } }, accountPage: cloudAccountPage },
+    signedIn,
+  ),
+);
+
+// forge as Settings › Workers shows it at each point of its setup. Its repos: storefront may run on cloud workers, billing-api not.
+type WorkerView = Parameters<typeof worker>[0];
+type Setup = NonNullable<WorkerView>["setup"];
+const forgeScene = (name: string, forge: WorkerView | null, then: Scene["then"], more: Partial<Scene> = {}): Scene => ({
+  ...scene("workers-cloud"),
+  name,
+  ...more,
+  api: {
+    ...scene("workers-cloud").api,
+    "/api/workers": workers({
+      cloud: { included: true, limit: 3 },
+      repos: [{ name: `${ORG}/storefront`, autoRunsOn: ["cloud-workers", "mac"] }, { name: `${ORG}/billing-api`, autoRunsOn: ["mac"] }],
+      workers: forge ? [worker({ alias: "forge", cloud: true, settingUp: true, sessionsAtOnce: 2, implementersAtOnce: 3, ...forge })] : [],
+    }),
+    ...more.api,
+  },
+  then,
+});
+const openForge = (page: Page) => page.getByRole("button", { name: /^forge/ }).click();
+const forgeMachine = { os: "linux", arch: "amd64", cpus: 8, memory: 16 * GB, checked: checkedAt } as const;
+const forgeSteps = (accounts: NonNullable<Setup>[number]): Setup => [
+  { step: "connect", state: "done" },
+  { step: "repos", state: "done" },
+  { step: "tools", state: "done" },
+  accounts,
+  { step: "capacity", state: "done", suggested: { sessions: 2, implementers: 3 } },
+];
+const forgeNeeds = (kind: "sign-in" | "first-run"): WorkerView => {
+  const problems = [problem(kind, { account: "", repos: [`${ORG}/storefront`] })];
+  return {
+    readiness: {
+      ...forgeMachine, status: "not-ready", problems,
+      accounts: [{
+        name: "", dir: "~/.claude", signedIn: kind === "first-run",
+        ...(kind === "sign-in" ? { signIn: "ssh -t forge '~/.local/bin/claude auth login'" } : { setup: "ssh -t forge '~/.local/bin/claude'" }),
+      }],
+    },
+    setup: forgeSteps({ step: "accounts", state: "needs-you", blocks: true, problems, accounts: [{ name: "", repos: [`${ORG}/storefront`], state: kind }] }),
+  };
+};
+scenes.push(
+  // "Add the worker": its name typed in, then the new worker while Code Factory Cloud makes it.
+  forgeScene("cloud-worker-add", null, async (page) => {
+    await page.getByRole("button", { name: "Add a machine" }).click();
+    const form = page.getByRole("form", { name: "Add cloud worker" });
+    await form.getByLabel("Name").fill("forge");
+    await form.getByRole("button", { name: "Add cloud worker" }).scrollIntoViewIfNeeded();
+  }),
+  forgeScene(
+    "cloud-worker-creating",
+    {
+      state: "creating", sessionsAtOnce: 1, implementersAtOnce: 5,
+      setup: [
+        { step: "connect", state: "waiting" },
+        { step: "repos", state: "needs-you" },
+        { step: "tools", state: "waiting", waitsFor: "connect" },
+        { step: "accounts", state: "waiting", waitsFor: "connect" },
+        { step: "capacity", state: "waiting", waitsFor: "connect" },
+      ],
+    },
+    async (page) => {
+      await openForge(page);
+      await page.getByRole("button", { name: /^Repos Needs you/ }).click(); // closed: the next picture is of it
+    },
+  ),
+  // "Go through the setup checklist": Repos with Cloud workers on for storefront, the account's sign-in, its first run.
+  forgeScene("cloud-worker-repos", forgeNeeds("sign-in"), async (page) => {
+    await openForge(page);
+    await page.getByRole("button", { name: /^Claude accounts/ }).click();
+    await page.getByRole("button", { name: /^Repos Done/ }).click();
+  }),
+  forgeScene("cloud-worker-claude", forgeNeeds("sign-in"), openForge, {
+    api: { "/api/login": { login: { worker: "forge", configDir: "~/.claude", phase: "waiting", url: "https://claude.ai/oauth/authorize" } } },
+  }),
+  forgeScene("cloud-worker-first-run", forgeNeeds("first-run"), async (page) => {
+    await openForge(page);
+    await page.getByRole("button", { name: "First run" }).click();
+    await page.getByRole("button", { name: "Close terminal" }).scrollIntoViewIfNeeded();
+  }, { firstRun: scene("workers-first-run").firstRun }),
+  // "Finish": every step done, with Capacity open and Finish under them.
+  forgeScene(
+    "cloud-worker-finish",
+    {
+      canFinish: true,
+      readiness: { ...forgeMachine, status: "ready", accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
+      setup: forgeSteps({ step: "accounts", state: "done", accounts: [{ name: "", repos: [`${ORG}/storefront`], state: "ready" }] }),
+    },
+    async (page) => {
+      await openForge(page);
+      await page.getByRole("button", { name: /^Capacity/ }).click();
+      await page.getByRole("button", { name: "Finish", exact: true }).scrollIntoViewIfNeeded();
+    },
+  ),
+);
+
+// "See a first job run there": the repo's card, Cloud workers first in its order, By hand on set to forge, and a job there.
+scenes.push({
+  name: "cloud-worker-job",
+  viewport: { width: 1400, height: 700 },
+  state: state({
+    repos: [
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 2,
+        slotsHeld: 1,
+        autoRunsOn: ["cloud-workers", "mac"],
+        machines: [
+          { worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0 },
+          { worker: "forge", kind: "cloud-workers", sessionsAtOnce: 2, slotsHeld: 1, pick: true },
+        ],
+        queue: [spec(205, "Saved carts"), issues([224, "Search results lose their filters on Back"])],
+      }),
+    ],
+    jobs: [job("j1", "storefront", "issues", [212, 214], 4, { worker: "forge" })],
+    workerHealth: [{ worker: "forge", kind: "cloud", health: "ok" }],
+    accounts: [account("", 38, 52)],
+  }),
+  terminals: { j1: busy.terminals!.j1 },
+  then: async (page) => {
+    await page.getByLabel("By hand on").first().selectOption("forge");
+  },
+});

@@ -4,6 +4,7 @@ import { Cost } from "./Cost";
 import { Actions } from "./Field";
 import { errorMessage } from "./Pending";
 import { dollars, thisMonth } from "./money";
+import { CLOUD_WORKER_SETUP_DOCS } from "./workersDocs";
 
 const POLL_MS = 1000; // how often a sign-in under way is checked on
 const REFRESH_MS = 30_000; // how often the account is read again while signed in
@@ -143,7 +144,8 @@ function Offers() {
 }
 
 // AccountRows is the signed-in account, a row each: its GitHub login with the account page and Sign out, then what it
-// includes. With no account read, only the first: what it includes isn't known.
+// includes, with the guide to setting up a cloud worker when it includes them. With no account read, only the first: what
+// it includes isn't known.
 function AccountRows({ status, busy, onSignOut }: { status: CloudStatus; busy: boolean; onSignOut: () => void }) {
   const account = status.account;
   return (
@@ -172,8 +174,17 @@ function AccountRows({ status, busy, onSignOut }: { status: CloudStatus; busy: b
               <b>Cloud workers</b>
               <span>{account.workers ? `Up to ${account.workerLimit ?? 0} at once` : "Not included"}</span>
             </div>
-            {account.workers && <CloudSpend account={account} />}
-            {account.workers && account.app && <GitHubAppState app={account.app} />}
+            {account.workers && (
+              <>
+                <CloudSpend account={account} />
+                {account.app && <GitHubAppState app={account.app} />}
+                <p>
+                  <a href={CLOUD_WORKER_SETUP_DOCS} target="_blank" rel="noopener noreferrer">
+                    How to set up a cloud worker
+                  </a>
+                </p>
+              </>
+            )}
           </li>
         </>
       )}
