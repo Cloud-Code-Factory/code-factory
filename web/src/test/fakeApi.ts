@@ -155,7 +155,6 @@ export interface FakeApi {
   displayStates: Record<string, DisplayState>;
   displayRuns: Record<string, Install>;
   displayLinksSent: DisplayLinksSent;
-  displayUnsaved?: string; // why a set-up's theme isn't saved
   // What GET /api/setup/machine suggests for the Mac: nothing, unless a test says so.
   macSuggestion: MacSuggestion;
   // Workers' capacity tests, by alias ("" the Mac's), as GET /api/worker/capacity answers them: a test sets how far one is.
@@ -395,6 +394,11 @@ export function installFakeApi(state: Partial<State> = {}): FakeApi {
         const nightHours = on ? { from, to } : undefined;
         api.remoteAccess = { ...api.remoteAccess, nightHours };
         return json(200, { nightHours: nightHours ?? null });
+      }
+      if (method === "POST" && url.pathname === "/api/display-theme") {
+        const { theme } = body as { theme: DisplayTheme };
+        api.remoteAccess = { ...api.remoteAccess, displayTheme: theme };
+        return json(200, { displayTheme: theme });
       }
       if (method === "POST" && url.pathname === "/api/remote-access") return proposeRemote(api, body as RemoteSettings);
       if (method === "GET" && url.pathname === "/api/workers") return json(200, api.workers);
@@ -1039,7 +1043,6 @@ interface DisplayReq {
   alias: string;
   plan: string;
   choice: "set-up" | "remove";
-  theme?: DisplayTheme;
 }
 
 // REMOVE_DISPLAY is the plan that removes a wall display, the same on every worker.
@@ -1050,9 +1053,6 @@ function displayCall(api: FakeApi, method: string, url: URL, req: DisplayReq): R
   const alias = method === "GET" ? (url.searchParams.get("alias") ?? "") : req.alias;
   if (api.workerRefusal) return refused(api.workerRefusal);
   switch (url.pathname) {
-    case "/api/worker/display/theme":
-      api.workers = { ...api.workers, workers: api.workers.workers.map((w) => (w.alias === alias ? { ...w, wallDisplayTheme: req.theme } : w)) };
-      return json(200, {});
     case "/api/worker/display/check":
       return json(200, { check: api.displayChecks[alias] ?? { missing: [], warnings: [] } });
     case "/api/worker/display/state":
@@ -1067,7 +1067,7 @@ function displayCall(api: FakeApi, method: string, url: URL, req: DisplayReq): R
         ...api.displayRuns,
         [alias]: { plan: req.plan, choice: req.choice, phase: "running", runs: plan.commands.map((c, i) => ({ tools: c.tools, command: c.command ?? "", state: i ? "waiting" : "running" })) },
       };
-      return json(200, { install: api.displayRuns[alias], unsaved: api.displayUnsaved });
+      return json(200, { install: api.displayRuns[alias] });
     }
   }
   return json(200, { install: api.displayRuns[alias] ?? { phase: "", runs: [] }, remove: REMOVE_DISPLAY });

@@ -2644,6 +2644,17 @@ fieldset.choices {
 .remote-intro {
   margin-top: 0;
 }
+.remote-settings > p {
+  margin-top: var(--s4);
+}
+/* Wall display settings (WallDisplaySettings.tsx): each part under its heading, and each worker under its name */
+.display-settings h4 {
+  margin: var(--s5) 0 var(--s2);
+}
+.display-settings h5 {
+  margin: var(--s3) 0 var(--s1);
+  font-size: 1em;
+}
 .copy-row {
   display: flex;
   flex-wrap: wrap;
