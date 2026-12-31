@@ -303,9 +303,16 @@ func (m *Manager) exec(worker string, r *run, i int, script, secret string) stri
 	if r.why != "" {
 		return r.why
 	}
+	// Of a stopped Sprite, Fly's answer is all that is said: a command that ran, such as one that reaches another Sprite,
+	// may end with the same words.
+	said := strings.TrimSpace(Text(w.said))
+	refused, never := sshrefusal.In("", said)
+	stopped := never && refused.SpendLimit && !strings.Contains(said, "\n")
 	var exit *exec.ExitError
 	switch {
-	case workers.IsUnreachable(err), sshrefusal.Said(Text(w.said)):
+	case stopped:
+		return worker + " is stopped at its spend limit"
+	case workers.IsUnreachable(err), never && !refused.SpendLimit:
 		return "the connection to " + worker + " was lost" + after(w.said)
 	case i < 0:
 		return "its folder on " + worker + " couldn't be made" + after(w.said)

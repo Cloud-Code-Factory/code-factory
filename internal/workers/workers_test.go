@@ -1084,3 +1084,80 @@ func TestARefusedSessionIsUnreachable(t *testing.T) {
 		t.Errorf("a script printing the words: %v", err)
 	}
 }
+
+// flySpent is what Fly says of a Sprite stopped at its spend limit, and saysSpent a script that prints it as ssh does.
+const (
+	flySpent = "This Sprite reached its spend limit of $2.00 for December 2026, so it is stopped. To start it now, an org admin " +
+		"can raise the limit above this month's spend, or remove the limit. Otherwise, it can start again on January 1."
+	saysSpent = "cat <<'EOF' >&2\nSSH exec failed: " + flySpent + "\nEOF\n"
+)
+
+// sshSaying is an ssh that runs body, a shell script whose $1 is the command it was given.
+func sshSaying(t *testing.T, body string) workers.SSH {
+	t.Helper()
+	bin := filepath.Join(t.TempDir(), "ssh")
+	script := "#!/bin/sh\nfor a; do [ \"$a\" = -G ] && { echo hostname sprites.dev; exit 0; }; done\n" +
+		"while [ \"$1\" != -- ]; do shift; done; shift 2\n" + body + "\n"
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return workers.SSH{Bin: bin, ControlDir: t.TempDir()}
+}
+
+// A Sprite stopped at its spend limit, for which ssh exits with 1, is unreachable, with that as the reason and what the
+// operator can do about it: not a readiness check that failed.
+func TestASpriteStoppedAtItsSpendLimitIsUnreachable(t *testing.T) {
+	s := sshSaying(t, saysSpent+"exit 1")
+	r := s.Check(context.Background(), "box", accounts)
+	if r.Status != workers.Unreachable || len(r.Problems) != 0 || r.Error != "box is stopped at its spend limit. Fly says: "+flySpent {
+		t.Errorf("a Sprite of the operator's own: %+v", r)
+	}
+	s.Cloud = func(string) bool { return true }
+	r = s.Check(context.Background(), "cloud-1", accounts)
+	if r.Status != workers.Unreachable || len(r.Problems) != 0 || r.Error != "cloud-1 is stopped at its spend limit for this month: "+
+		"it can be used again next month, or once you raise your spend cap on your Code Factory Cloud account page" {
+		t.Errorf("a cloud worker: %+v", r)
+	}
+}
+
+// It is tried again with backoff meanwhile, and is ready by itself once the limit is raised.
+func TestAWorkerIsBackOnceItsSpendLimitIsRaised(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "x86_64", 4)
+	m := &workers.Monitor{SSH: sshSaying(t, saysSpent+"exit 1"), Reach: &workers.Reach{}}
+	m.Check(context.Background(), "box")
+	if _, msg, down := m.Reach.Down("box"); !down || !strings.Contains(msg, "spend limit") || m.Reach.Due("box") {
+		t.Errorf("down %v (%q), due %v: want it down, waiting for its next try", down, msg, m.Reach.Due("box"))
+	}
+	m.SSH = f.ssh()
+	if r := m.Check(context.Background(), "box"); r.Status != workers.Ready {
+		t.Errorf("once the limit is raised: %+v", r)
+	}
+	if _, _, down := m.Reach.Down("box"); down {
+		t.Error("still down once it answered")
+	}
+}
+
+// A script that ran on the worker and failed is one, whatever it says, Fly's very words too.
+func TestAScriptThatSaysFlysWordsRan(t *testing.T) {
+	s := sshSaying(t, `exec sh -c "$1"`)
+	for name, script := range map[string]string{
+		"the very words":      saysSpent + "exit 1",
+		"after other output":  "echo deploying >&2\n" + saysSpent + "exit 1",
+		"a refused session's": "echo 'SSH session rejected: rate_limited' >&2; exit 1",
+	} {
+		_, err := s.Run(context.Background(), "box", script)
+		if err == nil || workers.IsUnreachable(err) || !strings.HasPrefix(err.Error(), "on box: exit status 1 ") {
+			t.Errorf("%s: %v", name, err)
+		} else if strings.Contains(err.Error(), "code-factory") {
+			t.Errorf("%s: the mark shows: %v", name, err)
+		}
+	}
+	if _, err := s.Run(context.Background(), "box", saysSpent); err != nil {
+		t.Errorf("one that ended well: %v", err)
+	}
+	// An ssh connection that drops under a script says only what ssh does.
+	if _, err := s.Run(context.Background(), "box", "echo dropped >&2; exit 255"); err == nil || err.Error() != "ssh box: dropped" {
+		t.Errorf("a dropped connection: %v", err)
+	}
+}

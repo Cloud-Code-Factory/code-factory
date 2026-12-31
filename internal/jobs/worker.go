@@ -45,7 +45,7 @@ func (m *Manager) noteRefused(alias string, err error) {
 	if _, ok := m.Cfg.Worker(alias); !ok {
 		return
 	}
-	if m.Reach.Note(alias, err) {
+	if m.Reach.Note(alias, m.Workers.Unreachable(alias, err)) {
 		slog.Warn("a worker refused an SSH session: it is tried again with backoff", "worker", alias, "error", err)
 	}
 }

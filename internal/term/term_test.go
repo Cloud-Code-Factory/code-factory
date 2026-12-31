@@ -607,6 +607,8 @@ func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
 	defer cancel()
 	const refusal = "echo 'SSH session rejected: rate_limited' >&2; exit 1"
 	const why = "the worker refused the connection (rate_limited)"
+	const spent = "echo 'SSH exec failed: This Sprite reached its spend limit of $2.00, so it is stopped.' >&2; exit 1"
+	const stopped = "the worker is stopped at its spend limit"
 	for name, c := range map[string]struct {
 		call, script, why string
 		code              websocket.StatusCode
@@ -614,6 +616,9 @@ func TestARefusedSSHSessionIsTriedAgain(t *testing.T) {
 		"while its pane is looked up": {"display-message", refusal, why, CloseUnreachable},
 		"while its view is made":      {"new-session", refusal, why, CloseUnreachable},
 		"while it attaches":           {"attach-session", refusal, why, CloseUnreachable},
+		"stopped, on the lookup":      {"display-message", spent, stopped, CloseUnreachable},
+		"stopped, on making its view": {"new-session", spent, stopped, CloseUnreachable},
+		"stopped, on attaching":       {"attach-session", spent, stopped, CloseUnreachable},
 		"tmux failing":                {"new-session", "echo 'some tmux error' >&2; exit 1", "couldn't open that window", CloseSetup},
 	} {
 		tm, panes := privateTmux(t, [2]string{"work", "cat"})

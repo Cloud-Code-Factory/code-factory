@@ -93,7 +93,13 @@ func (m *Manager) guard(worker string, t *test) *guard {
 		select {
 		case <-g.here:
 		default:
-			if !workers.IsUnreachable(err) && !sshrefusal.Said(install.Text(said)) {
+			refused, ok := sshrefusal.In("", install.Text(said))
+			if refused.SpendLimit {
+				m.stop(t, workers.StopError, worker+" is stopped at its spend limit")
+				close(g.gone)
+				return
+			}
+			if !workers.IsUnreachable(err) && !ok {
 				what = "the test's folder couldn't be made there"
 			}
 		}
