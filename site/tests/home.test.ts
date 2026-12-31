@@ -28,7 +28,7 @@ describe("Home", () => {
 
   it("has the tagline directly above the headline, and not as a heading", () => {
     const tagline = home.querySelector("h1")!.previousElementSibling;
-    expect(text(tagline)).toBe("Built for developers, by developers.");
+    expect(text(tagline)).toBe("The factory floor for Claude Code.");
     expect(tagline!.tagName).toBe("P");
   });
 
