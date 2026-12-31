@@ -18,7 +18,15 @@ func TestAgentsRunning(t *testing.T) {
 		"✻ Worked for 3s · 1 agent and 2 shells still running\n\n> \n":           true,
 		"✻ Worked for 3s · 2 background shells still running\n\n> \n":            true,
 		"✻ Worked for 3s · 1 background agent, 1 shell still running\n\n> \n":    true,
-		// A count of something else isn't background work.
+		// So is any other type of task, one not known yet too.
+		"✻ Baked for 0s · done 4:33 PM · 1 shell, 1 monitor still running\n\n❯ \n":            true,
+		"✻ Baked for 0s · done 4:33 PM · 1 monitor still running\n\n❯ \n":                     true,
+		"✻ Baked for 0s · 2 monitors still running\n\n❯ \n":                                   true,
+		"✻ Worked for 3s · 1 agent, 2 cloud gizmos, and 1 local_widget still running\n\n❯ \n": true,
+		// Text that isn't a list of counts isn't background work.
+		"✻ Worked for 3s · tests still running\n\n> \n":                  false,
+		"✻ Worked for 3s · 1 shell, tests still running\n\n> \n":         false,
+		"✻ Worked for 3s · 3 of the tests are still running\n\n> \n":     false,
 		"✻ Worked for 3s · 3 files changed, tests still running\n\n> \n": false,
 		"✻ Churned for 54s · done 11:11 AM\n──────\n❯ \n":                false,
 		"some output\n> ": false,
@@ -35,6 +43,8 @@ func TestAgentsRunning(t *testing.T) {
 		"✻ Worked for 3s · done\n  11:15 AM · 1 agent and\n  2 shells\n  still running\n❯ \n": true,
 		"✻ Worked for 3s · done 11:15 AM · 1 still\n  running\n\n> \n":                        true,
 		"✻ Worked for 3s · done 11:15 AM · 1\n  still running\n\n> \n":                        true,
+		"✻ Baked for 0s · done 4:33 PM · 1 shell, 1\n  monitor still running\n\n❯ \n":         true,
+		"✻ Baked for 0s · done 4:33 PM · 2 monitors\n  still running\n\n❯ \n":                 true,
 		// A wrapped finished line that doesn't end still running.
 		"✻ Cogitated for 1m 23s · done\n  9:06 PM\n\n❯ \n":                     false,
 		"✻ Worked for 3s · 3 files changed,\n  tests still running\n\n> \n":    false,

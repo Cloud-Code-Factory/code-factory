@@ -118,15 +118,17 @@ func screenState(screen string) string {
 // finishedLine is the line Claude Code prints when a turn ends, such as "✻ Cogitated for 1m 52s · done 11:15 AM".
 var finishedLine = regexp.MustCompile(`^\s*\S\s+\S+ for [0-9]+[hms]`)
 
-// stillRunning is the clause a finished line ends with while background agents or shells run: a bare count, or a
-// list of counts of agents and shells.
+// stillRunning is the clause a finished line ends with while background tasks run: a bare count, or a list of counts
+// of tasks by type (agents, shells, monitors). Any type counts, with up to one word before it ("2 background shells"),
+// so one Claude Code adds later does too.
 var stillRunning = func() *regexp.Regexp {
-	typed := `[0-9]+ (?:background )?(?:agents?|shells?)`
-	sep := `(?:, | and )`
+	word := `\pL[\pL\pN_-]*`
+	typed := `[0-9]+ (?:` + word + ` )?` + word
+	sep := `(?:, and |, | and )`
 	return regexp.MustCompile(`· (?:` + typed + `(?:` + sep + typed + `)*(?:` + sep + `[0-9]+)?|[0-9]+) still running`)
 }()
 
-// agentsRunning says whether the last finished line on screen says background agents or shells are still running,
+// agentsRunning says whether the last finished line on screen says background tasks are still running,
 // reading the indented lines a narrow pane wraps it onto.
 func agentsRunning(screen string) bool {
 	lines := tail(screen)

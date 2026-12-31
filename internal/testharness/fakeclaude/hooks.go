@@ -74,8 +74,10 @@ func (h *hooks) cue(line string) bool {
 		return false
 	}
 	// `!plain <message>`: a finished turn as Claude Code draws it, with a suggested reply in its input box and a two-line
-	// status line, and no hook. `!plain-shells <message>`: the same with background shells still running.
-	for cue, running := range map[string]string{"!plain ": "", "!plain-shells ": " · 2 shells still running"} {
+	// status line, and no hook. `!plain-shells <message>`: the same with background shells still running,
+	// and `!plain-monitor <message>` with a shell and a monitor.
+	for cue, running := range map[string]string{"!plain ": "", "!plain-shells ": " · 2 shells still running",
+		"!plain-monitor ": " · 1 shell, 1 monitor still running"} {
 		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), cue); ok {
 			fmt.Print(clearScreen + "⏺ " + msg + "\n\n✻ Worked for 3s · done 11:15 AM" + running + "\n\n" + inputBox("yes, do that"))
 			return false
@@ -112,9 +114,10 @@ func (h *hooks) cue(line string) bool {
 		return false
 	}
 	// `!notify-shells-wrapped <type>`: as !notify-shells on a narrow pane, where Claude Code wraps the finished line
-	// onto an indented line of its own.
+	// onto an indented line of its own. `!notify-monitor <type>`: with a monitor running beside a shell.
 	for cue, finished := range map[string]string{
 		"!notify-shells ":         "✻ Worked for 3s · done 11:15 AM · 1 shell still running",
+		"!notify-monitor ":        "✻ Baked for 0s · done 4:33 PM · 1 shell, 1 monitor still running",
 		"!notify-shells-wrapped ": "✻ Cogitated for 1m 23s · done 9:06 PM · 1 shell still\n  running",
 	} {
 		if typ, ok := strings.CutPrefix(strings.TrimSpace(line), cue); ok {
@@ -208,13 +211,16 @@ func (h *hooks) cue(line string) bool {
 		fmt.Print(clearScreen + "✻ Worked for 3s · done 11:15 AM · 1 still running\n\n> \n")
 		h.fire("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": "Waiting on agents.",
 			"background_tasks": []any{map[string]any{"id": "a1", "type": "agent", "status": "running", "description": "builds #3"}}})
-	case "!stop-bg-unseen":
+	case "!stop-bg-unseen", "!stop-bg-idle":
 		// As !stop-bg, but the finished line doesn't say the agents run, as when Claude Code draws that in a form the
-		// screen check doesn't know: only the Stop hook's background_tasks says so.
+		// screen check doesn't know: only the Stop hook's background_tasks says so. !stop-bg-idle: the idle_prompt Notification follows it.
 		fmt.Print(clearScreen + "✻ Worked for 3s\n\n> \n")
 		h.transcript("I'll merge each branch as it reports.")
 		h.fire("Stop", map[string]any{"stop_hook_active": false, "last_assistant_message": "I'll merge each branch as it reports.",
 			"background_tasks": []any{map[string]any{"id": "a1", "type": "agent", "status": "running", "description": "builds #3"}}})
+		if strings.TrimSpace(line) == "!stop-bg-idle" {
+			h.fire("Notification", map[string]any{"message": "Claude is waiting for your input", "notification_type": "idle_prompt"})
+		}
 	case "!stop-shells":
 		// The merge skill's turn is over while it waits on CI and the Claude review in background shells, which the
 		// Stop hook lists. The task type is a guess: code-factory reads only each task's status.
@@ -250,6 +256,9 @@ func (h *hooks) cue(line string) bool {
 		// The finished line saying background shells still run, drawn with no hook.
 		fmt.Print(clearScreen + "A background run is waiting on the CI checks and the Claude review.\n\n" +
 			"✻ Churned for 54s · 2 shells still running\n\n> \n")
+	case "!monitor-running":
+		// As !shells-running, with a monitor.
+		fmt.Print(clearScreen + "✻ Baked for 0s · done 4:33 PM · 1 monitor still running\n\n> \n")
 	case "!idle-shells-late":
 		// The idle_prompt Notification arrives while the screen still reads busy, and the finished line saying the
 		// background shells run is drawn just after: the hook alone can't tell they run.
