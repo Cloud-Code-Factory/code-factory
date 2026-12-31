@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CapacityTest, CloudStatus, DisplayCheck, GitHubRepo, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
+import type { CapacityTest, CloudStatus, DisplayCheck, DisplayState, GitHubRepo, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -726,11 +726,12 @@ scenes.push({
   },
 });
 
-// A wall display about to be set up on a worker (Wall display, "On a worker, from Settings"): the Pi open, with a warning,
-// who can read the display token, and the first of the commands.
+// A wall display about to be set up on a worker in the console's Wall display settings (Wall display, "On a worker, from
+// Settings"): the Pi chosen, with a warning, who can read the display token, and the first of the commands.
 scenes.push({
   ...scenes.find((s) => s.name === "workers-settings")!,
   name: "workers-wall-display",
+  route: "/settings/wall-display",
   api: {
     ...scenes.find((s) => s.name === "workers-settings")!.api,
     "/api/workers": workers({
@@ -742,6 +743,11 @@ scenes.push({
         }),
       ],
     }),
+    "/api/remote-access": {
+      settings: { level: "LAN", hostname: "", port: 443, listenPort: 0, certFile: "", keyFile: "", allowTerminal: false, trustForwardedFor: false },
+      ownCert: false, canEdit: true, pending: null, passkeys: 0, approvedPasskeys: 0, internet: false, relay: { state: "" },
+      displayTokenMade: ago(60 * 24), displayTheme: "device", nightHours: { from: "22:00", to: "07:00" },
+    } satisfies RemoteAccess,
     "POST /api/worker/display/check": {
       check: {
         missing: [],
@@ -755,19 +761,36 @@ scenes.push({
     } satisfies { check: DisplayCheck },
   },
   then: async (page) => {
-    await page.getByRole("button", { name: /^shelf-pi/ }).click();
+    await page.getByLabel("Worker", { exact: true }).selectOption("shelf-pi");
     await page.getByRole("button", { name: /^Set up/ }).click();
     await page.getByText("can read the display token").scrollIntoViewIfNeeded();
   },
 });
 
+// The console's Wall display settings (Wall display, "Its settings"): what every wall display shares, and a Pi that has one.
+scenes.push({
+  ...scenes.find((s) => s.name === "workers-wall-display")!,
+  name: "settings-wall-display",
+  api: {
+    ...scenes.find((s) => s.name === "workers-wall-display")!.api,
+    "/api/workers": workers({
+      workers: [
+        worker({ alias: "hall-pi", wallDisplay: "set-up", readiness: { status: "ready", os: "linux", arch: "arm64", cpus: 4, checked: checkedAt } }),
+        worker({ alias: "shelf-pi", readiness: { status: "ready", os: "linux", arch: "arm64", cpus: 4, checked: checkedAt } }),
+      ],
+    }),
+    "/api/worker/display/state": { state: { browser: "open", lastRead: ago(0) } } satisfies { state: DisplayState },
+  },
+  then: (page) => page.getByText("Its browser is open.").waitFor(),
+});
+
 // A worker being signed in to GitHub (Worker sign-ins and security, "GitHub on a worker"): the box open, with the one-time code to enter there.
 const boxSignIn = { login: { worker: "box", configDir: "", phase: "waiting", url: "https://github.com/login/device", code: "8F43-6FCF" } };
 scenes.push({
-  ...scenes.at(-1)!,
+  ...scenes.find((s) => s.name === "workers-settings")!,
   name: "workers-github",
   api: {
-    ...scenes.at(-1)!.api,
+    ...scenes.find((s) => s.name === "workers-settings")!.api,
     "/api/workers": workers({
       workers: [
         worker({
@@ -1163,6 +1186,7 @@ scenes.push({
   api: {
     "/api/display": {
       answeredAt: "2026-03-10T14:30:00Z",
+      theme: "device",
       dimmed: false,
       page: "shot",
       needsYou: [],

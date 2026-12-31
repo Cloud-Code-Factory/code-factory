@@ -8,7 +8,7 @@
 >
 > Amended since: the summary says whether to be dimmed (below).
 >
-> Amended since: the address a display asks from also picks its colours (below).
+> Amended since: the summary says whether to be light or dark (below).
 >
 > Amended since: the summary has each cloud worker's usage this month (below).
 
@@ -21,7 +21,7 @@ An always-on screen (a Raspberry Pi on the wall, say) should show what Code Fact
 - **Cloud workers' usage shows too**: what each has used this month, in dollars, to anyone who can see the screen, and on the network as the titles do. The console's state has it as well, so every remote device sees it, at every level. The account's total, its spend cap and its page stay on the Mac's console. There is no setting to leave it out.
 - **Reading it starts no work**: a display asks every few seconds, for months, so it shows what Code Factory already knows and reads nothing from GitHub, tmux, Code Factory Cloud or a worker. Cloud workers' usage is read in the background, about every five minutes, and an answer has what was last read. The one thing read for an answer is the Mac's own CPU and memory: a local read, with no process listing, by a sampler apart from the console's, so a display's polls change none of its figures.
 - **The address a display asks from picks the worker it graphs.** The Mac compares it with the addresses its workers have, learned with their figures in the background. On a match with exactly one worker the answer has that worker's CPU and memory over the last 30 minutes, kept in memory; with none, or more than one, it has no graph, never a guess. The address opens nothing: every machine's current figures are in every answer, and no address is. So displays set up from the console or by hand need nothing new, and share one token still.
-- **The same address picks its colours.** A wall display set up on a worker from the console can be light, dark, or as its device is. The choice is kept with the worker in the config and goes in the summary, as being dimmed does, so changing it runs nothing on the worker and is in no link or file there. Where the address matches no such worker, or more than one, the answer has no choice in it, which isn't the same as matching the device: the page keeps the last one it was given, in its browser too. It gives no access, so the Mac's console sets it with no confirmation, and nothing else can.
+- **One choice of light or dark covers every display.** They are light, dark, or each as its device is. The choice is in the config beside the night hours and goes in every summary, as being dimmed does, whatever address asks: one opened by hand follows it too, and changing it runs nothing on a worker and is in no link or file there. The page keeps the last one it was given in its browser, so that a reload doesn't flash the other colours. It gives no access, so the Mac's console sets it with no confirmation, and nothing else can.
 - **The Mac says when to be dimmed.** In night hours the answer says so once there has been no activity for a while, so all displays change together, and one with only the first rows of each list needn't work it out. When there last was activity is kept as jobs and terminals change, so reading the summary still starts no work. Night hours aren't in the config's remote block: they give no access, so the Mac's console sets them with no confirmation.
 
 ## Considered options

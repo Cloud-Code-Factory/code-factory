@@ -4,7 +4,7 @@
 >
 > Amends [ADR 0017](0017-a-weaker-token-for-wall-displays.md): the console can put the display token on a worker, and the Mac keeps in memory when each address last read the summary.
 
-A Raspberry Pi with a screen is often a worker already, and showing the wall display there took a script edited by hand. The console now sets it up from the worker's details, on Raspberry Pi OS with its labwc desktop. It runs as **the user sessions run as**.
+A Raspberry Pi with a screen is often a worker already, and showing the wall display there took a script edited by hand. The console now sets it up from its Wall display settings, on Raspberry Pi OS with its labwc desktop. It runs as **the user sessions run as**.
 
 So a session on that worker can read the display token. That is accepted, and said before the click: the token opens one read-only summary and nothing else (ADR 0017). What it adds is the titles of repos not allowed on workers. A user of its own would keep the token from sessions, but it needs root to make, has to be the one logged in to the desktop automatically, and takes a restart: far more than a click should change on a machine whose jobs run meanwhile. The docs keep the steps by hand, with a separate user, for whoever wants that.
 

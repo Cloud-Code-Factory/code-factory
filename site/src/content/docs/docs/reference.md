@@ -140,8 +140,9 @@ In the tables, **Off** is `false` in the file and on is `true`. A dot is a field
 | `defaultAccountUsageCap` | **Accounts › Usage cap**, on the default account | `70` | The default account's [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), 1 to 100 percent. |
 | `machineSessionsAtOnce` | **Workers › The Mac › Sessions at once** | `0`, no cap | How many jobs hold a [slot on this Mac](/docs/where-jobs-run/#slots-on-each-machine) at once, across every repo. The setup wizard suggests a number. |
 | `machineImplementersAtOnce` | **Workers › The Mac › Implementers at once** | `5` | How many implementer subagents a job on this Mac runs together, 1 to 10. The setup wizard suggests a number. |
-| `nightHours.from` | **Remote access › Wall display › Night hours › From** | None: off | When [night hours](/docs/wall-display/#dimming-it-at-night) start, in which wall displays dim: a time such as `"22:00"`, by this Mac's clock. |
-| `nightHours.to` | **Remote access › Wall display › Night hours › To** | None: off | When they end, such as `"07:00"`: needed with `from`, and a different time. |
+| `nightHours.from` | **Wall display › Night hours › From** | None: off | When [night hours](/docs/wall-display/#dimming-it-at-night) start, in which wall displays dim: a time such as `"22:00"`, by this Mac's clock. |
+| `nightHours.to` | **Wall display › Night hours › To** | None: off | When they end, such as `"07:00"`: needed with `from`, and a different time. |
+| `wallDisplayTheme` | **Wall display › Light or dark** | None: each matches its device | Whether every [wall display](/docs/wall-display/#light-or-dark) is `light` or `dark`. |
 
 ### Accounts
 
@@ -168,7 +169,6 @@ the machine, rather than here.
 | `workers[].address.user` | **User**, there too | None | The user to sign in as. |
 | `workers[].address.port` | **Port**, there too | 22 | Its SSH port. |
 | `workers[].address.hostKey` | Confirmed as you add it | None | The host key you confirmed, the only one it may answer with. |
-| `workers[].wallDisplay.theme` | **Wall display › Light or dark**, in the worker's details | None: matches the device | Whether the [wall display](/docs/wall-display/#light-or-dark) set up on its screen is `light` or `dark`. |
 
 Code Factory keeps these for itself. Leave them as they are:
 
