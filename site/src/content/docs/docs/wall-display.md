@@ -12,6 +12,9 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 
 - **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
   large.
+
+  ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, and under it one that asks for permission](../../../assets/shots/wall-display-needs-you.png)
+
 - **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
   before the title says [which machine](/docs/using-the-console/#which-machine-a-window-is-on) too: an Apple logo is the
   Mac.

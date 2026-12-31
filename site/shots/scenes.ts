@@ -1200,3 +1200,24 @@ scenes.push({
     } satisfies Display,
   },
 });
+
+// The same display while something waits on you (Wall display, "What it shows"): Needs you over all but the foot.
+const wallDisplay = scenes.find((s) => s.name === "wall-display")!;
+scenes.push({
+  ...wallDisplay,
+  name: "wall-display-needs-you",
+  api: {
+    "/api/display": {
+      ...(wallDisplay.api!["/api/display"] as Display),
+      needsYou: [
+        { repo: `${ORG}/storefront`, numbers: [212, 214], title: "Gift cards at checkout", wait: "question", seconds: 12 * 60 },
+        { repo: `${ORG}/docs-site`, numbers: [15], title: "Dark mode for code blocks", wait: "permission", seconds: 4 * 60 },
+      ],
+      needsYouCount: 2,
+      running: [{ repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", workerKind: "own", status: "merging", seconds: 101 * 60 }],
+      runningCount: 1,
+      failed: [],
+      failedCount: 0,
+    } satisfies Display,
+  },
+});
