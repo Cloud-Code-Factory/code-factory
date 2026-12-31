@@ -310,5 +310,5 @@ own and connects only to a host that has one of them, from the first connection 
 names none, the first connection takes the key the host shows, and later ones refuse a different one.
 
 Signed out of Code Factory Cloud, a cloud worker gets no keep-awake token and shows the
-[keep-awake note](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs); after a refused hold, the next job's start gets
-a new token from Code Factory Cloud.
+[keep-awake note](/docs/fly-sprites/#a-sprite-stays-awake-while-it-has-jobs); when its token is
+refused, it gets a new one from Code Factory Cloud while its jobs run.

@@ -51,6 +51,9 @@ type Manager struct {
 	// Reach is whether each worker can be reached: its jobs' commands there note it, and a job on a worker
 	// that can't be reached is kept, shown unreachable, and caught up with once it is back (unreachable.go).
 	Reach *workers.Reach
+	// Holds are the renewals of Fly Sprites' refused keep-awake tokens, which the reads of their jobs start (renewHold);
+	// nil: none is renewed but by a job's start.
+	Holds *workers.HoldRenewals
 	// Readiness is a worker's last readiness check (workers.Monitor.Last): a worker's usage for an account is taken in
 	// only while it is signed in there as here. nil: no worker's usage is taken in.
 	Readiness func(alias string) (workers.Readiness, bool)
@@ -120,6 +123,8 @@ type Manager struct {
 	// and the jobs the flow is typing a step into (typing).
 	settleMu sync.Mutex
 	settling map[string]bool
+
+	renewing sync.WaitGroup // the renewals of Holds under way
 
 	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 

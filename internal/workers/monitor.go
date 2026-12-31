@@ -30,6 +30,8 @@ type Monitor struct {
 	// Reach is where each worker's checks note whether it got through, and where Last reads a worker that dropped off
 	// since its last check (the jobs' own commands to it note that too); nil: none.
 	Reach *Reach
+	// Holds are the renewals of Sprites' refused keep-awake tokens: while one is failing, the worker has SpriteNote. nil: none.
+	Holds *HoldRenewals
 	// Busy says whether anything uses the worker (uses.Uses.Awake): a Fly Sprite that nothing uses is Asleep. nil: every
 	// worker is used, so none sleeps.
 	Busy func(alias string) bool
@@ -95,7 +97,7 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.withLocalNetwork(alias, m.withReads(alias, m.withAlgorithms(alias, r)))
+	return m.withLocalNetwork(alias, m.withHold(alias, m.withReads(alias, m.withAlgorithms(alias, r))))
 }
 
 // readAlgorithms reads what the connection to the worker, just checked, negotiates, and keeps the warning it gives:
@@ -161,6 +163,15 @@ func (m *Monitor) withReads(alias string, r Readiness) Readiness {
 		r.Warnings, r.Problems = slices.Clone(r.Warnings), slices.Clone(r.Problems) // the monitor's own stay as they are
 		r.add(Problem{Kind: ProblemReads, Error: msg,
 			Text: "what the jobs on " + alias + " do can't be read, so one may end or need you with nothing here to say so"})
+	}
+	return r
+}
+
+// withHold is r with SpriteNote while the Sprite's refused keep-awake token can't be replaced (HoldRenewals.Failing),
+// which its check can't tell when its token source seems able to give one, unless it can't be reached.
+func (m *Monitor) withHold(alias string, r Readiness) Readiness {
+	if r.Sprite && r.Status != Unreachable && m.Holds.Failing(alias) && !slices.Contains(r.Notes, SpriteNote) {
+		r.Notes = append(slices.Clone(r.Notes), SpriteNote)
 	}
 	return r
 }
@@ -365,7 +376,7 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 	r = m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 	m.mu.Unlock()
 	if ok {
-		r = m.withReads(alias, r)
+		r = m.withHold(alias, m.withReads(alias, r))
 	}
 	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
 		r.LastStatus, r.Status, ok = r.Status, Asleep, true
@@ -415,6 +426,7 @@ func (m *Monitor) forget(alias string) {
 	delete(m.rested, alias)
 	delete(m.algos, alias)
 	m.Reach.Forget(alias)
+	m.Holds.Forget(alias)
 }
 
 // Watch checks every worker aliases names now and then every so often, until ctx ends; an asleep one rests (Rest)

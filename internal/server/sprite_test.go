@@ -151,6 +151,49 @@ func TestAJobOnASpriteHoldsItAwake(t *testing.T) {
 	}
 }
 
+// refuseHold ends the hold loop on the worker and leaves its token stale and marked refused, as the loop does with one
+// revoked before the job started. The loop is ended first, so a hold of its that took can't clear the mark meanwhile.
+func refuseHold(t *testing.T, s *testharness.Server) {
+	t.Helper()
+	_, _ = s.WorkerTmux.Run(context.Background(), "kill-session", "-t", "=code-factory-hold")
+	for name, body := range map[string]string{"sprite-token": "fm2_revoked\n", "keep-awake.refused": ""} {
+		if err := os.WriteFile(filepath.Join(s.WorkerHome, ".code-factory", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A token refused while a job runs is replaced with no other job started: the read of the Sprite's jobs finds the mark,
+// and the Sprite holds itself awake with a new token. The token is in neither Code Factory's log nor ssh's.
+func TestASpritesRefusedTokenIsReplacedWhileItsJobRuns(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{WorkerHostname: "cf-test.sprites.dev", WorkerUser: "cf-test--default--myorg"})
+	if j := startOnWorker(t, s); j.Status != "working" {
+		t.Fatalf("job %+v", j)
+	}
+	const hold = "fm2_harness sprites keep-awake --for 1h cf-test"
+	holds := func() (n int) {
+		for _, c := range s.FlyLog() {
+			if c == hold {
+				n++
+			}
+		}
+		return n
+	}
+	s.WaitFor("the hold", func() bool { return holds() == 1 })
+	refuseHold(t, s)
+	s.WaitFor("a hold with a new token", func() bool { return holds() == 2 })
+	if b, err := os.ReadFile(filepath.Join(s.WorkerHome, ".code-factory", "sprite-token")); err != nil || string(b) != "fm2_harness\n" {
+		t.Errorf("token %q %v", b, err)
+	}
+	if _, err := os.Stat(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.refused")); err == nil {
+		t.Error("the refused mark is still there")
+	}
+	if strings.Contains(strings.Join(sshLog(s), "\n")+s.KillAndLog(), "fm2_harness") {
+		t.Error("the token in a log")
+	}
+}
+
 // A sign-in keeps a Sprite awake as a job does: it isn't shown asleep while the operator signs it in to GitHub, and is
 // again, its shared connection closed, once the sign-in is over.
 func TestASpriteIsAwakeDuringASignIn(t *testing.T) {

@@ -1,7 +1,6 @@
 package server_test
 
 import (
-	"context"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,8 +13,8 @@ import (
 
 // A cloud worker holds itself awake while it has jobs, with no fly login on the Mac: a job's start gets the
 // hold's token from Code Factory Cloud, narrowed to that worker, and starts the loop, which holds it awake with that
-// token; fly here is never called, and the row has no note for want of a fly login. After a refused hold, the next
-// job's start gets a new token from Code Factory Cloud.
+// token; fly here is never called, and the row has no note for want of a fly login. After refused holds, it gets a
+// new token from Code Factory Cloud while the job runs.
 func TestACloudWorkerHoldsItselfAwakeWithATokenFromCodeFactoryCloud(t *testing.T) {
 	testharness.Parallel(t)
 	fake := testharness.StartCloud(t, testharness.CloudAccount{Login: "alice", ID: 1, Workers: true, WorkerLimit: 1})
@@ -84,25 +83,19 @@ func TestACloudWorkerHoldsItselfAwakeWithATokenFromCodeFactoryCloud(t *testing.T
 		}
 	}
 
-	// The loop's holds are refused, and its job stops: the next job's start gets a new token from Code Factory Cloud.
-	// The loop is ended first, so a hold of its that took can't clear the mark meanwhile.
-	if code, b := s.Post("/api/stop", `{"id":"`+j.ID+`"}`); code != http.StatusOK {
-		t.Fatalf("stop: %d %s", code, b)
-	}
-	_, _ = s.WorkerTmux.Run(context.Background(), "kill-session", "-t", "=code-factory-hold")
-	if err := os.WriteFile(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.refused"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if again := startOnWorker(t, s); again.Status != "working" {
-		t.Fatalf("job %+v", again)
-	}
-	s.WaitFor("a new token from Code Factory Cloud", func() bool {
-		b, _ := os.ReadFile(tok)
+	// The loop's holds are refused while its job runs: the worker gets a new token from Code Factory Cloud, and holds
+	// itself awake with it, with no other job started.
+	refuseHold(t, s)
+	s.WaitFor("a hold with a new token from Code Factory Cloud", func() bool {
 		toks := fake.KeepAwakeTokens()
-		return len(toks) == 2 && string(b) == toks[1].Token+"\n"
+		return len(toks) == 2 && slices.Contains(s.FlyLog(), toks[1].Token+" sprites keep-awake --for 1h cf-test")
 	})
-	if second := fake.KeepAwakeTokens()[1]; second.Token == first.Token || second.Worker != "cf-test" {
+	second := fake.KeepAwakeTokens()[1]
+	if second.Token == first.Token || second.Worker != "cf-test" {
 		t.Errorf("the second token %+v", second)
+	}
+	if b, _ := os.ReadFile(tok); string(b) != second.Token+"\n" {
+		t.Errorf("token %q", b)
 	}
 	for _, c := range s.FlyLog() {
 		if strings.Contains(c, "auth whoami") || strings.Contains(c, "tokens create") {

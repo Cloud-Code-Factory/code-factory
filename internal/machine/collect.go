@@ -46,6 +46,8 @@ type Collected struct {
 	Tmux *TmuxSeen
 	// Panes is what the read of each pane asked for found, by its id. One whose screen passed panePartMax isn't there.
 	Panes map[string]tmux.PaneRead
+	// HoldRefused is whether a Fly Sprite's keep-awake token is marked refused (workers.HoldRefusedFile).
+	HoldRefused bool
 	// At is when the machine's answer came; zero when there was none.
 	At time.Time
 }
@@ -146,7 +148,7 @@ func spoolParts(spools []Spool) []int64 {
 var usageFiles = filepath.ToSlash(accounts.UsageFile(".code-factory", "*"))
 
 // Collect reads what the spools of a machine's live jobs have gained since where each was read, the machine's
-// usage files, its tmux server (Collected.Tmux), and the panes there whose ids are given (Collected.Panes), in one round
+// usage files, its tmux server (Collected.Tmux), a Sprite's refused mark (Collected.HoldRefused), and the panes there whose ids are given (Collected.Panes), in one round
 // trip however many there are, as a worker's SSH side may refuse sessions that come too often. Each spool's part is
 // bounded so that the whole answer stays under the cap on a worker command's output (SpoolPart, spoolBudget). Handling the lines, and recording
 // how far each spool was read, are the caller's. On the Mac there is nothing to collect: hooks are posted, and the
@@ -172,6 +174,7 @@ func (m Machine) Collect(ctx context.Context, spools []Spool, panes ...string) (
 		}
 	}
 	parts = append(parts, part{path: tmuxPart, cmd: m.tmuxScript(), max: tmuxPartMax}, part{path: usageFiles, max: usagePart},
+		part{path: workers.HoldRefusedFile},
 		part{path: pidsPart, cmd: m.a.tmux() + " list-panes -a -F " + quote(tmux.PIDsFormat), max: tmuxPartMax})
 	for _, p := range panes {
 		if script := tmux.PaneScript(m.a.tmux(), p); script != "" {
@@ -205,6 +208,10 @@ func (m Machine) Collect(ctx context.Context, spools []Spool, panes ...string) (
 			if c.Tmux != nil {
 				c.Tmux.PIDs = tmux.ParsePIDs(string(g.data))
 			}
+			continue
+		}
+		if g.path == workers.HoldRefusedFile {
+			c.HoldRefused = g.size >= 0
 			continue
 		}
 		if p, ok := strings.CutPrefix(g.path, panePart); ok {
