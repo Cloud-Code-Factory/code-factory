@@ -314,7 +314,7 @@ func tmuxArgs(socket string) string {
 // the job windows in the jobs' session: live panes that are neither the session's first window (home) nor a blank
 // terminal. While there is one, it holds the Sprite awake for holdFor, renewed once renew has passed since the last
 // hold that took (and at once after the Sprite resumes, its clock having moved on); a failed one is tried again next
-// time, and holdRefusedAfter failed in a row mark the token refused (HoldRefusedFile) until one takes, so a passing failure
+// time, and holdRefusedAfter failed in a row with one token mark it refused (HoldRefusedFile) until one takes, so a passing failure
 // (the network not up yet after a resume, the API down a moment) doesn't have the next job's start mint another token.
 // Once there is none, or the tmux server is gone, it releases the hold and ends. fly reads the token from the
 // environment, for its command alone; its output goes to holdLog.
@@ -322,9 +322,11 @@ func HoldScript(socket, name string, renew, every time.Duration) string {
 	t := tmuxArgs(socket)
 	return fmt.Sprintf(`PATH="$PATH:$HOME/.fly/bin"; export PATH
 tok="$HOME/%[1]s"; log="$HOME/%[2]s"; bad="$HOME/%[10]s"; genf="$HOME/%[12]s"; last=0; fails=0
+t=$(cat "$tok" 2>/dev/null)
 gen=$(cat "$genf" 2>/dev/null)
 fly_() { SPRITE_TOKEN=$(cat "$tok" 2>/dev/null) fly sprites keep-awake "$@" %[3]s >>"$log" 2>&1; }
 while :; do
+	n=$(cat "$tok" 2>/dev/null); [ "$n" = "$t" ] || { t=$n; fails=0; } # a new token: the old one's failures aren't its
 	g=$(cat "$genf" 2>/dev/null); [ "$g" = "$gen" ] || { gen=$g; last=0; }
 	n=0
 	for w in $(%[4]s list-windows -t '=%[5]s' -F '#{pane_dead}:#{%[6]s}:#{window_name}' 2>/dev/null | tr ' ' '_'); do

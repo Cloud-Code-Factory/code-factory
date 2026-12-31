@@ -78,7 +78,7 @@ func TestATokenThatWorksEndsTheWait(t *testing.T) {
 	if h.Read("sprite", false); !h.Failing("sprite") {
 		t.Error("the new token counts as good before any hold with it")
 	}
-	pass(3 * time.Minute)
+	pass(5 * time.Minute)
 	if h.Read("sprite", false); h.Failing("sprite") {
 		t.Error("still failing with a token that works")
 	}
@@ -140,17 +140,19 @@ func TestTheNoteShowsWhileNoNewTokenWorks(t *testing.T) {
 		t.Errorf("a check's notes %q", r.Notes)
 	}
 	pass(3 * time.Minute)
-	if h.Read("sprite", false); noted() != 0 {
+	h.Read("sprite", true)(nil)
+	pass(5 * time.Minute) // with no read since: its jobs ended
+	if noted() != 0 {
 		t.Error("the note with a token that works")
 	}
 }
 
-// Check again, once the token source can give a token, drops the note and the wait, with or without a job there to try the
-// new token; while the source can't, both stay.
+// Check again, once the token source seems able to give a token, has the next read of the Sprite's jobs try at once. The note
+// stays until a token works, and the wait goes on growing; while the source can't give one, it waits as before.
 func TestCheckAgainEndsTheWaitForAToken(t *testing.T) {
 	f := spriteWorker(t, true, false)
 	f.file("sprite", "home/"+workers.HoldRefusedFile, "")
-	h, _ := renewals()
+	h, pass := renewals()
 	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Holds: h}
 	h.Read("sprite", true)(errors.New("no token"))
 	f.flyHere(false)
@@ -161,11 +163,17 @@ func TestCheckAgainEndsTheWaitForAToken(t *testing.T) {
 		t.Error("tried again at once with no token to give")
 	}
 	f.flyHere(true)
-	if r := m.Test(context.Background(), "sprite"); slices.Contains(r.Notes, workers.SpriteNote) {
-		t.Errorf("signed in to fly: notes %q", r.Notes)
+	if r := m.Test(context.Background(), "sprite"); !slices.Contains(r.Notes, workers.SpriteNote) {
+		t.Errorf("signed in to fly, the token still refused: notes %q", r.Notes)
 	}
-	if h.Read("sprite", true) == nil {
-		t.Error("the refused token still waits")
+	tried := h.Read("sprite", true)
+	if tried == nil {
+		t.Fatal("the refused token still waits")
+	}
+	tried(errors.New("no token"))
+	pass(3 * time.Minute)
+	if h.Read("sprite", true) != nil {
+		t.Error("the wait started over")
 	}
 }
 
@@ -260,6 +268,36 @@ func TestARunningLoopTakesTheNewToken(t *testing.T) {
 	log, _ := os.ReadFile(filepath.Join(home, ".code-factory", "keep-awake.log"))
 	if strings.Contains(string(log)+strings.Join(f.calls(), "\n"), "fm2_new") {
 		t.Error("the token in a log or on a command line")
+	}
+}
+
+// A new token gets failures of its own before it is marked refused: the old one's aren't counted.
+func TestANewTokensFirstFailureDoesntMarkIt(t *testing.T) {
+	home := t.TempDir()
+	for name, body := range map[string]string{"windows": "0::home\n0::widgets-3\n", "fly-fails": ""} {
+		if err := os.WriteFile(filepath.Join(home, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	holdLoop(t, home)
+	mark := filepath.Join(home, workers.HoldRefusedFile)
+	marked := func() bool { _, err := os.Stat(mark); return err == nil }
+	waitFor(t, "the old token's mark", marked)
+	if err := os.WriteFile(filepath.Join(home, workers.HoldTokenFile), []byte("fm2_new\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(mark); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the new token's mark", marked)
+	n := 0
+	for _, c := range flyCalls(home) {
+		if strings.HasPrefix(c, "fm2_new ") {
+			n++
+		}
+	}
+	if n < 3 {
+		t.Errorf("marked refused after %d failed holds with the new token", n)
 	}
 }
 

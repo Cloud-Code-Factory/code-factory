@@ -10,11 +10,13 @@ import (
 const (
 	firstRenewal = 2 * time.Minute
 	lastRenewal  = time.Hour
-	// renewalShows is how long after a Sprite was given a token its refused mark is that token's: by then the hold loop,
-	// which looks every HoldEvery, has tried it. A mark before that may be the old token's, from a hold still under way.
+	// renewalShows is how long after a Sprite was given a token its refused mark is that token's: a mark before that may be
+	// the old one's, from a hold still under way. The loop leaves the new one's only after holdRefusedAfter holds, one each
+	// HoldEvery.
 	renewalShows = HoldEvery + 30*time.Second
 	// renewalHolds is how long after a try the mark must stay away for the token there to count as one that works.
-	renewalHolds = 3 * time.Minute
+	// It is longer than the loop takes to mark one that doesn't.
+	renewalHolds = (holdRefusedAfter + 2) * HoldEvery
 )
 
 // HoldRenewals is when each Sprite whose jobs run with a refused keep-awake token (HoldRefusedFile) is given another, and
@@ -32,7 +34,15 @@ type holdRenewal struct {
 	trying  bool          // one is under way
 	tried   time.Time     // when the last one ended
 	wait    time.Duration // from then to the next
+	now     bool          // the next is due at once, whatever the wait (Retry)
+	gave    bool          // the last one gave a token, which hasn't been seen refused
 	failing bool          // none could be given, or the one given was refused too
+}
+
+// since says whether d has passed since the last try, or the clock was set back.
+func (st *holdRenewal) since(now time.Time, d time.Duration) bool {
+	age := now.Sub(st.tried)
+	return age < 0 || age >= d
 }
 
 func (h *HoldRenewals) now() time.Time {
@@ -65,18 +75,17 @@ func (h *HoldRenewals) Read(alias string, refused bool) (tried func(error)) {
 		return nil
 	}
 	if st.wait > 0 { // tried before
-		age := h.now().Sub(st.tried)
-		since := func(d time.Duration) bool { return age < 0 || age >= d } // below 0, the clock was set back
+		now := h.now()
 		if !refused {
-			if since(renewalHolds) {
+			if st.since(now, renewalHolds) {
 				delete(h.m, alias)
 			}
 			return nil
 		}
-		if since(renewalShows) {
-			st.failing = true
+		if st.since(now, renewalShows) {
+			st.failing, st.gave = true, false
 		}
-		if !since(st.wait) {
+		if !st.now && !st.since(now, st.wait) {
 			return nil
 		}
 	}
@@ -84,14 +93,15 @@ func (h *HoldRenewals) Read(alias string, refused bool) (tried func(error)) {
 	return func(err error) {
 		h.mu.Lock()
 		defer h.mu.Unlock()
-		st.trying, st.tried = false, h.now()
+		st.trying, st.now, st.gave, st.tried = false, false, err == nil, h.now()
 		st.wait = min(max(2*st.wait, firstRenewal), lastRenewal)
 		st.failing = st.failing || err != nil
 	}
 }
 
 // Failing says whether the Sprite alias has a refused token that no new one has replaced: none could be given, or
-// the new one was refused too.
+// the new one was refused too. A new one not refused in renewalHolds has, also when the Sprite's jobs ended meanwhile, so
+// that nothing reads it any more.
 func (h *HoldRenewals) Failing(alias string) bool {
 	if h == nil {
 		return false
@@ -99,20 +109,20 @@ func (h *HoldRenewals) Failing(alias string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	st := h.m[alias]
-	return st != nil && st.failing
+	return st != nil && st.failing && !(st.gave && st.since(h.now(), renewalHolds))
 }
 
-// Retry drops the trouble of the Sprite alias, whose token source seems able to give it a token now, as once the operator
-// has signed in to fly: a token still refused is replaced at its jobs' next read, whatever the wait had grown to. A
-// renewal under way goes on.
+// Retry has a token of the Sprite alias that is still refused replaced at its jobs' next read, whatever the wait has grown
+// to: its token source seems able to give one now, as once the operator has signed in to fly. That it seems so proves
+// nothing, so the Sprite is still Failing until a token works, and the wait goes on growing.
 func (h *HoldRenewals) Retry(alias string) {
 	if h == nil {
 		return
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if st := h.m[alias]; st != nil && st.failing && !st.trying {
-		delete(h.m, alias)
+	if st := h.m[alias]; st != nil && st.failing {
+		st.now = true
 	}
 }
 

@@ -196,6 +196,44 @@ func TestASpritesRefusedTokenIsReplacedWhileItsJobRuns(t *testing.T) {
 	}
 }
 
+// While a refused token can't be replaced, though fly here is signed in, the worker's row has the note that its jobs pause
+// while the Mac sleeps. Check again doesn't hide it, and has a token tried again at once.
+func TestASpritesRowSaysItsRefusedTokenCantBeReplaced(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{WorkerHostname: "cf-test.sprites.dev", WorkerUser: "cf-test--default--myorg"})
+	if j := startOnWorker(t, s); j.Status != "working" {
+		t.Fatalf("job %+v", j)
+	}
+	const hold = "fm2_harness sprites keep-awake --for 1h cf-test"
+	s.WaitFor("the hold", func() bool { return slices.Contains(s.FlyLog(), hold) })
+	noted := func() bool {
+		var all json.RawMessage
+		s.GetJSON("/api/workers", &all)
+		return strings.Contains(string(all), "can't hold itself awake")
+	}
+	if noted() {
+		t.Error("the note with a token that works")
+	}
+	s.FlyMintsNoTokens(true)
+	refuseHold(t, s)
+	s.WaitFor("the note", noted)
+
+	before := len(s.FlyLog())
+	if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK || !strings.Contains(string(b), "can't hold itself awake") {
+		t.Errorf("Check again: %d %s", code, b)
+	}
+	s.WaitFor("another try", func() bool {
+		return slices.ContainsFunc(s.FlyLog()[before:], func(c string) bool { return strings.Contains(c, "tokens create") })
+	})
+	s.FlyMintsNoTokens(false)
+	s.WaitFor("a hold with a new token", func() bool {
+		if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK {
+			t.Fatalf("Check again: %d %s", code, b)
+		}
+		return slices.Contains(s.FlyLog()[before:], hold)
+	})
+}
+
 // A sign-in keeps a Sprite awake as a job does: it isn't shown asleep while the operator signs it in to GitHub, and is
 // again, its shared connection closed, once the sign-in is over.
 func TestASpriteIsAwakeDuringASignIn(t *testing.T) {

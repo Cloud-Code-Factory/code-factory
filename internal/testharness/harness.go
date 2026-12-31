@@ -789,7 +789,7 @@ exec /bin/sh -c "$*"
 const fakeFly = `#!/bin/sh
 echo "$SPRITE_TOKEN $*" >> "$FAKE_WORKER_HOME/../fly.log"
 case "$1" in auth|tokens) [ -n "$FAKE_FLY_SIGNED_OUT" ] && exit 1 ;; esac
-case "$1" in tokens) echo fm2_harness ;; esac
+case "$1" in tokens) [ -e "$FAKE_WORKER_HOME/../fly-no-tokens" ] && { echo "Error: no token" >&2; exit 1; }; echo fm2_harness ;; esac
 exit 0
 `
 
@@ -801,6 +801,19 @@ func (s *Server) FlyLog() []string {
 		return nil
 	}
 	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+}
+
+// FlyMintsNoTokens makes the fake fly, though signed in, fail to mint a token, or mint them again (Options.FakeWorker).
+func (s *Server) FlyMintsNoTokens(fails bool) {
+	s.t.Helper()
+	file := filepath.Join(s.WorkerHome, "..", "fly-no-tokens")
+	err := os.Remove(file)
+	if fails {
+		err = os.WriteFile(file, nil, 0o600)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 var (

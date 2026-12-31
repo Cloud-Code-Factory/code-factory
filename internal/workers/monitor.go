@@ -82,7 +82,7 @@ func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
 }
 
 // Test is Check, on add and on Test: it always reads the connection's algorithms, so the warning of a worker fixed
-// since goes at once. A Sprite it finds able to hold itself awake has its refused token replaced without a wait too
+// since goes at once. A Sprite it finds able to hold itself awake has its refused token replaced without a wait
 // (HoldRenewals.Retry).
 func (m *Monitor) Test(ctx context.Context, alias string) Readiness { return m.check(ctx, alias, true) }
 
