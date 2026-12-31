@@ -29,7 +29,8 @@ describe("Code Factory Cloud settings", () => {
     await within(section).findByRole("button", { name: "Sign in" });
     expect(section.querySelector("p")).toHaveTextContent("Code Factory is free and needs no account.");
     expect(item(section, "Relay")).toHaveTextContent("Paid · subscription");
-    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · billed by use");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · subscription plus usage");
+    expect(section).not.toHaveTextContent("$"); // prices are on the pricing page only
     expect(item(section, "Relay")).toHaveTextContent("Open the console from anywhere");
     expect(item(section, "Cloud workers")).toHaveTextContent("Workers that Code Factory Cloud runs for you.");
     expect(section).not.toHaveTextContent(/included/i);

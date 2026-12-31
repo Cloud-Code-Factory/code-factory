@@ -1010,7 +1010,7 @@ scenes.push({
     "/api/cloud": {
       signedIn: true,
       account: {
-        login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 2315,
+        login: "sam", id: 1, relay: true, relayHostname: "sam.relay.example.net", workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 2315,
         app: { installed: true, repos: [`${ORG}/storefront`, `${ORG}/billing-api`], installUrl: "https://github.com/apps/code-factory/installations/new" },
       },
       accountPage: "https://cloud.example.net/account",
@@ -1257,7 +1257,7 @@ const cloudTab = (name: string, cloud: CloudStatus, then: Scene["then"]): Scene 
 });
 const cloudAccountPage = "https://cloud.example.net/account";
 const newAccount = {
-  login: "sam", id: 1, relay: false, workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 0,
+  login: "sam", id: 1, relay: true, relayHostname: "sam.relay.example.net", workers: true, workerLimit: 3, spendCapCents: 5000, usageCents: 0,
   app: { installed: false, repos: [], installUrl: "https://github.com/apps/code-factory/installations/new" },
 };
 const signedIn = (page: Page) => page.getByRole("button", { name: "Sign out" }).waitFor();
