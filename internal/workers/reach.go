@@ -1,6 +1,8 @@
 package workers
 
 import (
+	"maps"
+	"slices"
 	"sync"
 	"time"
 )
@@ -13,7 +15,19 @@ type Reach struct {
 	mu sync.Mutex
 	m  map[string]*reachState
 	up map[string]answers
+	// unread is, for each worker whose last read (NoteRead) failed though it answered, the run of those.
+	unread map[string]failedReads
 }
+
+// failedReads is how many reads of a worker's jobs in a row failed, and why the last did.
+type failedReads struct {
+	n   int
+	msg string
+}
+
+// readsFailing is how many reads in a row fail before it is said (ReadsFailing): with one every 2 seconds, about 10
+// seconds, so a passing failure isn't.
+const readsFailing = 5
 
 // answers is the run of answers a worker has given since it last came back.
 type answers struct {
@@ -117,6 +131,44 @@ func (r *Reach) Due(alias string) bool {
 	return st == nil || !time.Now().Before(st.next)
 }
 
+// NoteRead records whether what alias's jobs do (their hooks, screens and usage) could be read, once it answered.
+func (r *Reach) NoteRead(alias string, err error) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if err == nil {
+		delete(r.unread, alias)
+		return
+	}
+	if r.unread == nil {
+		r.unread = map[string]failedReads{}
+	}
+	r.unread[alias] = failedReads{n: r.unread[alias].n + 1, msg: err.Error()}
+}
+
+// ReadsFailing is whether reads of what alias's jobs do keep failing though it answers, and why the last did.
+func (r *Reach) ReadsFailing(alias string) (msg string, failing bool) {
+	if r == nil {
+		return "", false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.unread[alias]
+	return f.msg, f.n >= readsFailing
+}
+
+// KeepReads drops the failed reads of every worker but those in aliases: the others have nothing left to read.
+func (r *Reach) KeepReads(aliases []string) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.unread, func(alias string, _ failedReads) bool { return !slices.Contains(aliases, alias) })
+}
+
 // Forget drops what is known of alias: it was removed.
 func (r *Reach) Forget(alias string) {
 	if r == nil {
@@ -126,4 +178,5 @@ func (r *Reach) Forget(alias string) {
 	defer r.mu.Unlock()
 	delete(r.m, alias)
 	delete(r.up, alias)
+	delete(r.unread, alias)
 }

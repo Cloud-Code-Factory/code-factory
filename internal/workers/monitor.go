@@ -95,7 +95,7 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
+	return m.withLocalNetwork(alias, m.withReads(alias, m.withAlgorithms(alias, r)))
 }
 
 // readAlgorithms reads what the connection to the worker, just checked, negotiates, and keeps the warning it gives:
@@ -150,6 +150,17 @@ func (m *Monitor) withAlgorithms(alias string, r Readiness) Readiness {
 	if e := m.algos[alias]; e.outdated && r.Status != Unreachable {
 		r.Warnings, r.Problems = slices.Clone(r.Warnings), slices.Clone(r.Problems) // the monitor's own stay as they are
 		r.add(e.problem)
+	}
+	return r
+}
+
+// withReads is r with a warning while reads of what the worker's jobs do keep failing (Reach.ReadsFailing), unless it
+// can't be reached.
+func (m *Monitor) withReads(alias string, r Readiness) Readiness {
+	if msg, failing := m.Reach.ReadsFailing(alias); failing && r.Status != Unreachable {
+		r.Warnings, r.Problems = slices.Clone(r.Warnings), slices.Clone(r.Problems) // the monitor's own stay as they are
+		r.add(Problem{Kind: ProblemReads, Error: msg,
+			Text: "what the jobs on " + alias + " do can't be read, so one may end or need you with nothing here to say so"})
 	}
 	return r
 }
@@ -353,6 +364,9 @@ func (m *Monitor) Last(alias string) (Readiness, bool) {
 	m.mu.Lock()
 	r = m.withLocalNetwork(alias, m.withAlgorithms(alias, r))
 	m.mu.Unlock()
+	if ok {
+		r = m.withReads(alias, r)
+	}
 	if (!ok || r.Status != Unreachable) && m.asleep(alias) {
 		r.LastStatus, r.Status, ok = r.Status, Asleep, true
 	}

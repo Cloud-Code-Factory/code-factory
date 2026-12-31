@@ -213,6 +213,7 @@ func (m *Manager) askedWorkers() (order []string, byWorker map[string][]state.Jo
 		}
 	}
 	m.forgetWorkerWindows(order)
+	m.Reach.KeepReads(order)
 	m.pruneOnReach(byWorker)
 	return order, byWorker
 }
@@ -267,6 +268,7 @@ func (m *Manager) collect(ctx context.Context, alias string, jobs []state.Job, p
 	if errors.Is(err, machine.ErrUnreachable) {
 		return c, false
 	}
+	m.Reach.NoteRead(alias, err)
 	if err != nil {
 		slog.Warn("reading a worker's spools and usage", "worker", alias, "error", err)
 	} else {

@@ -55,6 +55,7 @@ func TestSetupStepsComeFromTheReadinessCheck(t *testing.T) {
 		"asleep, ready before":        {workers.Setup{Last: asleep(workers.Ready), Accounts: needed()}, "connect done, repos done, tools done, github done, accounts done, capacity done", true},
 		"asleep, never checked":       {workers.Setup{Last: asleep(""), Accounts: needed()}, "connect needs-you, repos done, " + waits, false},
 		"outdated encryption is done": {workers.Setup{Last: found(workers.Ready, ok, workers.Problem{Kind: workers.ProblemEncryption}), Accounts: needed()}, "connect done, repos done, tools done, github done, accounts done, capacity done", true},
+		"unreadable jobs are done":    {workers.Setup{Last: found(workers.Ready, ok, workers.Problem{Kind: workers.ProblemReads}), Accounts: needed()}, "connect done, repos done, tools done, github done, accounts done, capacity done", true},
 		"no repo on workers":          {workers.Setup{Last: found(workers.Ready, nil)}, "connect done, repos needs-you, tools done, github done, accounts waiting:repos, capacity done", true},
 		"nothing installed": {workers.Setup{Last: found(workers.NotReady, nil, tool("tmux"), tool("gh"), tool("claude")), Accounts: needed()},
 			"connect done, repos done, tools needs-you!, github waiting:tools, accounts waiting:tools, capacity done", false},

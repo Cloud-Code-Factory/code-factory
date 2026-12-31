@@ -185,7 +185,7 @@ func TestTwoJobsOnOneWorkerAreReadInOneRoundTrip(t *testing.T) {
 	appendSpool(t, spool2, hookLine("two 1", 0)+hookLine("two 2", 0))
 	trips := func() int {
 		b, _ := os.ReadFile(filepath.Join(home, "..", "ssh.log"))
-		return strings.Count(string(b), "/bin/sh -c 'PATH=")
+		return strings.Count(string(b), " sh 'PATH=")
 	}
 	before := trips()
 	m.ReadSpools(ctx)
@@ -478,6 +478,12 @@ func TestAWorkerWhoseSpoolsCantBeReadHasItsScreensChecked(t *testing.T) {
 	m.readWorker(context.Background(), "cf-test", []state.Job{j}, time.Second)
 	if now, _ := m.Store.Job(j.ID); now.Status != state.Working {
 		t.Errorf("its answered prompt wasn't seen: %+v", now)
+	}
+	for range 4 {
+		m.collect(context.Background(), "cf-test", nil)
+	}
+	if msg, failing := m.Reach.ReadsFailing("cf-test"); !failing || !strings.Contains(msg, "No space left on device") {
+		t.Errorf("its reads keep failing: %v %q", failing, msg)
 	}
 }
 

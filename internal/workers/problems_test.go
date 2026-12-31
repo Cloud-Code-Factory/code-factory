@@ -3,6 +3,7 @@ package workers_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"strings"
@@ -156,6 +157,43 @@ func TestOutdatedEncryptionIsAProblem(t *testing.T) {
 	wantProblems(t, r, workers.Problem{Kind: workers.ProblemEncryption, Outdated: []string{"key exchange (diffie-hellman-group14-sha256)"}})
 	m.Reach.Note("mini", workers.UnreachableError{Msg: "gone"})
 	if r, _ := m.Last("mini"); r.Status != workers.Unreachable || len(r.Problems) != 0 {
+		t.Errorf("unreachable: %+v", r)
+	}
+}
+
+// Reads of what a worker's jobs do that keep failing are a problem that stops no jobs: not a passing failure, gone with
+// the next read that works or once nothing there is read, and its error is the Mac's console's alone.
+func TestReadsThatKeepFailingAreAProblem(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("mini", "Linux", "x86_64", 4)
+	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}
+	m.Test(context.Background(), "mini")
+	fail := func(n int) {
+		for range n {
+			m.Reach.NoteRead("mini", errors.New("invalid_command"))
+		}
+	}
+	last := func() workers.Readiness { r, _ := m.Last("mini"); return r }
+	want := workers.Problem{Kind: workers.ProblemReads, Error: "invalid_command"}
+	fail(4)
+	wantProblems(t, last())
+	fail(1)
+	wantProblems(t, last(), want)
+	if r := last(); r.Status != workers.Ready {
+		t.Errorf("status %s, want ready", r.Status)
+	}
+	wantProblems(t, m.Check(context.Background(), "mini"), want)
+	wantProblems(t, last().ForRemote("mini"), workers.Problem{Kind: workers.ProblemReads})
+	m.Reach.NoteRead("mini", nil)
+	wantProblems(t, last())
+	fail(5)
+	m.Reach.KeepReads([]string{"mini"})
+	wantProblems(t, last(), want)
+	m.Reach.KeepReads(nil)
+	wantProblems(t, last())
+	fail(5)
+	m.Reach.Note("mini", workers.UnreachableError{Msg: "gone"})
+	if r := last(); r.Status != workers.Unreachable || len(r.Problems) != 0 {
 		t.Errorf("unreachable: %+v", r)
 	}
 }

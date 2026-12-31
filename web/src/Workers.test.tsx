@@ -268,7 +268,10 @@ describe("Workers settings", () => {
       problem("repo-tools", { blocks: false, repos: ["acme/api"], tools: ["go", "make"] }),
       problem("encryption", { blocks: false, outdated: ["key exchange (diffie-hellman-group14-sha256)", "cipher (aes128-cbc)"] }),
     ];
+    const reads = problem("reads", { blocks: false, error: "on sprite: exit status 1" });
     api.workers.workers = [
+      worker({ alias: "sprite", readiness: { ...ready, problems: [reads] } }),
+      worker({ alias: "remote", readiness: { ...ready, problems: [{ ...reads, error: undefined }] } }),
       worker({ alias: "mini", readiness: { ...ready, problems: warnings } }),
       worker({ alias: "box", readiness: { status: "not-ready", problems: [problem("tool", { tools: ["git"] }), warnings[0]!], checked } }),
     ];
@@ -285,6 +288,11 @@ describe("Workers settings", () => {
       "Warning The SSH connection uses an outdated key exchange (diffie-hellman-group14-sha256) and cipher (aes128-cbc)How to fix it",
     ]);
     expect(within(list).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/worker-troubleshooting/#outdated-encryption");
+    const unread = "Warning What its jobs do can't be read, so one may end or need you with nothing here to say so";
+    const sprite = within(openMachine(section, "sprite")).getByRole("list", { name: "Problems on sprite" });
+    expect(rows(sprite)).toEqual([`${unread}: on sprite: exit status 1How to fix it`]);
+    expect(within(sprite).getByRole("link", { name: "How to fix it" })).toHaveAttribute("href", "https://codefactory.cloud/docs/worker-troubleshooting/#jobs-that-cant-be-read");
+    expect(rows(within(openMachine(section, "remote")).getByRole("list", { name: "Problems on remote" }))).toEqual([`${unread}How to fix it`]);
     const box = openMachine(section, "box");
     const both = within(box).getByRole("list", { name: "Problems on box" });
     expect(both).toHaveAccessibleDescription("Takes no jobs until this is fixed:");
