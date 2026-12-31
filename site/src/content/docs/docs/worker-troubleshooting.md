@@ -43,9 +43,8 @@ its jobs, then:
 - **Wall display**, on a Linux worker of your own, shows what Code Factory is doing on the worker's screen: see [On a worker,
   from Settings](/docs/wall-display/#on-a-worker-from-settings).
 - **Check again** runs the readiness check now.
-- **Remove**, apart from the rest, takes the worker out, after asking you to confirm. You can add a machine of your own
-  again; removing a cloud worker [deletes it](/docs/code-factory-cloud/#add-a-cloud-worker) for good. It is refused while the worker still has live jobs or
-  open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
+- **Remove**, apart from the rest, takes the worker out, after asking you to confirm. You can add the machine again
+  later. It is refused while the worker still has live jobs or open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or
   terminal is starting there too: try again in a moment. Removing it with
   the CLI calls off what is only just starting instead. Anything else Code Factory runs there is ended. Neither a job that was stopped,
   failed or merged nor a terminal you closed holds the worker, even if that was while it couldn't be reached: their windows
