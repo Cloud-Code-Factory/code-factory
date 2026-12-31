@@ -166,17 +166,17 @@ describe("the wall display with nothing waiting", () => {
     expect(screen.getByText("+4 more")).toBeInTheDocument();
   });
 
-  it("has a cloud or a server before the title of a job on a worker, by its kind, and none on the Mac's", async () => {
+  it("has a cloud or a server before the title of a job on a worker, by its kind, and an Apple logo on the Mac's", async () => {
     const on = (worker: string, workerKind?: "cloud" | "own") => ({ ...running.running![0]!, worker, workerKind });
     await open({ running: [...running.running!, on("nimbus", "cloud"), on("forge", "own"), on("gone")], runningCount: 4 });
-    const [mac, ...there] = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
-    expect(mac!.querySelector(".runs-on")).toBeNull();
-    const icons = there.map((row) => row.querySelector(".title")!.firstElementChild!);
+    const rows = within(screen.getByRole("region", { name: /Running now/ })).getAllByRole("listitem");
+    const icons = rows.map((row) => row.querySelector(".title")!.firstElementChild!);
     for (const icon of icons) {
       expect(icon).toHaveClass("runs-on");
-      expect(icon).toHaveAttribute("aria-hidden", "true"); // the worker is named under the title
+      expect(icon).toHaveAttribute("aria-hidden", "true"); // the machine is named under the title
     }
     expect(icons.map((icon) => [icon.getAttribute("data-icon"), icon.getAttribute("title")])).toEqual([
+      ["apple", "Runs on the Mac"],
       ["cloud", "Runs on the cloud worker nimbus"],
       ["server", "Runs on your worker forge"],
       ["server", "Runs on the worker gone"],

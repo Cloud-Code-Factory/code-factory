@@ -150,7 +150,7 @@ svg.icon {
   display: block;
   flex: none;
 }
-/* The cloud or server before the name of what runs on a worker (WorkerIcon): never cut or shrunk, the name is. In a line of text
+/* The Apple logo, cloud or server before the name of what runs on a machine (MachineIcon): never cut or shrunk, the name is. In a line of text
    (a row's name) it sits on the text's line; in a title bar or taskbar button it is an item of its own. */
 .runs-on {
   display: inline-block;
