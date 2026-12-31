@@ -145,6 +145,30 @@ func TestTheNoteShowsWhileNoNewTokenWorks(t *testing.T) {
 	}
 }
 
+// Check again, once the token source can give a token, drops the note and the wait, with or without a job there to try the
+// new token; while the source can't, both stay.
+func TestCheckAgainEndsTheWaitForAToken(t *testing.T) {
+	f := spriteWorker(t, true, false)
+	f.file("sprite", "home/"+workers.HoldRefusedFile, "")
+	h, _ := renewals()
+	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Holds: h}
+	h.Read("sprite", true)(errors.New("no token"))
+	f.flyHere(false)
+	if r := m.Test(context.Background(), "sprite"); !slices.Contains(r.Notes, workers.SpriteNote) || !h.Failing("sprite") {
+		t.Errorf("not signed in to fly: notes %q", r.Notes)
+	}
+	if h.Read("sprite", true) != nil {
+		t.Error("tried again at once with no token to give")
+	}
+	f.flyHere(true)
+	if r := m.Test(context.Background(), "sprite"); slices.Contains(r.Notes, workers.SpriteNote) {
+		t.Errorf("signed in to fly: notes %q", r.Notes)
+	}
+	if h.Read("sprite", true) == nil {
+		t.Error("the refused token still waits")
+	}
+}
+
 // A job's hold loop runs with a token revoked before it started: it marks the token refused, the Sprite is given a new one
 // while the job runs, and the same loop holds the Sprite awake with it. The token is in no log and on no command line.
 func TestARunningLoopTakesTheNewToken(t *testing.T) {
@@ -175,6 +199,29 @@ func TestARunningLoopTakesTheNewToken(t *testing.T) {
 	log, _ := os.ReadFile(filepath.Join(home, ".code-factory", "keep-awake.log"))
 	if strings.Contains(string(log)+strings.Join(f.calls(), "\n"), "fm2_new") {
 		t.Error("the token in a log or on a command line")
+	}
+}
+
+// A new token put there with no loop started to use it leaves the refused mark, so the Sprite is tried again.
+func TestTheMarkStaysUntilALoopRuns(t *testing.T) {
+	f := spriteWorker(t, true, true)
+	f.file("sprite", "home/"+workers.HoldRefusedFile, "")
+	mark := filepath.Join(f.dir, "sprite", "home", workers.HoldRefusedFile)
+	ssh := f.ssh()
+	ssh.Tokens = tokensFrom{tok: "fm2_new", given: new([]workers.Sprite)}
+	f.tool("sprite", "tmux", "exit 1")
+	if err := ssh.HoldAwake(context.Background(), "sprite", ""); err == nil {
+		t.Error("no error with no loop started")
+	}
+	if _, err := os.Stat(mark); err != nil {
+		t.Errorf("the mark is gone with no loop: %v", err)
+	}
+	f.tool("sprite", "tmux", "exit 0")
+	if err := ssh.HoldAwake(context.Background(), "sprite", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(mark); err == nil {
+		t.Error("the mark is still there with a loop running")
 	}
 }
 

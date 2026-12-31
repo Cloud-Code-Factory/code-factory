@@ -266,7 +266,7 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 		}
 		// The token goes over stdin, never on a command line, into a file only the Sprite's user can read.
 		if _, err := s.RunWith(ctx, alias, `umask 077; f="$HOME/`+HoldTokenFile+`"; mkdir -p "$HOME/`+path.Dir(HoldTokenFile)+`" && `+
-			`cat > "$f.$$" && chmod 600 "$f.$$" && mv -f "$f.$$" "$f" && rm -f "$HOME/`+HoldRefusedFile+`"`, strings.NewReader(tok+"\n")); err != nil {
+			`cat > "$f.$$" && chmod 600 "$f.$$" && mv -f "$f.$$" "$f"`, strings.NewReader(tok+"\n")); err != nil {
 			return fmt.Errorf("putting the Sprites token on %s: %w", alias, err)
 		}
 	}
@@ -278,6 +278,10 @@ func (s SSH) HoldAwake(ctx context.Context, alias, socket string) error {
 	script := fmt.Sprintf(`PATH="%s:$PATH:$HOME/.fly/bin"; export PATH; mkdir -p "$HOME/%s" && echo "$$-$(date +%%s)" > "$HOME/%s" || exit 1; `+
 		`%s has-session -t %s 2>/dev/null || %s new-session -d -s %s -n hold /bin/sh -c %s || %s has-session -t %s`,
 		s.SearchPath(), path.Dir(holdGen), holdGen, t, hs, t, HoldSession, shellQuote(HoldScript(socket, name, HoldRenew, HoldEvery)), t, hs)
+	if have != "yes" {
+		// The old token's mark goes last, once a loop runs: cut short before that, the Sprite is still seen to need this.
+		script += ` && rm -f "$HOME/` + HoldRefusedFile + `"`
+	}
 	if _, err := s.Run(ctx, alias, script); err != nil {
 		return fmt.Errorf("starting the keep-awake hold on %s: %w", alias, err)
 	}

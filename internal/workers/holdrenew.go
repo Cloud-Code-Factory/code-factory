@@ -102,6 +102,20 @@ func (h *HoldRenewals) Failing(alias string) bool {
 	return st != nil && st.failing
 }
 
+// Retry drops the trouble of the Sprite alias, whose token source seems able to give it a token now, as once the operator
+// has signed in to fly: a token still refused is replaced at its jobs' next read, whatever the wait had grown to. A
+// renewal under way goes on.
+func (h *HoldRenewals) Retry(alias string) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if st := h.m[alias]; st != nil && st.failing && !st.trying {
+		delete(h.m, alias)
+	}
+}
+
 // Forget drops what is known of the worker alias: it was removed.
 func (h *HoldRenewals) Forget(alias string) {
 	if h == nil {

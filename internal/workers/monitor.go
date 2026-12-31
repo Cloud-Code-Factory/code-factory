@@ -82,7 +82,8 @@ func (m *Monitor) Check(ctx context.Context, alias string) Readiness {
 }
 
 // Test is Check, on add and on Test: it always reads the connection's algorithms, so the warning of a worker fixed
-// since goes at once.
+// since goes at once. A Sprite it finds able to hold itself awake has its refused token replaced without a wait too
+// (HoldRenewals.Retry).
 func (m *Monitor) Test(ctx context.Context, alias string) Readiness { return m.check(ctx, alias, true) }
 
 func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness {
@@ -94,6 +95,9 @@ func (m *Monitor) check(ctx context.Context, alias string, fresh bool) Readiness
 	r := m.checkReady(ctx, alias, forgot, n)
 	if r.Status != Unreachable {
 		m.readAlgorithms(ctx, alias, fresh, forgot)
+	}
+	if fresh && r.Sprite && r.Status != Unreachable && !slices.Contains(r.Notes, SpriteNote) {
+		m.Holds.Retry(alias)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
