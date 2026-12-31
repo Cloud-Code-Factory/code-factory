@@ -358,8 +358,8 @@ header.top .estimate-popover.compact {
   width: auto;
   max-width: none;
 }
-/* The finish estimate over all repos (Auto.tsx): a chip with only the time, as neutral as the Machines chip, opening to
-   a popover with a fact a line. */
+/* The finish estimate over all repos (Auto.tsx): a chip with the time and the time left, on one line, as neutral as the
+   Machines chip, opening to a popover with a fact a line. */
 header.top .estimate-wrap {
   position: relative;
 }
