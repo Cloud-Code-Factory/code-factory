@@ -696,12 +696,12 @@ func TestMonitorCheckIsStaleWhenLoginsChange(t *testing.T) {
 }
 
 // loginWorker is a stand-in worker for LoginScript: a home, and a claude on PATH that records its CLAUDE_CONFIG_DIR
-// ("unset" when it is) and pid, prints a link, and exits 0 on the code good, 1 on any other.
+// ("unset" when it is) and pid, prints a link, and exits 0 on the code good#code, 1 on any other.
 func loginWorker(t *testing.T) (home, bin string) {
 	t.Helper()
 	home, bin = t.TempDir(), t.TempDir()
 	claude := "#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-unset}\" > \"$HOME/env\"\necho $$ > \"$HOME/pid\"\n" +
-		"echo 'visit: https://claude.ai/oauth/authorize?x=1 '\nread code\necho \"got $code\"\n[ \"$code\" = good ]\n"
+		"echo 'visit: https://claude.ai/oauth/authorize?x=1 '\nread code\necho \"got $code\"\n[ \"$code\" = 'good#code' ]\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(claude), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -737,8 +737,8 @@ func typeCode(t *testing.T, home, bin, dir, code string) (string, error) {
 // passes the code it reads to claude; the default account's runs with CLAUDE_CONFIG_DIR unset.
 func TestLoginScriptPassesTheCodeToClaude(t *testing.T) {
 	home, bin := loginWorker(t)
-	out, err := typeCode(t, home, bin, "~/.claude-work", "good")
-	if err != nil || !strings.Contains(out, "got good") {
+	out, err := typeCode(t, home, bin, "~/.claude-work", "good#code")
+	if err != nil || !strings.Contains(out, "got good#code") {
 		t.Fatalf("the script: %v\n%s", err, out)
 	}
 	if env, _ := os.ReadFile(filepath.Join(home, "env")); strings.TrimSpace(string(env)) != filepath.Join(home, ".claude-work") {
@@ -747,8 +747,8 @@ func TestLoginScriptPassesTheCodeToClaude(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(home, ".claude-work")); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Errorf("the folder: %v %v", fi, err)
 	}
-	out, err = typeCode(t, home, bin, "", "bad")
-	if err == nil || !strings.Contains(out, "got bad") {
+	out, err = typeCode(t, home, bin, "", "bad#code")
+	if err == nil || !strings.Contains(out, "got bad#code") {
 		t.Fatalf("a bad code: %v\n%s", err, out)
 	}
 	if env, _ := os.ReadFile(filepath.Join(home, "env")); strings.TrimSpace(string(env)) != "unset" {

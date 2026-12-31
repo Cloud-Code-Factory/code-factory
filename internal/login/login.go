@@ -66,6 +66,9 @@ func (s State) ended() bool { return s.Phase == Done || s.Phase == Failed }
 // ErrNotWaiting is a code sent with no login waiting for one in that folder.
 var ErrNotWaiting = errors.New("no sign-in is waiting for a code in that config folder: start Sign in again")
 
+// ErrPartialCode is a code that can't be the whole one claude.ai shows: two parts with a # between them.
+var ErrPartialCode = errors.New("that isn't the full code: copy all of it, including the # in the middle")
+
 // ErrClosed is a Start after Close (code-factory shutting down).
 var ErrClosed = errors.New("Code Factory is shutting down")
 
@@ -395,10 +398,21 @@ func (m *Manager) Code(configDir, code string) error {
 	return m.CodeAt(Target{ConfigDir: configDir}, code)
 }
 
-// CodeAt is Code for a login on this machine or on a worker.
+// wholeCode is whether code has the shape of the code claude.ai shows: one #, with text on both sides, and no whitespace.
+// What the text may be is claude's to say. The console checks the same before it sends one (web/src/SignIn.tsx).
+func wholeCode(code string) bool {
+	before, after, _ := strings.Cut(code, "#")
+	return before != "" && after != "" && !strings.Contains(after, "#") && !strings.ContainsFunc(code, unicode.IsSpace)
+}
+
+// CodeAt is Code for a login on this machine or on a worker. One of the wrong shape is refused (ErrPartialCode), with
+// nothing typed: claude would ask for it again, where the page can't show it.
 func (m *Manager) CodeAt(t Target, code string) error {
 	code = strings.TrimSpace(code)
-	if code == "" || len(code) > 2000 || strings.ContainsFunc(code, unicode.IsControl) {
+	if !wholeCode(code) {
+		return ErrPartialCode
+	}
+	if len(code) > 2000 || strings.ContainsFunc(code, unicode.IsControl) {
 		return errors.New("that isn't a sign-in code")
 	}
 	m.mu.Lock()
