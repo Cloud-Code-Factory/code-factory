@@ -104,9 +104,12 @@ isn't woken for it, but at the next job's start or **Check again**.
 ### Sign an account in
 
 1. Click **Sign in** beside the account. Code Factory runs `claude auth login` on the worker, over its SSH connection,
-   for that account's folder there (made if it is missing), and a link to the claude.ai sign-in page opens in a new tab.
+   for that account's folder there (made if it is missing). A new tab opens, blank for the few seconds until the worker
+   has its sign-in link, then goes to the claude.ai sign-in page. If your browser blocks the tab, open the page with the
+   link in the console.
 2. Sign in there to the [same login as on this Mac](#use-the-same-login-as-on-this-mac). claude.ai shows a code.
-3. Paste it in the **Code** box and click **Send code**. The worker is checked again at once, and shows what it still
+3. Copy all of the code, including the `#` in the middle, paste it in the **Code** box and click **Send code**. The
+   console doesn't send one that is only part of it, and says so. The worker is checked again at once, and shows what it still
    lacks: after a first sign-in, that is the account's [first-run setup](#finish-the-first-run-setup).
 
 **Cancel sign-in** stops it, on the worker too. If SSH can't reach the worker, the sign-in fails with what ssh said. A

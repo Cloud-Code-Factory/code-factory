@@ -59,8 +59,8 @@ account by its name. You also find it:
 2. Open the link and sign in to the claude.ai account it should be. Your browser may still be signed in to claude.ai as
    another one: switch to the right account there first.
    - On this Mac, that's all: the sign-in finishes by itself.
-   - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Paste it into
-     **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is
+   - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Copy all of
+     it, including the `#` in the middle, paste it into **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is
      [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do) for other devices.
 3. The console says **Signed in** (after a moment checking the account), and the account shows its plan and when its
    login ends. A repo Auto paused for the login resumes by itself.

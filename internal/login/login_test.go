@@ -42,9 +42,9 @@ func fakeClaude(t *testing.T, body string) (bin, runs, pid string) {
 const prompt = `printf 'Opening browser to sign in\342\200\246\nIf the browser didn'"'"'t open, visit: \033]8;;` + link + `\007` + link + `\033]8;;\007\nPaste code here if prompted > '
 `
 
-// waitsForCode signs in when the code typed is good, and fails otherwise.
+// waitsForCode signs in when the code typed is good#code, and fails otherwise.
 const waitsForCode = prompt + `read code
-if [ "$code" = good ]; then echo 'Login successful.'; exit 0; fi
+if [ "$code" = "good#code" ]; then echo 'Login successful.'; exit 0; fi
 echo "Invalid code: $code" >&2
 exit 1
 `
@@ -93,7 +93,7 @@ func TestTheLinkComesFromTheOSC8OutputAndAGoodCodeSignsIn(t *testing.T) {
 	if st.URL != link {
 		t.Fatalf("the link is %q, want %q", st.URL, link)
 	}
-	if err := m.Code(folder, "good"); err != nil {
+	if err := m.Code(folder, "good#code"); err != nil {
 		t.Fatal(err)
 	}
 	waitPhase(t, m, folder, login.Done)
@@ -170,11 +170,11 @@ func TestABadCodeFailsWithClaudesLastOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPhase(t, m, folder, login.Waiting)
-	if err := m.Code(folder, "nope"); err != nil {
+	if err := m.Code(folder, "nope#code"); err != nil {
 		t.Fatal(err)
 	}
 	st := waitPhase(t, m, folder, login.Failed)
-	if !strings.Contains(st.Error, "Invalid code: nope") {
+	if !strings.Contains(st.Error, "Invalid code: nope#code") {
 		t.Fatalf("the error is %q, want claude's last output", st.Error)
 	}
 	if !gone(pid) {
@@ -186,9 +186,39 @@ func TestACodeIsRefusedWhenNoLoginWaits(t *testing.T) {
 	bin, _, _ := fakeClaude(t, waitsForCode)
 	m := manager(bin)
 	defer m.Close()
-	if err := m.Code(t.TempDir(), "good"); err == nil {
+	if err := m.Code(t.TempDir(), "good#code"); err == nil {
 		t.Fatal("a code with no login running was taken")
 	}
+}
+
+// A code that can't be the whole one is refused with what to do, and claude is given none of it: it still waits, and the
+// good code sent afterwards is the first it reads.
+func TestACodeOfTheWrongShapeIsRefusedAndTheLoginKeepsWaiting(t *testing.T) {
+	bin, _, _ := fakeClaude(t, waitsForCode)
+	m := manager(bin)
+	defer m.Close()
+	folder := t.TempDir()
+	if _, err := m.Start(folder); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Waiting)
+	for _, code := range []string{"", " ", "abc", "#", "#abc", "abc#", "a#b#c", "a##b", "a b#c", "a#b c", "a #b", "a#\tb", "a\n#b", "a\u00a0b#c"} {
+		if err := m.Code(folder, code); !errors.Is(err, login.ErrPartialCode) {
+			t.Errorf("the code %q: %v, want ErrPartialCode", code, err)
+		}
+	}
+	for _, code := range []string{"a\x00b#c", "a#" + strings.Repeat("b", 2000)} {
+		if err := m.Code(folder, code); err == nil {
+			t.Errorf("the code %.10q was taken", code)
+		}
+	}
+	if st, _ := m.State(folder); st.Phase != login.Waiting {
+		t.Fatalf("after the refused codes the login is %+v, want still waiting", st)
+	}
+	if err := m.Code(folder, " good#code\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitPhase(t, m, folder, login.Done)
 }
 
 func TestCancelKillsTheLogin(t *testing.T) {
@@ -302,14 +332,14 @@ func TestASignedInExitTakesEffectBeforeTheCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitPhase(t, m, folder, login.Waiting)
-	if err := m.Code(folder, "good"); err != nil {
+	if err := m.Code(folder, "good#code"); err != nil {
 		t.Fatal(err)
 	}
 	<-checking
 	if st, _ := m.State(folder); st.Phase != login.Checking {
 		t.Fatalf("while the account is checked the login is %+v, want checking", st)
 	}
-	if err := m.Code(folder, "again"); !errors.Is(err, login.ErrNotWaiting) {
+	if err := m.Code(folder, "again#code"); !errors.Is(err, login.ErrNotWaiting) {
 		t.Errorf("a code after claude exited: %v, want ErrNotWaiting", err)
 	}
 	if st := m.Cancel(folder); st.Phase != login.Checking || st.Error != "" {
@@ -361,7 +391,7 @@ func TestALoginOnAWorkerIsKeptApartAndChecksTheWorker(t *testing.T) {
 	if st, _ := m.StartAt(a); st.Worker != "mini" || st.ConfigDir != folder {
 		t.Fatalf("rejoining the login on mini got %+v", st)
 	}
-	if err := m.CodeAt(a, "good"); err != nil {
+	if err := m.CodeAt(a, "good#code"); err != nil {
 		t.Fatal(err)
 	}
 	waitPhaseAt(t, m, a, login.Done)
@@ -487,7 +517,7 @@ func TestALoginHasItsWorkerUntilItIsOver(t *testing.T) {
 	if asked.Load() != 1 || given.Load() != 1 {
 		t.Errorf("asked %d times, given %d, want once", asked.Load(), given.Load())
 	}
-	if err := m.CodeAt(tg, "good"); err != nil {
+	if err := m.CodeAt(tg, "good#code"); err != nil {
 		t.Fatal(err)
 	}
 	waitPhaseAt(t, m, tg, login.Done)
@@ -525,7 +555,7 @@ func TestAWorkerAddedAgainKeepsItsOwnLogin(t *testing.T) {
 	if st, ok := m.StateAt(tg); ok {
 		t.Errorf("the new worker has the old one's sign-in: %+v", st)
 	}
-	if err := m.CodeAt(tg, "good"); !errors.Is(err, login.ErrNotWaiting) {
+	if err := m.CodeAt(tg, "good#code"); !errors.Is(err, login.ErrNotWaiting) {
 		t.Errorf("a code for the new worker went to the old one: %v", err)
 	}
 	if _, err := m.StartAt(tg); err != nil {
