@@ -117,6 +117,10 @@ func TestAStatusFollowsTheLabel(t *testing.T) {
 	if err := Claim(context.Background(), r, []int{1}, "x"); err == nil || !strings.Contains(got(), "ID_todo") {
 		t.Errorf("Claim = %v, set %q, want an error and Todo", err, got())
 	}
+	got, r = statusGh(t, doing, "0", `*" comment "*) exit 1 ;;`)
+	if err := ReleaseEach(context.Background(), r, []int{1}, "x", "ended", func(int) {}); err == nil || !strings.Contains(got(), "ID_todo") {
+		t.Errorf("ReleaseEach with its comment refused = %v, set %q, want an error and Todo", err, got())
+	}
 	got, r = statusGh(t, doing, "0", `*--remove-label*) exit 1 ;;`)
 	if err := Release(context.Background(), r, []int{1}, "x", "was stopped"); err == nil || got() != "" {
 		t.Errorf("Release = %v, set %q, want an error and nothing set", err, got())

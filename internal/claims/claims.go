@@ -125,10 +125,10 @@ func releaseBody(job, why string) string {
 // called with each issue whose claim is wholly off, so the caller leaves it out next time. It goes on past a failure.
 func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why string, done func(number int)) error {
 	var errs []error
-	var off []int
 	for _, n := range numbers {
 		_, err := unlabel(ctx, r, []int{n})
 		if err == nil {
+			showReleased(ctx, r, []int{n}) // before done, after which this issue isn't tried again
 			err = gh(ctx, "issue", "comment", strconv.Itoa(n), "--repo", r.Name, "--body", releaseBody(job, why))
 		}
 		if err != nil {
@@ -136,9 +136,7 @@ func ReleaseEach(ctx context.Context, r config.Repo, numbers []int, job, why str
 			continue
 		}
 		done(n)
-		off = append(off, n)
 	}
-	showReleased(ctx, r, off)
 	return errors.Join(errs...)
 }
 

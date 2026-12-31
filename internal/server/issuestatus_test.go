@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
@@ -48,6 +49,27 @@ func TestCloseLeavesClosedIssuesDone(t *testing.T) {
 	}
 	if s.IssueState("acme/widgets", 11) != "CLOSED" {
 		t.Error("#11 was opened again")
+	}
+}
+
+// A merged job's issue that GitHub is about to close keeps its status, as Todo could open it again; one that its pull
+// request doesn't close goes back to Todo.
+func TestAMergedJobsIssueIsLeftForGitHubToClose(t *testing.T) {
+	testharness.Parallel(t)
+	for name, c := range map[string]struct {
+		closes []int
+		want   string
+	}{"closes it": {[]int{3}, "In progress"}, "doesn't": {nil, "Todo"}} {
+		t.Run(name, func(t *testing.T) {
+			testharness.Parallel(t)
+			s, j, branch := merging(t)
+			s.SetPRs("acme/widgets", testharness.PR{Number: 12, Head: branch, State: "MERGED", Closes: c.closes, MergedAt: time.Now()})
+			s.TypeInto(j.Name, "!stop MERGED: https://github.com/acme/widgets/pull/12")
+			s.WaitFor("merged", func() bool { return jobByID(s, j.ID).Status == "merged" })
+			if got := s.IssueStatus("acme/widgets", 3); got != c.want || !released(s, "3") {
+				t.Errorf("#3 is %s, released %v, want %s", got, released(s, "3"), c.want)
+			}
+		})
 	}
 }
 

@@ -25,8 +25,8 @@ func status(is Issue) string {
 
 var issueAlias = regexp.MustCompile(`(i\d+): issue\(number: (\d+)\)`)
 
-// issueStatuses answers the query for a repo's statuses and for those of the issues it names by alias. No issue has a pull
-// request that closes it.
+// issueStatuses answers the query for a repo's statuses and for those of the issues it names by alias. No issue has
+// been closed and opened again.
 func issueStatuses(w World, repo, query string) {
 	if msg, ok := w.StatusFailures[repo]; ok {
 		fail("gh: " + msg)
@@ -35,12 +35,18 @@ func issueStatuses(w World, repo, query string) {
 	for _, name := range statusNames {
 		statuses = append(statuses, map[string]string{"id": "status:" + name, "name": name})
 	}
-	none := map[string]any{"nodes": []any{}}
 	out := map[string]any{"planningStatuses": map[string]any{"nodes": statuses}}
 	for _, m := range issueAlias.FindAllStringSubmatch(query, -1) {
 		is := w.Issues[repo][findIssue(w, repo, m[2])]
+		merges := []any{}
+		for _, pr := range w.Pulls[repo] {
+			if pr.State == "MERGED" && slices.Contains(pr.Closes, is.Number) {
+				merges = append(merges, map[string]any{"mergedAt": pr.MergedAt})
+			}
+		}
 		out[m[1]] = map[string]any{"id": fmt.Sprintf("issue:%s:%d", repo, is.Number), "state": state(is),
-			"status": map[string]string{"name": status(is)}, "closedByPullRequestsReferences": none, "timelineItems": none}
+			"status": map[string]string{"name": status(is)}, "closedByPullRequestsReferences": map[string]any{"nodes": merges},
+			"timelineItems": map[string]any{"nodes": []any{}}}
 	}
 	_ = json.NewEncoder(w.out).Encode(map[string]any{"data": map[string]any{"repository": out}})
 }

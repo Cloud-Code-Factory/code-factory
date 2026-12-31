@@ -21,8 +21,9 @@ const (
 	inReview   = "In review" // set by GitHub, when a pull request is linked
 )
 
-// statusTimeout is the longest a claim or a release waits for GitHub to read and set statuses.
-const statusTimeout = 20 * time.Second
+// statusTimeout is the longest GitHub gets to read and set statuses: other work can wait on the claim or release meanwhile,
+// and a status is only for show.
+const statusTimeout = 8 * time.Second
 
 // closeWithin is how long after a pull request merged GitHub may still close its issue: seconds as a rule, with room for a
 // slow day and a clock that is off.
@@ -31,19 +32,19 @@ const closeWithin = 10 * time.Minute
 // showClaimed sets the status of each of these issues, just claimed, to In progress, but for one GitHub is about to
 // close (closing). Best effort: a failure is logged.
 func showClaimed(ctx context.Context, r config.Repo, numbers []int) {
-	setStatus(ctx, r, numbers, inProgress, func(is planned) bool { return !is.has(inProgress) && !is.closing() })
+	setStatus(ctx, r, numbers, inProgress, func(is issueStatus) bool { return !is.has(inProgress) && !is.closing() })
 }
 
 // showReleased sets the status of each of these issues, whose claim just came off, back to Todo, unless it is something
 // other than In progress or In review by now. Best effort: a failure is logged.
 func showReleased(ctx context.Context, r config.Repo, numbers []int) {
-	setStatus(ctx, r, numbers, todo, func(is planned) bool {
+	setStatus(ctx, r, numbers, todo, func(is issueStatus) bool {
 		return (is.has(inProgress) || is.has(inReview)) && !is.closing()
 	})
 }
 
-// planned is an issue as statusQuery reads it.
-type planned struct {
+// issueStatus is an issue with its status, as readStatuses reads it.
+type issueStatus struct {
 	ID     string `json:"id"`
 	State  string `json:"state"`
 	Status *struct {
@@ -61,7 +62,7 @@ type planned struct {
 	} `json:"timelineItems"`
 }
 
-func (is planned) has(status string) bool {
+func (is issueStatus) has(status string) bool {
 	return is.Status != nil && strings.EqualFold(is.Status.Name, status)
 }
 
@@ -69,7 +70,7 @@ func (is planned) has(status string) bool {
 // since. GitHub closes it a few seconds after the merge, and an open status set after that would open it again. An issue
 // still open long after a merge stays so: it was opened again, or the merge doesn't close it (a repo can turn that off).
 // In such a repo, an issue released just after its merge keeps its status: nothing here tells it from one about to close.
-func (is planned) closing() bool {
+func (is issueStatus) closing() bool {
 	var closed time.Time
 	for _, c := range is.LastClosed.Nodes {
 		closed = c.CreatedAt
@@ -84,7 +85,7 @@ func (is planned) closing() bool {
 
 // setStatus sets the status named name on those of the repo's issues numbers that are open and that want picks. An issue
 // that is closed is left alone, as an open status would open it again.
-func setStatus(ctx context.Context, r config.Repo, numbers []int, name string, want func(planned) bool) {
+func setStatus(ctx context.Context, r config.Repo, numbers []int, name string, want func(issueStatus) bool) {
 	if len(numbers) == 0 {
 		return
 	}
@@ -95,7 +96,7 @@ func setStatus(ctx context.Context, r config.Repo, numbers []int, name string, w
 	}
 }
 
-func trySetStatus(ctx context.Context, r config.Repo, numbers []int, name string, want func(planned) bool) error {
+func trySetStatus(ctx context.Context, r config.Repo, numbers []int, name string, want func(issueStatus) bool) error {
 	issues, statuses, err := readStatuses(ctx, r, numbers)
 	var set []string
 	for _, is := range issues {
@@ -117,14 +118,14 @@ func trySetStatus(ctx context.Context, r config.Repo, numbers []int, name string
 
 // readStatuses reads the issues, and the ids of the statuses the repo has, by name in lower case. When GitHub answers only
 // in part, it returns what it got with the error.
-func readStatuses(ctx context.Context, r config.Repo, numbers []int) ([]planned, map[string]string, error) {
+func readStatuses(ctx context.Context, r config.Repo, numbers []int) ([]issueStatus, map[string]string, error) {
 	var q strings.Builder
 	q.WriteString("query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { " +
 		"planningStatuses(first: 100) { nodes { id name } }")
 	for _, n := range numbers {
-		fmt.Fprintf(&q, " i%d: issue(number: %d) { ...planned }", n, n)
+		fmt.Fprintf(&q, " i%d: issue(number: %d) { ...issueStatus }", n, n)
 	}
-	q.WriteString(" } } fragment planned on Issue { id state status { name } " +
+	q.WriteString(" } } fragment issueStatus on Issue { id state status { name } " +
 		"closedByPullRequestsReferences(first: 50, includeClosedPrs: true) { nodes { mergedAt } } " +
 		"timelineItems(last: 1, itemTypes: CLOSED_EVENT) { nodes { ... on ClosedEvent { createdAt } } } }")
 	owner, repo, _ := strings.Cut(r.Name, "/")
@@ -159,9 +160,9 @@ func readStatuses(ctx context.Context, r config.Repo, numbers []int) ([]planned,
 	for _, s := range has.Nodes {
 		statuses[strings.ToLower(s.Name)] = s.ID
 	}
-	var issues []planned
+	var issues []issueStatus
 	for _, n := range numbers {
-		var is planned
+		var is issueStatus
 		read(fmt.Sprintf("i%d", n), &is)
 		issues = append(issues, is)
 	}

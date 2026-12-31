@@ -136,6 +136,9 @@ type PR struct {
 	Assignees     []string `json:"assignees,omitempty"`
 	Reviewers     []string `json:"reviewers,omitempty"`
 	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
+	// Closes are the issues it closes, and MergedAt is when it merged.
+	Closes   []int     `json:"closes,omitempty"`
+	MergedAt time.Time `json:"mergedAt,omitzero"`
 }
 
 // Main is the fake gh.

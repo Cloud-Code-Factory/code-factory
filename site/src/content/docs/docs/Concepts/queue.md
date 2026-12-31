@@ -174,8 +174,8 @@ The claim comes off, with a comment saying why, when the job is merged, stopped 
 
 A claim also sets each issue's status on GitHub to **In progress**, so that the issue and your repository boards show
 what is happening. When the claim comes off an issue that is still open, its status goes back to **Todo**, unless
-someone has moved it to a status other than In progress or In review. An issue whose pull request merged in the last
-10 minutes keeps its status, since GitHub is about to close it. If your repository doesn't close issues when their pull
+someone has moved it to a status other than In progress or In review. Neither changes the
+status of an issue whose pull request merged in the last 10 minutes, since GitHub is about to close it. If your repository doesn't close issues when their pull
 request merges, close it or change its status yourself. **In review** is GitHub's own, set when a pull request is linked.
 The status is only for show: Code Factory never reads it to choose work, which goes by the labels. If GitHub can't set
 it, the job goes on as usual.
