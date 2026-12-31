@@ -223,11 +223,10 @@ says only `paused`. When the pause lifts, the estimate from the Auto rate and wo
 ### All repos
 
 Beside the Pause icon at the top of the console (**Pause all starting**), a small chip shows when all repos should
-finish, such as `~11:17 PM`, with the date first when that isn't today. It is the latest finish estimate of every repo
-with Auto on, and every repo with Auto off that has a typical job length. Click or tap it for the details, leaving out
-what doesn't apply:
+finish and the time left, such as `~11:17 PM (in 45m)`, with the date first when that isn't today. It is the latest
+finish estimate of every repo with Auto on, and every repo with Auto off that has a typical job length. Click or tap it
+for the details, leaving out what doesn't apply:
 
-- The time left.
 - The Auto rate, in issues/h: the rates of the repos with Auto on added together, those of paused repos included.
 - How many repos are paused with jobs running. Only those jobs count.
 - How many other repos with work left are paused. They aren't counted in the finish time.
