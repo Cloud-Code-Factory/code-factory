@@ -323,7 +323,7 @@ func jobView(j state.Job) Job {
 // j has (jobs.HasPull), so it shows before the turn that opened it ends; and whether it is a draft. Only the answer has
 // it: j itself gets its pull request from the merge flow alone, and keeps that one whatever the read says.
 func (s *Server) addOpenPull(v *Job, j state.Job) {
-	q, _ := s.Jobs.LastQueue(j.Repo)
+	q, _, _ := s.Jobs.LastQueue(j.Repo)
 	i := slices.IndexFunc(q.Pulls, func(pr tracker.PullRequest) bool {
 		if j.PR != 0 {
 			return pr.Number == j.PR
@@ -402,9 +402,9 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.CanChooseFolder = s.canChooseFolder(r)
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
-	// Every machine being held back holds every repo back as the global Pause does: no finish estimate under either.
+	// Every machine being held back holds every repo back as the global Pause does: under either, a repo with Auto on finishes with its running jobs.
 	held := st.Paused || st.AutoHeld
-	ests, estOK := make([]estimate.Repo, len(repos)), make([]bool, len(repos))
+	ests := make([]estimate.Repo, len(repos))
 	var wg sync.WaitGroup
 	for i, repo := range repos {
 		wg.Go(func() {
@@ -441,17 +441,15 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			default:
 				rs.PullRequests = pullsView(repo.Name, q.Pulls, all, terms)
 			}
-			qErr := err
-			if !read {
-				qErr = errQueueNotRead
+			if s.Jobs != nil {
+				ests[i] = s.repoEstimate(&rs, repo.Name, all, q, read && err == nil, held, now)
 			}
-			ests[i], estOK[i] = s.repoEstimate(&rs, repo, all, q, qErr, held, now)
 			st.Repos[i] = rs
 		})
 	}
 	wg.Wait()
-	st.Estimate = globalEstimate(ests, estOK, held)
 	if s.Jobs != nil {
+		st.Estimate = globalEstimate(ests, held)
 		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
 	}
 	writeJSONGzip(w, r, st)
@@ -535,9 +533,6 @@ func (s *Server) queue(ctx context.Context, repo config.Repo) (tracker.Queue, er
 	}
 	return s.Jobs.Queue(ctx, repo)
 }
-
-// errQueueNotRead stands for a queue not read yet in its estimate: like one that couldn't be read, it isn't empty.
-var errQueueNotRead = errors.New("its queue is being read")
 
 // peekQueue is repo's queue as last read, without waiting on GitHub for a repo never read: read is false then, and
 // its first read goes on in the background (state never waits on GitHub). A server without jobs reads it each time.

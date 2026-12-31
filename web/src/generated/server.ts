@@ -175,7 +175,7 @@ export interface RepoState extends RepoConfig {
   waitingForWorker?: string;
   /**
    * Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
-   * job length over its running jobs.
+   * job length over its running jobs, as while Auto is paused and jobs run.
    */
   estimate?: RepoEstimate;
   /**
@@ -501,17 +501,19 @@ export interface RepoEstimate {
   jobLength?: number /* int64 */; // Auto off: the typical job length in seconds; none before a merge
   workLeft: number /* int */; // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
   held: number /* int */; // held issues: shown as +N held, not in the estimate
+  pausedRunning?: boolean; // Auto is on but paused, and Finish is only its running jobs'
   finish?: string; // the finish estimate; none when Why says why not
-  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused or queue-empty; with Auto off no-history or no-jobs
+  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (with no finish of running jobs) or queue-empty; with Auto off no-history or no-jobs
 }
 /**
  * GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
  */
 export interface GlobalEstimate {
   rate?: number /* float64 */; // the sum of the Auto-on repos' rates; none when none has one
-  finish?: string; // the latest finish of those not paused
-  notEstimated: number /* int */; // repos with Auto on and no rate yet
-  paused: number /* int */; // repos with Auto on, a rate and work left that pauses hold: not in Finish
+  finish?: string; // the latest of the repos' finishes
+  notEstimated: number /* int */; // repos with Auto on, not paused, and no rate yet
+  pausedRunning: number /* int */; // paused repos with Auto on and running jobs: in Finish for those only, counted apart
+  paused: number /* int */; // repos with Auto on and work left that pauses hold, with no finish: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart
   why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
@@ -1149,6 +1151,11 @@ export interface Display {
   needsYouCount: number /* int */;
   running: DisplayJob[]; // the running jobs that don't wait on you
   runningCount: number /* int */;
+  /**
+   * Finish is the finish estimate over all repos, the console's own (GlobalEstimate), with the Mac's zone. Left out when
+   * there is none.
+   */
+  finish?: string;
   failed: DisplayFailure[]; // the failed jobs not in Needs you and not dismissed, the newest first
   failedCount: number /* int */;
   /**

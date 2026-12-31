@@ -727,7 +727,11 @@ func (s *Server) Confirm() {
 // option that turns it off, as code-factory's own connections carry, is taken), and
 // runs the command here with /bin/sh, as a worker's login shell would, in $FAKE_WORKER_HOME as HOME. While
 // <WorkerHome>/../down exists (Server.WorkerDown) it doesn't get through, as with a worker that dropped off, and while
-// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each. With -v it
+// <WorkerHome>/../refuse does (Server.WorkerRefuses) the worker refuses its session with the words in it, a line in ../refused.log for each.
+// While the Mac's certificate is the one in <WorkerHome>/../revoked (Server.RevokeWorkerCertificate), or
+// <WorkerHome>/../closes exists (Server.WorkerCloses), the worker closes each connection once signed in. A cloud worker's
+// connection signs in as it is tried (LogLevel=VERBOSE, workers' tryConnection): one tried before its certificate was revoked still takes the
+// commands sent on it, though each try here makes another. With -v it
 // names the algorithms it negotiated as ssh does: current ones, but for the key exchange in <WorkerHome>/../kex
 // (Server.WorkerKex). While <WorkerHome>/../full exists (Server.WorkerReadsFail), a command that makes a temporary file fails.
 //
@@ -736,6 +740,7 @@ func (s *Server) Confirm() {
 // on a real Sprite (#368): echo 'a\' is refused, and echo 'a\' 'b\' runs.
 const fakeSSH = `#!/bin/sh
 echo "$*" >> "$FAKE_WORKER_HOME/../ssh.log"
+tries=
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-G) echo "hostname ${FAKE_WORKER_HOSTNAME:-localhost}"; [ -n "$FAKE_WORKER_USER" ] && echo "user $FAKE_WORKER_USER"; exit 0 ;;
@@ -743,9 +748,11 @@ while [ $# -gt 0 ]; do
 	-R*|-L*|-D*|-W*) echo "fake ssh: forwarding refused" >&2; exit 255 ;;
 	-o) case "$2" in
 		ForwardAgent=no|ForwardX11=no|ClearAllForwardings=yes) ;;
+		LogLevel=VERBOSE) tries=1 ;;
 		*[Ff]orward*) echo "fake ssh: forwarding refused" >&2; exit 255 ;;
 		esac; shift 2 ;;
-	-F|-p|-i|-l|-S|-O|-E|-c|-b|-J) shift 2 ;;
+	-F) cert="${2%/*}/cloud_worker_key-cert.pub"; shift 2 ;;
+	-p|-i|-l|-S|-O|-E|-c|-b|-J) shift 2 ;;
 	--) shift; break ;;
 	-v) verbose=1; shift ;;
 	-*) shift ;;
@@ -754,6 +761,15 @@ while [ $# -gt 0 ]; do
 done
 shift
 if [ -e "$FAKE_WORKER_HOME/../down" ]; then echo "ssh: connect to host localhost port 22: Connection refused" >&2; exit 255; fi
+if [ -e "$FAKE_WORKER_HOME/../closes" ] || { cmp -s "$FAKE_WORKER_HOME/../revoked" "$cert" &&
+	{ [ -n "$tries" ] || ! cmp -s "$FAKE_WORKER_HOME/../signed-in" "$cert"; }; }; then
+	echo "mux_client_request_session: read from master failed: Broken pipe" >&2
+	echo "Failed to connect to new control master" >&2
+	exit 255
+fi
+if [ -n "$tries" ] && [ -n "$cert" ]; then
+	cp "$cert" "$FAKE_WORKER_HOME/../signed-in.$$" && mv "$FAKE_WORKER_HOME/../signed-in.$$" "$FAKE_WORKER_HOME/../signed-in"
+fi 2>/dev/null
 if [ -e "$FAKE_WORKER_HOME/../refuse" ]; then
 	echo refused >> "$FAKE_WORKER_HOME/../refused.log"
 	cat "$FAKE_WORKER_HOME/../refuse" >&2
@@ -894,6 +910,29 @@ func (s *Server) WorkerReadsFail(fail bool) {
 func (s *Server) WorkerRefuses(refuse bool) {
 	s.t.Helper()
 	s.refuse(refuse, "SSH session rejected: rate_limited")
+}
+
+// RevokeWorkerCertificate makes the fake worker, a cloud worker, take the certificate the Mac has now as its host takes one
+// whose token was revoked: it closes each connection made with it once signed in, and ssh says only that. The next
+// certificate is good (Options.FakeWorker).
+func (s *Server) RevokeWorkerCertificate() {
+	s.t.Helper()
+	cert, err := os.ReadFile(filepath.Join(s.Dir, "cloud_worker_key-cert.pub"))
+	if err == nil {
+		err = os.WriteFile(filepath.Join(s.WorkerHome, "..", "revoked"), cert, 0o600)
+	}
+	if err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+// WorkerCloses makes the fake worker close every connection once signed in, whatever the Mac's certificate
+// (Options.FakeWorker).
+func (s *Server) WorkerCloses() {
+	s.t.Helper()
+	if err := os.WriteFile(filepath.Join(s.WorkerHome, "..", "closes"), nil, 0o600); err != nil {
+		s.t.Fatal(err)
+	}
 }
 
 // FlySpendLimit is what Fly says of a Sprite stopped at its spend limit.

@@ -20,7 +20,12 @@ const (
 type CloudSSHToken struct {
 	Token, PublicKey string
 	Expires          time.Time
+	Revoked          bool // by RevokeSSHTokens
 }
+
+// ErrSSHTokenRevoked is CheckSSHCertificate's word on a certificate whose token was revoked. The real host lets such a
+// key sign in, then closes the connection at once and runs nothing, so ssh says nothing of a refusal.
+var ErrSSHTokenRevoked = errors.New("its token was revoked")
 
 // SSHTokenLife makes the SSH tokens given from now on last d, in place of 24 hours.
 func (c *Cloud) SSHTokenLife(d time.Duration) {
@@ -34,6 +39,16 @@ func (c *Cloud) RefuseSSHTokens(code string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.sshRefusal = code
+}
+
+// RevokeSSHTokens revokes every SSH token given so far, as happens when an account's access to cloud workers ends. Those
+// given from now on, once it has access again, aren't.
+func (c *Cloud) RevokeSSHTokens() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.sshTokens {
+		c.sshTokens[i].Revoked = true
+	}
 }
 
 // SSHTokens are the SSH tokens it gave, in order.
@@ -79,7 +94,7 @@ func publicLine(k ssh.PublicKey) string {
 
 // CheckSSHCertificate is a cloud worker's host deciding whether to let key in: when it is a certificate as the contract
 // has it, with a token the fake gave for its key that hasn't ended. It returns when the token ends, which is when the
-// host closes the connection.
+// host closes the connection. With ErrSSHTokenRevoked the host lets the key in and closes the connection at once.
 func (c *Cloud) CheckSSHCertificate(key ssh.PublicKey) (time.Time, error) {
 	cert, ok := key.(*ssh.Certificate)
 	if !ok {
@@ -97,6 +112,9 @@ func (c *Cloud) CheckSSHCertificate(key ssh.PublicKey) (time.Time, error) {
 	}
 	for _, t := range c.SSHTokens() {
 		if t.Token == cert.Extensions[CloudSSHExtension] && t.PublicKey == publicLine(cert.Key) && time.Now().Before(t.Expires) {
+			if t.Revoked {
+				return time.Time{}, ErrSSHTokenRevoked
+			}
 			return t.Expires, nil
 		}
 	}

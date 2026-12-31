@@ -139,9 +139,11 @@ func (m *Manager) PeekQueue(ctx context.Context, repo config.Repo) (q tracker.Qu
 	return m.queues.Peek(ctx, repo, m.Store.Skipped(repo.Name))
 }
 
-// LastQueue is repo's queue as last read from GitHub, and false when it was never read: unlike PeekQueue, it starts no
-// read (the wall display's summary starts no work).
-func (m *Manager) LastQueue(repo string) (tracker.Queue, bool) { return m.queues.Last(repo) }
+// LastQueue is repo's queue as last read from GitHub, and read is false when it was never read: unlike PeekQueue, it
+// starts no read (the wall display's summary starts no work).
+func (m *Manager) LastQueue(repo string) (q tracker.Queue, read bool, err error) {
+	return m.queues.Last(repo)
+}
 
 // RefreshQueue reads repo's queue from GitHub now and keeps it: the refresh, and after a change to the queue.
 func (m *Manager) RefreshQueue(ctx context.Context, repo config.Repo) (tracker.Queue, error) {

@@ -305,6 +305,8 @@ written, and your own aliases keep working.
 The certificate (`cloud_worker_key-cert.pub`, readable by your user only) carries a token from Code Factory Cloud that lasts
 24 hours and lets this Mac in to all of your cloud workers. Code Factory renews it by itself halfway through, and as soon
 as this Mac wakes if it's due. Jobs carry on through a renewal, and an open terminal stays open or connects again by itself.
+If your account's access to cloud workers ends and is given back, Code Factory gets a new certificate at the next
+connection, with nothing for you to do: the worker's **Check again** and a job's start both connect.
 If Code Factory Cloud can't be reached, Code Factory keeps using the certificate it has and tries again.
 
 The connection uses only a post-quantum key exchange (`mlkem768x25519-sha256`), which ssh has from OpenSSH 9.9.

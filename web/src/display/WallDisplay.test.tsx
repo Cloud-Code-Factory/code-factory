@@ -225,6 +225,52 @@ describe("the wall display with nothing waiting", () => {
   });
 });
 
+// The summary answers at 14:30 in the Mac's zone, five hours behind UTC. The tests run in another zone, by another clock.
+describe("the finish estimate on the wall display", () => {
+  const heading = () => screen.getByRole("heading", { name: /^Running now/ });
+  const takeover: Partial<Display> = { needsYou: [wait()], needsYouCount: 1 };
+
+  it("is by Running now's count: the time in the Mac's zone and the time left by the Mac's clock, whatever the device's", async () => {
+    vi.setSystemTime("2031-07-01T03:00:00Z");
+    await open({ ...running, runningCount: 6, finish: "2026-03-10T23:17:00-05:00" });
+    expect(heading()).toHaveTextContent("Running now 6 +5 more done ~23:17 (in 8h 47m)");
+    cleanup();
+    await open({ ...running, finish: "2026-03-10T15:04:00-05:00" });
+    expect(heading()).toHaveTextContent("Running now 1 done ~15:04 (in 34m)");
+  });
+
+  it("has its date first when that isn't today by the Mac's date", async () => {
+    await open({ ...running, answeredAt: "2026-12-22T18:55:00-05:00", finish: "2026-12-23T09:05:00-05:00" });
+    expect(heading()).toHaveTextContent("done ~Dec 23, 09:05 (in 14h 10m)");
+    cleanup();
+    await open({ ...running, answeredAt: "2026-12-22T18:55:00-05:00", finish: "2026-12-22T19:05:00-05:00" }); // the next day in UTC
+    expect(heading()).toHaveTextContent("done ~19:05 (in 10m)");
+  });
+
+  it("is by the running count in a takeover", async () => {
+    await open({ ...takeover, runningCount: 2, failedCount: 1, finish: "2026-03-10T15:04:00-05:00" });
+    expect(screen.getByText(/^2 running/)).toHaveTextContent(/^2 running, done ~15:04 \(in 34m\)$/);
+    expect(screen.getByText("1 failed")).toBeInTheDocument();
+  });
+
+  it("isn't there with nothing running, nor when the Mac sends none", async () => {
+    const finish = "2026-03-10T15:04:00-05:00";
+    for (const d of [{ finish }, { finish, failed: [{ repo: "acme/shop", title: "Broken" }], failedCount: 1 }, { ...takeover, finish }, running, { ...takeover, runningCount: 2 }]) {
+      await open(d);
+      expect(screen.getByRole("main")).not.toHaveTextContent(/done|~|\(in/);
+      cleanup();
+    }
+  });
+
+  it("stays as last sent while the Mac is slow to answer", async () => {
+    await open({ ...running, finish: "2026-03-10T15:04:00-05:00" });
+    answer = () => Promise.reject(new TypeError("network"));
+    await pass(74_000);
+    expect(screen.getByText(/slow to answer/)).toBeInTheDocument();
+    expect(heading()).toHaveTextContent("done ~15:04 (in 34m)");
+  });
+});
+
 describe("CPU and memory on the wall display", () => {
   const history = (...last: (number | null)[]) => [...Array<null>(60 - last.length).fill(null), ...last];
   const machines: Partial<Display> = {

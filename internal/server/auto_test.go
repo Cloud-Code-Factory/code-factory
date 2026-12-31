@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/server"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -306,13 +307,14 @@ func TestAStalledFlowWaitsOnYouWithoutItsSlot(t *testing.T) {
 }
 
 type estimateView struct {
-	AutoOff   bool     `json:"autoOff"`
-	Rate      *float64 `json:"rate"`
-	JobLength *int64   `json:"jobLength"`
-	WorkLeft  int      `json:"workLeft"`
-	Held      int      `json:"held"`
-	Finish    string   `json:"finish"`
-	Why       string   `json:"why"`
+	AutoOff       bool     `json:"autoOff"`
+	PausedRunning bool     `json:"pausedRunning"`
+	Rate          *float64 `json:"rate"`
+	JobLength     *int64   `json:"jobLength"`
+	WorkLeft      int      `json:"workLeft"`
+	Held          int      `json:"held"`
+	Finish        string   `json:"finish"`
+	Why           string   `json:"why"`
 }
 
 type estimateState struct {
@@ -320,11 +322,13 @@ type estimateState struct {
 		Estimate *estimateView `json:"estimate"`
 	} `json:"repos"`
 	Estimate *struct {
-		Rate         *float64 `json:"rate"`
-		Finish       string   `json:"finish"`
-		NotEstimated int      `json:"notEstimated"`
-		AutoOff      int      `json:"autoOff"`
-		Why          string   `json:"why"`
+		Rate          *float64 `json:"rate"`
+		Finish        string   `json:"finish"`
+		NotEstimated  int      `json:"notEstimated"`
+		PausedRunning int      `json:"pausedRunning"`
+		Paused        int      `json:"paused"`
+		AutoOff       int      `json:"autoOff"`
+		Why           string   `json:"why"`
 	} `json:"estimate"`
 }
 
@@ -334,8 +338,32 @@ func estimateNow(s *testharness.Server) estimateState {
 	return st
 }
 
+// sameFinish checks that the wall display's summary has the console's finish, or none when it has none. The estimate moves
+// with the time it is asked at, never back: the console's answer lies between those of a summary before and one after.
+func sameFinish(t *testing.T, s *testharness.Server, when string) {
+	t.Helper()
+	ask := func() (string, time.Time) {
+		var d server.Display
+		s.GetJSON("/api/display", &d)
+		at, _ := time.Parse(time.RFC3339, d.Finish)
+		return d.Finish, at
+	}
+	before, from := ask()
+	st := estimateNow(s)
+	after, to := ask()
+	if st.Estimate == nil || st.Estimate.Finish == "" {
+		if before != "" || after != "" {
+			t.Errorf("%s: the summary's finish is %q, then %q; the console has none", when, before, after)
+		}
+		return
+	}
+	if at, err := time.Parse(time.RFC3339, st.Estimate.Finish); err != nil || before == "" || at.Before(from) || at.After(to) {
+		t.Errorf("%s: the console's finish %q isn't between the summary's %q and %q (%v)", when, st.Estimate.Finish, before, after, err)
+	}
+}
+
 // With Auto on, a repo's estimate waits for its first merge, then gives a rate and a finish; the global line sums
-// it. With Auto off and no merged job the repo says so, and the global line leaves it out; with Auto off after a
+// it. Under the global Pause, the finish is the running job's. With Auto off and no merged job the repo says so, and the global line leaves it out; with Auto off after a
 // merge, the repo's running jobs finish at its typical job length, whatever the global Pause, and the global line
 // has no rate.
 func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
@@ -348,6 +376,7 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 	if st.Estimate != nil {
 		t.Fatalf("a global estimate with Auto off and no merge: %+v", st.Estimate)
 	}
+	sameFinish(t, s, "Auto off, no merge")
 	setAuto(t, s, true)
 	s.WaitFor("a job", func() bool { return len(jobsWith(autoNow(t, s), "working")) == 1 })
 	first := autoNow(t, s).Jobs[0]
@@ -358,6 +387,7 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 	if g := st.Estimate; g == nil || g.NotEstimated != 1 || g.Why != "not-yet" {
 		t.Errorf("global before the first merge: %+v", g)
 	}
+	sameFinish(t, s, "before the first merge")
 
 	s.WaitFor("the session", func() bool { return strings.Contains(s.Screen(first.Name), "fake claude: session") })
 	s.SetPRs("acme/widgets", testharness.PR{Number: 12, Head: first.Branch, State: "OPEN"})
@@ -378,17 +408,19 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 	if g := st.Estimate; g == nil || g.Rate == nil || *g.Rate != *e.Rate || g.Finish != e.Finish || g.NotEstimated != 0 {
 		t.Errorf("global after the first merge: %+v", g)
 	}
+	sameFinish(t, s, "Auto on")
 
 	if code, b := s.Post("/api/pause", `{"on":true}`); code != http.StatusOK {
 		t.Fatalf("pause: %d %s", code, b)
 	}
 	st = estimateNow(s)
-	if e := st.Repos[0].Estimate; e.Why != "paused" || e.Rate == nil || e.Finish != "" {
+	if e := st.Repos[0].Estimate; e.Why != "" || !e.PausedRunning || e.Rate == nil || e.Finish == "" {
 		t.Errorf("paused: %+v", e)
 	}
-	if g := st.Estimate; g.Why != "paused" || g.Finish != "" {
+	if g := st.Estimate; g.Why != "" || g.Finish != st.Repos[0].Estimate.Finish || g.PausedRunning != 1 || g.Paused != 0 {
 		t.Errorf("global paused: %+v", g)
 	}
+	sameFinish(t, s, "paused, its job still running")
 
 	setAuto(t, s, false)
 	st = estimateNow(s)
@@ -398,6 +430,7 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 	if g := st.Estimate; g == nil || g.Why != "" || g.Rate != nil || g.AutoOff != 1 || g.Finish != st.Repos[0].Estimate.Finish {
 		t.Errorf("global with Auto off after a merge: %+v", g)
 	}
+	sameFinish(t, s, "Auto off")
 }
 
 // The tmux server going takes every job with it: they fail naming the server, and don't pause Auto, which starts
