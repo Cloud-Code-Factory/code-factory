@@ -60,7 +60,7 @@ Factory merge it.
 - [Fix a worker that takes no jobs](/docs/worker-troubleshooting/), or can't be reached.
 - [Use a Fly Sprite as a worker](/docs/fly-sprites/).
 - [See what Code Factory Cloud will add](/docs/code-factory-cloud/): a relay for remote access, and workers it runs for
-  you. It isn't available yet.
+  you, with [a guide to setting one up](/docs/set-up-a-cloud-worker/). It isn't available yet.
 
 ### Keep it running
 

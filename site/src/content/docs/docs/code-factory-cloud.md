@@ -168,29 +168,15 @@ says otherwise.
 
 ### Add a cloud worker
 
-[Sign this Mac in to Code Factory Cloud](#signing-in-to-code-factory-cloud) first, with an account that includes cloud
-workers. Then, in **Settings › Workers** on this Mac:
+**[Set up a cloud worker](/docs/set-up-a-cloud-worker/)** takes you from signing in to a first job there, with a picture of
+each step. The rest of this section is what isn't a step.
 
-1. Click **Add a machine** and, under the form for your own machines, type a **Name**: lowercase letters, digits and
-   hyphens, such as `forge`. The name is its alias in the console, the taskbar and job titles.
-2. Click **Add cloud worker**. It opens in the list as **Setting up**, with **Creating** in its details while Code
-   Factory Cloud makes it, then **Checking** while the usual [readiness check](/docs/worker-troubleshooting/#readiness) runs, then its
-   readiness. Until it is made, nothing connects to it: **Check again** is refused. If Code Factory restarts meanwhile,
-   it carries on waiting for it. Its [setup checklist](/docs/add-a-worker/#the-setup-checklist) is the same as any worker's,
-   without **GitHub**, as it needs no gh sign-in.
-3. Sign the account of each repo that may run on workers in on it, with the **Sign in** button in its details, as on any
-   worker (see [Accounts on a worker](/docs/worker-sign-ins/#accounts-on-a-worker)). Jobs on a cloud worker run on your own Claude
-   subscriptions, so sign each one in as the same login as on this Mac. Then finish each account's first-run setup, as
-   the readiness check asks, with its **First run** button. The command behind its **Show command** does the same in a
-   terminal on this Mac (it names Code Factory's own SSH config with `-F`, since the cloud worker isn't in your
-   `~/.ssh/config`).
-4. Install the [Code Factory GitHub App](#the-code-factory-github-app) on the repos that may run there.
-5. Click **Finish**. Until then it takes no jobs.
+**Add cloud worker** is refused, with the reason, when the account doesn't include cloud workers or already has as many as it
+may. One that couldn't be made shows **Needs you**. If Code Factory restarts while one is being made, it carries on waiting
+for it; until it is made, nothing connects to it, and **Check again** is refused.
 
-![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
-
-Adding one is refused, with the reason, when the account doesn't include cloud workers or already has as many as it
-may. One that couldn't be made shows **Needs you**.
+The command behind an account's **Show command** signs it in, or does its first run, from a terminal on this Mac. It names Code
+Factory's own SSH config with `-F`, since the cloud worker isn't in your `~/.ssh/config`.
 
 A cloud worker comes with Node and the tools every job needs. A repo's own tools are checked on it as on any worker (see
 [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)), and [Docker](/docs/where-jobs-run/#docker-on-a-worker) is yours to
@@ -230,6 +216,8 @@ where anyone who can see the screen can read it. Every device you let in sees it
 Mac reads it about every 5 minutes, and while Settings is open on it. When a read fails, the last amount stays for up to an
 hour. An amount that isn't known, as while you are signed out, is left out.
 
+![Cloud workers in the console's Workers settings: forge ready and running a job, with its usage this month, anvil being set up, and Add a machine open with Add cloud worker in it](../../../assets/shots/workers-cloud.png)
+
 **Settings › Cloud**, on this Mac only, shows the total against your **spend cap**, the monthly limit on cloud worker
 charges (**$23.15 of $50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are
 read from your account while Settings is open, and again before each job starts on a cloud worker.
@@ -263,7 +251,8 @@ installed on it.
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
 cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and
 **Review** terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is
-refused, saying so. Once your account includes cloud workers, **Settings › Cloud** names the repos it is installed on,
+refused, saying so. [Connect GitHub](/docs/set-up-a-cloud-worker/#2-connect-github) on your account page first: until then,
+**Select repos** leads there. Once your account includes cloud workers, **Settings › Cloud** names the repos it is installed on,
 with **Select repos** to install it or change its repos on GitHub.
 
 A job's access reaches only that job's own repo, not the others the App is installed on. Still, **install it only on

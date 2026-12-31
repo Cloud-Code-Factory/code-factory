@@ -33,6 +33,7 @@ export const sidebar = [
       "docs/worker-troubleshooting",
       "docs/fly-sprites",
       "docs/code-factory-cloud",
+      "docs/set-up-a-cloud-worker",
     ],
   },
   { label: "Updates and help", items: ["docs/updating", "docs/reference", "docs/release-notes", "docs/faq"] },
