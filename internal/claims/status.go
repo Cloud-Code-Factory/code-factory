@@ -24,9 +24,14 @@ const (
 // statusTimeout is the longest a claim or a release waits for GitHub to read and set statuses.
 const statusTimeout = 20 * time.Second
 
-// showClaimed sets the status of each of these issues, just claimed, to In progress. Best effort: a failure is logged.
+// closeWithin is how long after a pull request merged GitHub may still close its issue: seconds as a rule, with room for a
+// slow day and a clock that is off.
+const closeWithin = 10 * time.Minute
+
+// showClaimed sets the status of each of these issues, just claimed, to In progress, but for one GitHub is about to
+// close (closing). Best effort: a failure is logged.
 func showClaimed(ctx context.Context, r config.Repo, numbers []int) {
-	setStatus(ctx, r, numbers, inProgress, func(is planned) bool { return !is.has(inProgress) })
+	setStatus(ctx, r, numbers, inProgress, func(is planned) bool { return !is.has(inProgress) && !is.closing() })
 }
 
 // showReleased sets the status of each of these issues, whose claim just came off, back to Todo, unless it is something
@@ -60,15 +65,16 @@ func (is planned) has(status string) bool {
 	return is.Status != nil && strings.EqualFold(is.Status.Name, status)
 }
 
-// closing says whether a pull request that closes the issue has merged and the issue hasn't been closed since. GitHub
-// closes it a few seconds after the merge, and an open status set after that would open it again.
+// closing says whether a pull request that closes the issue has merged lately (closeWithin) and the issue hasn't been closed
+// since. GitHub closes it a few seconds after the merge, and an open status set after that would open it again. An issue
+// still open long after a merge stays so: it was opened again, or the merge doesn't close it (a repo can turn that off).
 func (is planned) closing() bool {
 	var closed time.Time
 	for _, c := range is.LastClosed.Nodes {
 		closed = c.CreatedAt
 	}
 	for _, pr := range is.ClosedBy.Nodes {
-		if pr.MergedAt != nil && pr.MergedAt.After(closed) {
+		if pr.MergedAt != nil && pr.MergedAt.After(closed) && time.Since(*pr.MergedAt) < closeWithin {
 			return true
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 )
@@ -63,7 +64,8 @@ func logged(t *testing.T) *bytes.Buffer {
 
 // What a claim and a release set an issue's status to, by what it is then.
 func TestAnIssuesStatusFollowsItsClaim(t *testing.T) {
-	const before, after = "2026-12-01T10:00:00Z", "2026-12-01T10:00:02Z"
+	ago := func(d time.Duration) string { return time.Now().Add(-d).UTC().Format(time.RFC3339) }
+	before, after, longAgo, longBefore := ago(4*time.Second), ago(2*time.Second), ago(48*time.Hour), ago(72*time.Hour)
 	for name, c := range map[string]struct {
 		issue             string
 		claimed, released string // the status id set; "" none
@@ -74,7 +76,11 @@ func TestAnIssuesStatusFollowsItsClaim(t *testing.T) {
 		"in review":               {issueJSON("OPEN", "In review", "", ""), "ID_doing", "ID_todo"},
 		"closed":                  {issueJSON("CLOSED", "In progress", "", ""), "", ""},
 		"merged, not yet closed":  {issueJSON("OPEN", "In progress", after, ""), "", ""},
+		"in review, merged":       {issueJSON("OPEN", "In review", after, ""), "", ""},
+		"in review, merged once":  {issueJSON("OPEN", "In review", longAgo, ""), "ID_doing", "ID_todo"},
 		"merged again since":      {issueJSON("OPEN", "In progress", after, before), "", ""},
+		"merged long ago":         {issueJSON("OPEN", "In progress", longAgo, ""), "", "ID_todo"},
+		"closed, merged, opened":  {issueJSON("OPEN", "In progress", longAgo, longBefore), "", "ID_todo"},
 		"opened again since then": {issueJSON("OPEN", "In progress", before, after), "", "ID_todo"},
 	} {
 		t.Run(name, func(t *testing.T) {
