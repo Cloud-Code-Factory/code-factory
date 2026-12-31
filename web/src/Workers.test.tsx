@@ -53,6 +53,12 @@ async function openWorkers() {
   return section;
 }
 
+// confirmRemove presses Remove in a worker's details, then Remove in the question it opens.
+const confirmRemove = (row: HTMLElement, name: string) => {
+  fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+  fireEvent.click(within(within(row).getByRole("alertdialog", { name: `Remove ${name}?` })).getByRole("button", { name: "Remove" }));
+};
+
 const lineOf = (section: HTMLElement, name: string) => {
   const row = within(section).getByRole("listitem", { name });
   return within(row).getByRole("button", { name: new RegExp(`^${name}`) });
@@ -646,14 +652,35 @@ describe("Workers settings", () => {
 
     const busy = openMachine(section, "busy");
     api.workerRefusal = refusals.workerRemoveWithJobs;
-    fireEvent.click(within(busy).getByRole("button", { name: "Remove" }));
+    confirmRemove(busy, "busy");
     expect(await within(busy).findByRole("alert")).toHaveTextContent(refusals.workerRemoveWithJobs.error);
+    expect(within(section).getByRole("listitem", { name: "busy" })).toBeInTheDocument();
     api.workerRefusal = undefined;
     openMachine(section, "mini");
-    fireEvent.click(within(mini).getByRole("button", { name: "Remove" }));
+    confirmRemove(mini, "mini");
+    expect(await within(mini).findByRole("button", { name: "Removing…" })).toBeDisabled();
+    expect(within(mini).getByRole("button", { name: "Cancel" })).toBeDisabled(); // it can't be called off any more
     await within(section).findByText("Removed mini.");
     expect(within(section).queryByRole("listitem", { name: "mini" })).not.toBeInTheDocument();
     expect(within(section).getByRole("button", { name: "Add a machine" })).toHaveFocus();
+    expect(posts(api, "/api/worker/remove").map((c) => c.body)).toEqual([{ alias: "busy" }, { alias: "mini" }]);
+  });
+
+  it("asks before removing a worker, and Cancel sends nothing", async () => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "mini", readiness: ready })];
+    const section = await openWorkers();
+    const mini = openMachine(section, "mini");
+    fireEvent.click(within(mini).getByRole("button", { name: "Remove" }));
+    const ask = within(mini).getByRole("alertdialog", { name: "Remove mini?" });
+    expect(ask).toHaveAccessibleDescription("Code Factory stops using this machine. You can add it again.");
+    expect(within(mini).getAllByRole("button", { name: "Remove" })).toHaveLength(1); // the question takes the button's place
+    const cancel = within(ask).getByRole("button", { name: "Cancel" });
+    expect(cancel).toHaveFocus();
+    fireEvent.click(cancel);
+    expect(within(mini).queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(within(mini).getByRole("button", { name: "Remove" })).toHaveFocus();
+    expect(posts(api, "/api/worker/remove")).toEqual([]);
   });
 
   it("saves a worker's two numbers with one Save, shown only after a change", async () => {

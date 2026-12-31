@@ -250,6 +250,8 @@ describe("A worker's setup checklist", () => {
     const api = fake(box({ setup: steps({ tools: noTmux }) }));
     const row = await openBox();
     fireEvent.click(within(row).getByRole("button", { name: "Remove" }));
+    expect(posts(api, "/api/worker/remove")).toEqual([]);
+    fireEvent.click(within(within(row).getByRole("alertdialog", { name: "Remove box?" })).getByRole("button", { name: "Remove" }));
     expect(await screen.findByText("Removed box.")).toBeInTheDocument();
     expect(posts(api, "/api/worker/remove")).toEqual([{ alias: "box" }]);
   });

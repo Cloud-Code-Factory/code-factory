@@ -212,6 +212,7 @@ describe("A worker's wall display", () => {
     const row = await openPi();
     const press = () => fireEvent.click(within(within(row).getByRole("group", { name: "Controls for pi" })).getByRole("button", { name: "Remove" }));
     press();
+    expect(within(row).queryByRole("alertdialog")).not.toBeInTheDocument(); // this question is the only one
     fireEvent.click(within(row).getByRole("button", { name: "Remove the wall display first" }));
     expect(await within(await section()).findByRole("group", { name: "Remove the wall display from pi" })).toBeVisible();
     expect(posts(api, "/api/worker/remove")).toEqual([]);

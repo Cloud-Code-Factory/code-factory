@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import {
   addCloudWorker,
   addWorker,
@@ -23,7 +24,7 @@ import { type MachineChange, MachineNumbers } from "./MachineNumbers";
 import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, workerExtras, workerState } from "./MachineRow";
 import { opensTheMac } from "./hash";
 import type { MachineKind } from "./machineKinds";
-import { errorMessage, PendingButton } from "./Pending";
+import { errorMessage, PendingButton, usePending } from "./Pending";
 import { WorkerDisplay } from "./WorkerDisplay";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
 import { WorkerReadiness } from "./WorkerReadiness";
@@ -283,9 +284,14 @@ function WorkerDetails({
   const { alias } = worker;
   const at = workerPlace(alias);
   const [repairing, setRepairing] = useState<{ start?: StepName } | null>(null);
-  const [removing, setRemoving] = useState(false); // Remove was pressed on a worker with a wall display
+  const [removing, setRemoving] = useState(false); // Remove was pressed, and asks first
   const [removeDisplay, setRemoveDisplay] = useState(false); // its display is to go first: WorkerDisplay shows how, once
   const implementers = useRef<HTMLInputElement>(null);
+  const removeButton = useRef<HTMLButtonElement>(null);
+  const keep = () => {
+    flushSync(() => setRemoving(false)); // Remove is back, so it can take the focus
+    removeButton.current?.focus();
+  };
   const setupNeeds = worker.state ? undefined : worker.setup.find((s) => s.blocks)?.step;
   const saveNumbers = (change: Parameters<typeof editWorker>[1]) => act(at, () => editWorker(alias, change), "Saved.");
   const saveBoth = (n: Numbers) => saveNumbers({ sessionsAtOnce: n.sessions, implementersAtOnce: n.implementers });
@@ -380,17 +386,20 @@ function WorkerDetails({
           <PendingButton busyLabel="Checking…" onClick={() => act(at, () => checkWorker(alias), `Checked ${alias}.`)}>
             Check again
           </PendingButton>
-          {worker.wallDisplay ? (
-            <button type="button" className="danger" aria-expanded={removing} onClick={() => setRemoving(!removing)}>
+          {(worker.wallDisplay || !removing) && (
+            <button
+              ref={removeButton}
+              type="button"
+              className="danger"
+              aria-expanded={worker.wallDisplay ? removing : undefined}
+              onClick={() => setRemoving(!removing)}
+            >
               Remove
             </button>
-          ) : (
-            <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
-              Remove
-            </PendingButton>
           )}
         </div>
       )}
+      {!readOnly && removing && !worker.wallDisplay && <ConfirmRemove worker={worker} onRemove={onRemove} onCancel={keep} />}
       {!readOnly && removing && worker.wallDisplay && (
         <div role="group" aria-label={`Remove ${alias}`} className="install">
           <p>
@@ -411,5 +420,32 @@ function WorkerDetails({
         </div>
       )}
     </>
+  );
+}
+
+// ConfirmRemove asks before a worker without a wall display is removed, in place of its Remove. The focus starts on
+// Cancel, the choice that changes nothing. A refusal is said in the worker's details, and the question stays.
+function ConfirmRemove({ worker, onRemove, onCancel }: { worker: Worker; onRemove: () => Promise<void>; onCancel: () => void }) {
+  const id = useId();
+  const [removing, run] = usePending();
+  return (
+    <div role="alertdialog" aria-labelledby={`${id}-name`} aria-describedby={`${id}-what`} className="install">
+      <p>
+        <span id={`${id}-name`}>Remove {worker.alias}?</span>{" "}
+        <span id={`${id}-what`}>
+          {worker.cloud
+            ? "The worker and its disk are deleted at Code Factory Cloud. This can't be undone."
+            : "Code Factory stops using this machine. You can add it again."}
+        </span>
+      </p>
+      <div className="capacity-actions">
+        <PendingButton className="danger" busyLabel="Removing…" pending={removing} onClick={() => run(onRemove)}>
+          Remove
+        </PendingButton>
+        <button type="button" autoFocus disabled={removing} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
   );
 }
