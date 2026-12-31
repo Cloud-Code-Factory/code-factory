@@ -1147,6 +1147,11 @@ export interface Display {
   needsYouCount: number /* int */;
   running: DisplayJob[]; // the running jobs that don't wait on you
   runningCount: number /* int */;
+  /**
+   * Finish is the finish estimate over all repos, the console's own (GlobalEstimate), with the Mac's zone. Left out when
+   * there is none.
+   */
+  finish?: string;
   failed: DisplayFailure[]; // the failed jobs not in Needs you and not dismissed, the newest first
   failedCount: number /* int */;
   /**

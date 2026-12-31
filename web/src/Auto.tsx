@@ -3,6 +3,7 @@ import type { GlobalEstimate, NoFinish, RepoEstimate, RepoState } from "./api";
 import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
 import { useChipPopover, useKeptOnScreen } from "./popover";
+import { timeLeft } from "./sharedWords";
 import { PopoverIcon } from "./PopoverIcon";
 import { nextJob, RunsOn } from "./RepoMachines";
 import { offersWorkers } from "./WhereJobsRun";
@@ -326,16 +327,6 @@ function finishTime(finish: Date, now: Date): string {
   return finish.toDateString() === now.toDateString()
     ? time
     : `${finish.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
-}
-
-// timeLeft is "2h 10m" or "34m", and "0m" once the finish has passed.
-function timeLeft(finish: Date, now: Date): string {
-  const mins = Math.max(
-    0,
-    Math.round((finish.getTime() - now.getTime()) / 60000),
-  );
-  const h = Math.floor(mins / 60);
-  return `${h > 0 ? `${h}h ` : ""}${mins % 60}m`;
 }
 
 function join(parts: (string | null)[]): string {

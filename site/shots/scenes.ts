@@ -1172,6 +1172,7 @@ scenes.push({
         { repo: `${ORG}/billing-api`, numbers: [57], title: "Invoices per billing period", worker: "forge", workerKind: "own", status: "merging", seconds: 101 * 60 },
       ],
       runningCount: 2,
+      finish: "2026-03-10T15:04:00Z",
       failed: [{ repo: `${ORG}/docs-site`, title: "Dark mode for code blocks" }],
       failedCount: 1,
       upNext: [
