@@ -43,7 +43,7 @@ type Terminal struct {
 	MergeTyped time.Time `json:"mergeTyped,omitzero"`
 	// Worked is whether a review terminal's session was seen at work, or done with a turn, since it opened or since
 	// MergeTyped: until then its screen can look idle before its turn has begun. Idle is whether, after that, it was last seen idle:
-	// no prompt on its screen, and no background agents or shells still running.
+	// no prompt on its screen, and no background tasks (agents, shells, monitors) still running.
 	Worked bool `json:"worked,omitempty"`
 	Idle   bool `json:"idle,omitempty"`
 	// PluginDir is the plugin folder a review terminal's session runs with, kept while it is open.

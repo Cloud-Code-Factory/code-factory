@@ -127,11 +127,11 @@ func TestSignInOnAWorker(t *testing.T) {
 	if fi, err := os.Stat(filepath.Join(s.WorkerHome, ".claude-work")); err != nil || fi.Mode().Perm() != 0o700 {
 		t.Fatalf("the folder on the worker: %v %v, want it made 0700", fi, err)
 	}
-	if code, _, msg := postWorkerLogin(t, s, "/api/login/code", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work", "code": "good"}); code != http.StatusOK {
+	if code, _, msg := postWorkerLogin(t, s, "/api/login/code", map[string]string{"worker": "cf-test", "configDir": "~/.claude-work", "code": "good#code"}); code != http.StatusOK {
 		t.Fatalf("the code: %d %q", code, msg)
 	}
 	waitWorkerLogin(t, s, "cf-test", "~/.claude-work", "done")
-	if !slices.Contains(s.LoginCodes(), "good") {
+	if !slices.Contains(s.LoginCodes(), "good#code") {
 		t.Fatalf("the codes claude read: %v", s.LoginCodes())
 	}
 	// done comes after the worker's check: it shows at once. claude auth login left the folder's setup to do.

@@ -14,7 +14,7 @@
   cursor: none;
 }
 
-/* The theme chosen for this display (theme.ts), whatever its device has. Dark is palette.css's dark colours again: a test
+/* The theme chosen for every wall display (theme.ts), whatever its device has. Dark is palette.css's dark colours again: a test
    keeps the two the same. */
 :root[data-theme="light"] {
   color-scheme: light;

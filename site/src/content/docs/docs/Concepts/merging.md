@@ -189,7 +189,7 @@ A merge is stuck when the merge step can't get the pull request through the gate
 - the pull request isn't the one from the branch checked out in the job's worktree (the session switched branches, say);
 - the merge step stopped without saying it merged or got stuck, its pull request still open. The job's window shows where
   it stopped. One that is waiting on the checks or the Claude review in the background hasn't stopped: its window says
-  "· 2 shells still running" (or agents), and the job stays **merging** until it's done.
+  "· 2 shells still running" (or agents or monitors), and the job stays **merging** until it's done.
 
 The job then shows as **merge stuck** in **Needs you**, with the reason in one line. It keeps its session, so you can see
 what was tried, and holds no slot. A stuck merge counts as a [failed job](/docs/concepts/jobs/#failed-jobs), and two of

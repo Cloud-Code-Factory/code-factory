@@ -14,6 +14,7 @@ const NEW_TOKEN = "e".repeat(64);
 const summary = (more: Partial<Display> = {}): Display => ({
   answeredAt: "2026-03-10T14:30:00-05:00",
   dimmed: false,
+  theme: "device",
   page: "abc",
   needsYou: [], needsYouCount: 0,
   running: [], runningCount: 0,
@@ -589,10 +590,8 @@ describe("the wall display's theme", () => {
     expect(theme()).toBeNull();
   });
 
-  it("stays when an answer has none, and while the Mac can't be reached", async () => {
+  it("stays while the Mac can't be reached", async () => {
     await open({ theme: "dark" });
-    await next({});
-    expect(theme()).toBe("dark");
     answer = () => Promise.reject(new TypeError("network"));
     await pass(80_000);
     expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
@@ -624,7 +623,7 @@ describe("the wall display's theme", () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(off);
     await open({ theme: "dark" });
     expect(theme()).toBe("dark");
-    await next({});
+    await next({ theme: "dark" });
     expect(theme()).toBe("dark");
   });
 

@@ -768,6 +768,10 @@ export interface RemoteAccess {
    */
   nightHours?: config.NightHours;
   /**
+   * DisplayTheme is whether the wall displays are light, dark, or each as its device is: the Mac's console only.
+   */
+  displayTheme?: 'device' | 'light' | 'dark';
+  /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
   relay: RelayStatus;
@@ -784,6 +788,12 @@ export interface NightHoursEdit {
   on: boolean;
   from?: string;
   to?: string;
+}
+/**
+ * DisplayThemeEdit is POST /api/display-theme: the theme of every wall display.
+ */
+export interface DisplayThemeEdit {
+  theme: 'device' | 'light' | 'dark';
 }
 /**
  * The Relay level's states (RelayStatus.State).
@@ -938,11 +948,6 @@ export interface WorkerView {
    * once the display link was replaced or revoked. The Mac's console only; "" when there is none.
    */
   wallDisplay?: 'set-up' | 'unfinished' | 'old-link';
-  /**
-   * WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
-   * is no wall display.
-   */
-  wallDisplayTheme?: 'device' | 'light' | 'dark';
   /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
@@ -1134,10 +1139,9 @@ export interface Display {
    */
   dimmed: boolean;
   /**
-   * Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
-   * isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+   * Theme is whether to be light, dark, or as the device is, the same for every display (displaytheme.go).
    */
-  theme?: 'device' | 'light' | 'dark';
+  theme: 'device' | 'light' | 'dark';
   /**
    * Page names the built display page this Code Factory serves: a display left open loads itself again when it
    * changes, after an update.

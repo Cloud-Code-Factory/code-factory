@@ -42,11 +42,11 @@ export function Screen({ summary }: { summary: Summary }) {
     case "loading":
       return <Message title="Connecting to the Mac…" />;
     case "no-link":
-      return <Message title="Open the display link">Code Factory's console on the Mac shows it, in Settings › Remote access.</Message>;
+      return <Message title="Open the display link">Code Factory's console on the Mac shows it, in Settings › Wall display.</Message>;
     case "refused":
       return (
         <Message title="This display link no longer works">
-          Open a new one here: Code Factory's console on the Mac shows it, in Settings › Remote access.
+          Open a new one here: Code Factory's console on the Mac shows it, in Settings › Wall display.
         </Message>
       );
     case "away":

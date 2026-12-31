@@ -205,6 +205,7 @@ describe("Settings tabs", () => {
     ["/settings/repos", "Repos"],
     ["/settings/workers", "Workers"],
     ["/settings/remote", "Remote access"],
+    ["/settings/wall-display", "Wall display"],
     ["/settings/cloud", "Cloud"],
   ])("opens %s on its tab, %s", async (route, tab) => {
     installFakeApi(twoRepos);
@@ -215,34 +216,34 @@ describe("Settings tabs", () => {
   });
 
   it.each([
-    ["on a remote device while the Mac is signed out", remote({ level: "LAN", remote: true, terminal: false })],
-    ["while Code Factory Cloud has no address", remote({ cloudAvailable: false })],
-  ])("has no Cloud tab %s: its route opens the first", async (_, r) => {
+    ["on a remote device while the Mac is signed out", remote({ level: "LAN", remote: true, terminal: false }), "Remote access"],
+    ["while Code Factory Cloud has no address", remote({ cloudAvailable: false }), "Wall display"],
+  ])("has no Cloud tab %s: its route opens the first", async (_, r, last) => {
     const api = installFakeApi({ ...twoRepos, remote: r });
     const dialog = await open("/settings/cloud");
     expect(await within(dialog).findByRole("region", { name: "Accounts" })).toBeInTheDocument();
     await waitFor(() => expect(api.calls.some((c) => c.path === "/api/state")).toBe(true));
     await act(async () => {});
     expect(selected(dialog)).toHaveAccessibleName("Accounts");
-    expect(within(dialog).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access"]);
+    expect(within(dialog).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", ...new Set(["Remote access", last])]);
     fireEvent.keyDown(selected(dialog), { key: "End" });
-    expect(selected(dialog)).toHaveAccessibleName("Remote access");
+    expect(selected(dialog)).toHaveAccessibleName(last);
     expect(api.calls.some((c) => c.path.startsWith("/api/cloud"))).toBe(false);
   });
 
-  it("has a tablist of Accounts, Repos, Workers, Remote access and Cloud, each tab controlling the one panel", async () => {
+  it("has a tablist of Accounts, Repos, Workers, Remote access, Wall display and Cloud, each tab controlling the one panel", async () => {
     installFakeApi(twoRepos);
     const dialog = await open("/settings/workers");
     await within(dialog).findByRole("tab", { name: "Cloud" });
     const tabs = within(within(dialog).getByRole("tablist")).getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access", "Cloud"]);
+    expect(tabs.map((t) => t.textContent)).toEqual(["Accounts", "Repos", "Workers", "Remote access", "Wall display", "Cloud"]);
     const panels = within(dialog).getAllByRole("tabpanel");
     expect(panels).toHaveLength(1);
     const panel = panels[0]!;
     const workers = tabs[2]!;
     expect(workers).toHaveAttribute("aria-controls", panel.id);
     expect(panel).toHaveAttribute("aria-labelledby", workers.id);
-    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
+    expect(tabs.map((t) => t.tabIndex)).toEqual([-1, -1, 0, -1, -1, -1]);
     // Only the open tab's section is there.
     expect(await within(panel).findByRole("region", { name: "Workers" })).toBeInTheDocument();
     expect(within(dialog).queryByRole("region", { name: "Accounts" })).not.toBeInTheDocument();
@@ -314,7 +315,7 @@ describe("Settings tabs", () => {
     key("ArrowRight");
     expect(selected(dialog)).toHaveAccessibleName("Cloud");
     key("ArrowLeft");
-    expect(selected(dialog)).toHaveAccessibleName("Remote access");
+    expect(selected(dialog)).toHaveAccessibleName("Wall display");
     key("Home");
     expect(selected(dialog)).toHaveAccessibleName("Accounts");
     expect(within(tablist).getAllByRole("tab").filter((t) => t.tabIndex === 0)).toEqual([selected(dialog)]);
@@ -351,9 +352,12 @@ describe("Settings tabs", () => {
     expect(window.location.hash).toBe("#/settings/remote");
     await within(dialog).findByRole("tab", { name: "Cloud" });
     swipe(panel(), -80);
+    expect(window.location.hash).toBe("#/settings/wall-display");
+    swipe(panel(), -80);
     expect(window.location.hash).toBe("#/settings/cloud");
     swipe(panel(), -80); // the last tab: no wrap-around
     expect(window.location.hash).toBe("#/settings/cloud");
+    swipe(panel(), 80);
     swipe(panel(), 80);
     expect(window.location.hash).toBe("#/settings/remote");
     swipe(panel(), 30); // too short

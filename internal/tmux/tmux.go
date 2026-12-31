@@ -305,7 +305,7 @@ func (t *Tmux) PaneStateAgents(ctx context.Context, pane string) (state string, 
 	return state, agents, screen
 }
 
-// PaneStateServer reads pane: its state, whether background agents or shells are still running after the last turn,
+// PaneStateServer reads pane: its state, whether background tasks are still running after the last turn,
 // the screen it read, and the pid of the tmux server that answered (0 when none did).
 func (t *Tmux) PaneStateServer(ctx context.Context, pane string) (state string, agents bool, screen string, server int) {
 	if !IsPane(pane) {
@@ -337,7 +337,7 @@ func (t *Tmux) PaneStateServer(ctx context.Context, pane string) (state string, 
 // PaneRead is what one read of a pane found, as PaneStateServer gives it.
 type PaneRead struct {
 	State  string
-	Agents bool   // background agents or shells still run after the last turn
+	Agents bool   // background tasks (agents, shells, monitors) still run after the last turn
 	Screen string // "" when it couldn't be read, or the pane is dead
 	Server int    // the pid of the tmux server that answered; 0 when none did
 }
