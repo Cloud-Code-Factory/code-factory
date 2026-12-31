@@ -1,26 +1,15 @@
 import { type FormEvent, type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
-import { type CloudStatus, getRemoteAccess, type PendingElsewhere, proposeDisplayToken, sendDisplayLink, type RelayStatus, type RemoteAccess, type RemoteChange, type RemoteSettings, revokeDisplayToken, saveRemoteAccess } from "./api";
+import { type CloudStatus, type RelayStatus, type RemoteAccess, type RemoteSettings, saveRemoteAccess } from "./api";
 import { CopyButton } from "./CopyButton";
 import { Cost } from "./Cost";
 import { DOCS } from "./docs";
 import { Actions, CheckField, Field } from "./Field";
 import { Modal } from "./Modal";
-import { NightHours } from "./NightHours";
-import { errorMessage, PendingButton } from "./Pending";
+import { errorMessage } from "./Pending";
 import { Passkeys } from "./Remote";
+import { endText, hasLAN, INTERNET_FIELDS, RemotePending, useRemoteAccess } from "./RemotePending";
 import { SettingsTabLink } from "./SettingsTabLink";
-import { token } from "./token";
 import { TunnelIngress } from "./TunnelIngress";
-import { and } from "./WorkerProblems";
-
-const POLL_MS = 2000; // how often a pending change is checked on while it waits
-
-const levelLabels: Record<string, string> = { "": "Off", LAN: "LAN", Internet: "Internet", "LAN and Internet": "LAN + Internet", Relay: "Relay", "LAN and Relay": "LAN + Relay" };
-
-// hasLAN is whether level has the LAN level on: it sends the remote token over plain HTTP.
-function hasLAN(level: string): boolean {
-  return level === "LAN" || level === "LAN and Internet" || level === "LAN and Relay";
-}
 
 // isRelay is whether level turns the Relay level on (ADR 0012).
 function isRelay(level: string): boolean {
@@ -64,9 +53,6 @@ interface Form {
 
 const formOf = (v: RemoteAccess): Form => ({ settings: v.settings, ownCert: v.ownCert });
 
-// INTERNET_FIELDS are the settings that are the Internet level's alone.
-const INTERNET_FIELDS = ["hostname", "port", "listenPort", "certFile", "keyFile", "trustForwardedFor"] as const;
-
 function internetOf(s: RemoteSettings): Pick<RemoteSettings, (typeof INTERNET_FIELDS)[number]> {
   const { hostname, port, listenPort, certFile, keyFile, trustForwardedFor } = s;
   return { hostname, port, listenPort, certFile, keyFile, trustForwardedFor };
@@ -78,6 +64,20 @@ function adopt(form: Form | null, was: RemoteAccess | null, next: RemoteAccess):
   if (!form || !was || isInternet(next.settings.level)) return formOf(next);
   if (form.ownCert === was.ownCert && INTERNET_FIELDS.every((k) => form.settings[k] === was.settings[k])) return formOf(next);
   return { settings: { ...next.settings, ...internetOf(form.settings) }, ownCert: form.ownCert };
+}
+
+// follow is the form once the settings were read again with nothing saved here: what was edited stays, On this network and
+// From anywhere each on its own, and the rest is next's, was being the ones the form had before.
+function follow(form: Form, was: RemoteAccess, next: RemoteAccess): Form {
+  const merged = <T,>(edited: T, before: T, now: T) => (edited === before ? now : edited);
+  const levels = [form.settings.level, was.settings.level, next.settings.level] as const;
+  const [lan, lanWas, lanNow] = levels.map(hasLAN) as [boolean, boolean, boolean];
+  const [anywhere, anywhereWas, anywhereNow] = levels.map(anywhereOf) as [Anywhere, Anywhere, Anywhere];
+  const settings = { ...next.settings, level: levelOf(merged(lan, lanWas, lanNow), merged(anywhere, anywhereWas, anywhereNow)) };
+  const keep = <K extends keyof RemoteSettings>(k: K) => (settings[k] = merged(form.settings[k], was.settings[k], next.settings[k]));
+  INTERNET_FIELDS.forEach(keep);
+  keep("allowTerminal");
+  return { settings, ownCert: merged(form.ownCert, was.ownCert, next.ownCert) };
 }
 
 // advancedSet is whether v has something under Advanced that isn't its default, or that needs changing.
@@ -143,149 +143,6 @@ function RelayLevel({ view }: { view: RemoteAccess }) {
   );
 }
 
-// LAN_TERMINAL_WARNING is the confirmation's line for a change that leaves the LAN level on with the live terminal
-// allowed, as the menu bar and the CLI show it.
-const LAN_TERMINAL_WARNING =
-  "The LAN level sends the remote token unencrypted: anyone on the network who takes the remote token gets a shell on the Mac.";
-
-// isChange is whether a pending change says what it changes: on this machine's console, never on a remote device.
-function isChange(p: RemoteChange | PendingElsewhere): p is RemoteChange {
-  return "id" in p;
-}
-
-// listenName is the port the Internet level listens on, as the confirmation lists it.
-function listenName(s: RemoteSettings): string {
-  return s.listenPort && s.listenPort !== s.port ? String(s.listenPort) : `${s.port} (the same)`;
-}
-
-// DISPLAY_CHANGES say what a change to the display token does, as the menu bar and the CLI ask to confirm it.
-const DISPLAY_CHANGES = {
-  create: "Create a display token, which opens the wall display and nothing else.",
-  replace: "Replace the display token: every wall display stops until it is opened with the new display link.",
-};
-const DISPLAY_SHOWS =
-  "A wall display shows what Code Factory is doing, private repos' titles included, to anyone who sees the screen. The LAN level sends the token and the titles unencrypted. It can't change anything.";
-
-// WallDisplay is the wall display's part of Remote access settings, on the Mac's console only: its display link, on a
-// page of the Mac's own, and the display token's making, replacing and revoking. It works only while the LAN level is
-// on (lan). change makes a call and reads the settings again.
-// old are the workers whose wall display has a link from before this one, nightHours the ones saved, and reload reads the
-// settings again.
-function WallDisplay({
-  lan,
-  made,
-  madeAt,
-  old,
-  nightHours,
-  busy,
-  change,
-  reload,
-}: {
-  lan: boolean;
-  made: boolean;
-  madeAt?: string; // when the display link there now was made
-  old: string[];
-  nightHours: RemoteAccess["nightHours"];
-  busy: boolean;
-  change: (what: "propose" | "revoke") => void;
-  reload: () => Promise<void>;
-}) {
-  return (
-    <section aria-labelledby="settings-display" className="wall-display">
-      <h4 id="settings-display">Wall display</h4>
-      <p className="field-hint">
-        A screen on this network that shows what needs you, what is running and what is up next, and can't change anything.{" "}
-        <a href={`${DOCS}wall-display/`} target="_blank" rel="noopener noreferrer">
-          Learn more about the wall display
-        </a>
-      </p>
-      <p className="field-hint">
-        A Raspberry Pi with a screen that is a worker can show it: <SettingsTabLink tab="workers">set it up in its row under Workers</SettingsTabLink>.
-      </p>
-      {!lan && <p>It needs On this network: turn that on and save it first.</p>}
-      {lan && made && (
-        <p>
-          <a href={`/display-link?token=${token() ?? ""}`} target="_blank" rel="noopener noreferrer">
-            Show the display link and its QR code
-          </a>
-        </p>
-      )}
-      {(lan || made) && (
-        <Actions>
-          {lan && (
-            <button type="button" disabled={busy} onClick={() => change("propose")}>
-              {made ? "Replace the display link" : "Create a display link"}
-            </button>
-          )}
-          {made && (
-            <button type="button" disabled={busy} onClick={() => change("revoke")}>
-              Revoke the display link
-            </button>
-          )}
-        </Actions>
-      )}
-      {/* What was sent is said of this link only, not of one made since. */}
-      <OldDisplays key={madeAt ?? ""} old={old} reload={reload} />
-      {(lan || nightHours) && <NightHours hours={nightHours} reload={reload} />}
-    </section>
-  );
-}
-
-// OldDisplays offers to send the new display link to the workers whose wall display has an old one, and names those it
-// couldn't be sent to, and why.
-function OldDisplays({ old, reload }: { old: string[]; reload: () => Promise<void> }) {
-  const [sent, setSent] = useState<Awaited<ReturnType<typeof sendDisplayLink>> | null>(null);
-  const send = async () => {
-    setSent(null);
-    setSent(await sendDisplayLink());
-    await reload();
-  };
-  return (
-    <>
-      {old.length > 0 && (
-        <div role="group" aria-label="Send the new display link">
-          <p>
-            {old.length === 1 ? "The wall display" : "The wall displays"} on {and(old)} still {old.length === 1 ? "has" : "have"} the old display link.
-          </p>
-          <PendingButton busyLabel="Sending…" onClick={send}>
-            {`Send the new link to ${and(old)}`}
-          </PendingButton>
-        </div>
-      )}
-      {sent && sent.sent.length > 0 && <p role="status">Sent to {and(sent.sent)}.</p>}
-      {sent && sent.failed.length > 0 && (
-        <ul role="alert" className="plain">
-          {sent.failed.map((f) => (
-            <li key={f.worker}>
-              Not sent to {f.worker}: {f.error}
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
-}
-
-// changeLines are a pending change's settings that change, as the menu bar's confirmation lists them.
-function changeLines(c: RemoteChange): string[] {
-  if (c.display) return [DISPLAY_CHANGES[c.display]];
-  const out: string[] = [];
-  const line = (what: string, from: string, to: string) => {
-    if (from !== to) out.push(`${what}: ${from} → ${to}`);
-  };
-  const cert = (s: RemoteSettings) => (s.certFile ? `${s.certFile} and ${s.keyFile}` : s.trustForwardedFor ? "made by Code Factory" : "Let's Encrypt");
-  const allowed = (b: boolean) => (b ? "allowed" : "not allowed");
-  const trusted = (b: boolean) => (b ? "trusted" : "not trusted");
-  line("Level", levelLabels[c.from.level] ?? c.from.level, levelLabels[c.to.level] ?? c.to.level);
-  line("Internet hostname", c.from.hostname || "(none)", c.to.hostname || "(none)");
-  line("Port", String(c.from.port), String(c.to.port));
-  line("Port on the Mac", listenName(c.from), listenName(c.to));
-  line("Certificate", cert(c.from), cert(c.to));
-  line("Live terminal from other devices", allowed(c.from.allowTerminal), allowed(c.to.allowTerminal));
-  line("Client address from X-Forwarded-For", trusted(c.from.trustForwardedFor), trusted(c.to.trustForwardedFor));
-  return out;
-}
-
 // Choice is one of From anywhere's: its radio button, what it costs, a line of help, and while it is chosen its own
 // fields.
 function Choice({ name, cost, help, checked, disabled, onChoose, children }: {
@@ -323,21 +180,22 @@ function Choice({ name, cost, help, checked, disabled, onChoose, children }: {
 // the console, how to open it from anywhere, each choice with only its own fields, and the live terminal. Only this
 // machine's console edits them; a remote device sees them read-only. Saving a change that narrows access applies it; any
 // other waits for this machine to confirm it in the menu bar or with `code-factory remote confirm`, which this section
-// watches for. mac: the page is the Mac's own console, where cloud (the Code Factory Cloud account's status, which
+// watches for (useRemoteAccess). mac: the page is the Mac's own console, where cloud (the Code Factory Cloud account's status, which
 // Settings keeps; cloudProblem is why it couldn't be read) says whether Relay can be chosen. cloudAvailable: Code Factory
 // Cloud has an address; without one, Relay isn't listed (unless it is on already) and nothing is called paid.
 export function RemoteAccessSettings({
+  shown = true,
   mac = false,
   cloud: macCloud = null,
   cloudProblem = "",
   cloudAvailable,
 }: {
+  shown?: boolean; // its tab is the open one
   mac?: boolean;
   cloud?: CloudStatus | null;
   cloudProblem?: string;
   cloudAvailable: boolean;
 }) {
-  const [view, setView] = useState<RemoteAccess | null>(null);
   const [form, setForm] = useState<Form | null>(null);
   const [advanced, setAdvanced] = useState(false);
   const [problem, setProblem] = useState("");
@@ -345,35 +203,41 @@ export function RemoteAccessSettings({
   const [warned, setWarned] = useState("");
   const [saving, setSaving] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
-  const waitingFor = useRef<RemoteChange | null>(null);
-  const madeBefore = useRef<string | undefined>(undefined); // displayTokenMade while a change to the display token waits
   const adopted = useRef<RemoteAccess | null>(null); // the settings the form last started from
   const lanHint = useId();
 
-  const load = useCallback(async (reset: boolean) => {
-    const v = await getRemoteAccess();
-    setView(v);
-    const take = () => {
-      const was = adopted.current;
-      adopted.current = v;
-      setForm((f) => adopt(f, was, v));
-      if (advancedSet(v)) setAdvanced(true);
-    };
-    if (reset) take();
-    const waited = waitingFor.current;
-    const now = v.pending && isChange(v.pending) ? v.pending.id : undefined;
-    if (waited && now !== waited.id) {
-      waitingFor.current = null;
-      const s = v.settings;
-      const confirmed = waited.display ? v.displayTokenMade !== undefined && v.displayTokenMade !== madeBefore.current : s.level === waited.to.level && s.allowTerminal === waited.to.allowTerminal && INTERNET_FIELDS.every((k) => s[k] === waited.to[k]);
-      setNote(confirmed ? (waited.display ? "Confirmed on the Mac: the display link is ready." : "Confirmed on the Mac: applied.") : "Not confirmed (declined, replaced or lapsed): nothing changed.");
-      if (!reset) take();
-    }
+  const take = useCallback((v: RemoteAccess) => {
+    const was = adopted.current;
+    adopted.current = v;
+    setForm((f) => adopt(f, was, v));
+    if (advancedSet(v)) setAdvanced(true);
   }, []);
+  const { view, read } = useRemoteAccess((change, confirmed, v) => {
+    // How a change to the display link ended is Wall display's to say. Only that it was made is said here too: one that
+    // wasn't may have gone with the link, revoked there.
+    if (confirmed || !change.display) setNote(endText(change, confirmed));
+    if (!change.display) take(v); // the display link changes no setting here: what is typed stays
+  });
+  const load = useCallback(
+    async (reset: boolean) => {
+      const v = await read();
+      if (reset) take(v);
+    },
+    [read, take],
+  );
 
+  // Read again each time its tab is shown, as Wall display and the menu bar change some of it; what is edited here stays.
   useEffect(() => {
-    load(true).catch((err: unknown) => setProblem(errorMessage(err)));
-  }, [load]);
+    if (!shown) return;
+    const again = async () => {
+      const v = await read();
+      const was = adopted.current;
+      if (!was) return take(v);
+      adopted.current = v;
+      setForm((f) => f && follow(f, was, v));
+    };
+    again().catch((err: unknown) => setProblem(errorMessage(err)));
+  }, [shown, read, take]);
   // Signing out on the Cloud tab turns the Relay level off on the server (and a sign-in may change what is offered): the
   // settings are read again when the signed-in state changes, not only on opening.
   const signedIn = macCloud?.signedIn;
@@ -385,15 +249,6 @@ export function RemoteAccessSettings({
     load(true).catch((err: unknown) => setProblem(errorMessage(err)));
   }, [signedIn, load]);
   const pending = view?.pending ?? null;
-  useEffect(() => {
-    if (!pending) return;
-    if (isChange(pending)) {
-      if (waitingFor.current?.id !== pending.id) madeBefore.current = view?.displayTokenMade;
-      waitingFor.current = pending;
-    }
-    const t = setInterval(() => load(false).catch(() => {}), POLL_MS);
-    return () => clearInterval(t);
-  }, [pending, view?.displayTokenMade, load]);
 
   if (!view || !form) {
     return (
@@ -458,25 +313,6 @@ export function RemoteAccessSettings({
       } else {
         await load(false);
       }
-    } catch (err: unknown) {
-      setProblem(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-  const changeDisplay = async (what: "propose" | "revoke") => {
-    setProblem("");
-    setNote("");
-    setSaving(true);
-    try {
-      if (what === "propose") {
-        await proposeDisplayToken();
-      } else {
-        await revokeDisplayToken();
-        if (waitingFor.current?.display) waitingFor.current = null; // the revoke dropped it
-        setNote("Revoked: wall displays no longer work with the display link.");
-      }
-      await load(false);
     } catch (err: unknown) {
       setProblem(errorMessage(err));
     } finally {
@@ -614,26 +450,7 @@ export function RemoteAccessSettings({
         {view.error && <p role="alert">A level of remote access didn't start: {view.error}</p>}
         {view.notice && <p role="alert">Remote access is on, but {view.notice}.</p>}
         {problem && <p role="alert">{problem}</p>}
-        {pending && (
-          <div role="status" className="remote-pending">
-            <p>
-              <b>Waiting for confirmation in the menu bar or the CLI</b>
-            </p>
-            <p>Confirm it in the menu bar's dialog, or run code-factory remote confirm. It lapses after 5 minutes.</p>
-            {isChange(pending) && (
-              <>
-                <ul>
-                  {changeLines(pending).map((l) => (
-                    <li key={l}>{l}</li>
-                  ))}
-                </ul>
-                {pending.passkeyWarning && <p>{pending.passkeyWarning}.</p>}
-                {pending.display && <p>{DISPLAY_SHOWS}</p>}
-                {!pending.display && hasLAN(pending.to.level) && pending.to.allowTerminal && <p>{LAN_TERMINAL_WARNING}</p>}
-              </>
-            )}
-          </div>
-        )}
+        {pending && <RemotePending pending={pending} />}
         {!pending && note && <p role="status">{note}</p>}
         {!ro && (
           <Actions>
@@ -648,7 +465,11 @@ export function RemoteAccessSettings({
           </Actions>
         )}
       </form>
-      {mac && !ro && <WallDisplay lan={hasLAN(cur.level)} made={view.displayTokenMade !== undefined} madeAt={view.displayTokenMade} old={view.oldDisplays ?? []} nightHours={view.nightHours} busy={saving} change={changeDisplay} reload={() => load(false)} />}
+      {mac && !ro && (
+        <p>
+          The wall display uses On this network. <SettingsTabLink tab="wall-display">Open Wall display</SettingsTabLink>
+        </p>
+      )}
       <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
         <Passkeys cloudAvailable={cloudAvailable} onClose={() => setPasskeys(false)} />
       </Modal>

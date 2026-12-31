@@ -62,7 +62,7 @@ func (s *Server) listWorkers(w http.ResponseWriter, r *http.Request) {
 			wv.AfterJobs = workers.AfterJobs(s.Jobs.Store, wk)
 		}
 		if local {
-			wv.WallDisplay, wv.WallDisplayTheme = s.wallDisplayOf(wk), wallDisplayThemeOf(wk)
+			wv.WallDisplay = s.wallDisplayOf(wk)
 		}
 		setup := s.setupOf(wk, wv.Readiness, !local)
 		wv.Setup, wv.CanFinish = setup.Steps(), wk.SettingUp && setup.Ready()

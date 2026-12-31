@@ -40,8 +40,8 @@ its jobs, then:
 
 - **Sessions at once** and **Implementers at once**, its [capacity](/docs/add-a-worker/#capacity),
   with one **Save**, which shows once you change either. The **?** beside each says what it means.
-- **Wall display**, on a Linux worker of your own, shows what Code Factory is doing on the worker's screen: see [On a worker,
-  from Settings](/docs/wall-display/#on-a-worker-from-settings).
+- On a Linux worker of your own, whether it has a [wall display](/docs/wall-display/#on-a-worker-from-settings), with a link to
+  **Settings › Wall display**, where you set one up.
 - **Check again** runs the readiness check now.
 - **Remove**, apart from the rest, takes the worker out, after asking you to confirm. You can add the machine again
   later. It is refused while the worker still has live jobs or open terminals, naming them: stop or finish the jobs and close the terminals first. It is refused while a job or

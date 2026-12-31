@@ -616,106 +616,65 @@ describe("Remote access settings", () => {
 });
 
 describe("the wall display in Remote access settings", () => {
-  const lanOn = (api: FakeApi, displayTokenMade?: string) => {
-    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }), displayTokenMade };
-  };
-  const display = (section: HTMLElement) => within(section).getByRole("region", { name: "Wall display" });
-  const press = (section: HTMLElement, name: string) => fireEvent.click(within(display(section)).getByRole("button", { name }));
-  const poll = () => act(() => new Promise((r) => setTimeout(r, 2100)));
-
-  it("needs the LAN level, though a token there can still be revoked", async () => {
+  it("is a line and a link to its own tab, with no controls, and nothing on a remote device", async () => {
     const api = installFakeApi(noRepos);
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }), displayTokenMade: "2026-12-18T12:00:00Z", nightHours: { from: "22:00", to: "07:00" }, oldDisplays: ["pi"] };
     let section = await openRemoteSettings();
-    expect(display(section)).toHaveTextContent("It needs On this network: turn that on and save it first.");
-    expect(within(display(section)).queryByRole("button")).not.toBeInTheDocument();
-    expect(within(display(section)).queryByRole("switch")).not.toBeInTheDocument();
+    expect(section).toHaveTextContent("The wall display uses On this network. Open Wall display");
+    expect(within(section).queryByRole("button", { name: /display link|new link/ })).not.toBeInTheDocument();
+    expect(within(section).queryByRole("switch", { name: "Night hours" })).not.toBeInTheDocument();
+    fireEvent.click(within(section).getByRole("link", { name: "Open Wall display" }));
+    expect(window.location.hash).toBe("#/settings/wall-display");
+    expect(await screen.findByRole("region", { name: "Wall display" })).toBeVisible();
     cleanup();
-    api.remoteAccess = { ...api.remoteAccess, displayTokenMade: "2026-12-18T12:00:00Z" };
+
+    installFakeApi(state({ accounts: [], remote: remoteOf({ level: "LAN", remote: true }) })).remoteAccess = { ...api.remoteAccess, canEdit: false };
     section = await openRemoteSettings();
-    expect(within(display(section)).getAllByRole("button").map((b) => b.textContent)).toEqual(["Revoke the display link"]);
-    expect(within(display(section)).queryByRole("link", { name: /Show the display link/ })).not.toBeInTheDocument();
+    expect(section).not.toHaveTextContent("wall display");
   });
 
-  it("sends the new link to the workers that have an old one, and names one it couldn't reach", async () => {
+  it("follows a change made elsewhere on return to the tab, keeping only what was edited here", async () => {
     const api = installFakeApi(noRepos);
-    lanOn(api, "2026-12-18T12:00:00Z");
-    api.remoteAccess = { ...api.remoteAccess, oldDisplays: ["pi", "shelf"] };
-    api.displayLinksSent = { sent: ["pi"], failed: [{ worker: "shelf", error: "No route to host" }] };
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }) };
     const section = await openRemoteSettings();
-    press(section, "Send the new link to pi and shelf");
-    expect(await within(section).findByText("Not sent to shelf: No route to host")).toBeVisible();
-    expect(within(section).getByText("Sent to pi.")).toBeVisible();
-    expect(await within(section).findByRole("button", { name: "Send the new link to shelf" })).toBeVisible();
-    // What was sent was the link before: once that is revoked too, it isn't said any more.
-    press(section, "Revoke the display link");
-    await waitFor(() => expect(within(section).queryByText("Sent to pi.")).not.toBeInTheDocument());
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "cf.example.net");
+    fireEvent.click(screen.getByRole("tab", { name: "Wall display" }));
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf() }; // On this network turned off in the menu bar
+    fireEvent.click(screen.getByRole("tab", { name: "Remote access" }));
+    await waitFor(() => expect(network(section)).not.toBeChecked());
+    expect(choice(section, "Your own hostname")).toBeChecked();
+    expect(within(section).getByLabelText("Hostname")).toHaveValue("cf.example.net");
   });
 
-  it("creates the display link once the Mac confirms it, and then opens its page", async () => {
+  it("doesn't say nothing changed when the display link was revoked while its replacement waited", async () => {
     const api = installFakeApi(noRepos);
-    lanOn(api);
+    api.remoteAccess = {
+      ...api.remoteAccess,
+      settings: settingsOf({ level: "LAN" }),
+      displayTokenMade: "2026-12-18T12:00:00Z",
+      pending: { id: "c1", from: settingsOf({ level: "LAN" }), to: settingsOf({ level: "LAN" }), display: "replace" },
+    };
     const section = await openRemoteSettings();
-    expect(within(section).getByRole("link", { name: "Learn more about the wall display" })).toHaveAttribute("href", "https://codefactory.cloud/docs/wall-display/");
-    press(section, "Create a display link");
-    const waiting = await within(section).findByRole("status");
-    expect(waiting).toHaveTextContent(/Waiting for confirmation/);
-    expect(waiting).toHaveTextContent(/Create a display token.*private repos' titles included.*unencrypted/);
-    expect(within(section).queryByRole("link", { name: /Show the display link/ })).not.toBeInTheDocument();
-    api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: "2026-12-18T12:00:00Z" };
-    await poll();
-    expect(await within(section).findByText("Confirmed on the Mac: the display link is ready.")).toBeInTheDocument();
-    expect(within(section).getByRole("link", { name: /Show the display link/ })).toHaveAttribute("href", `/display-link?token=${FAKE_TOKEN}`);
-  });
-
-  it("says a replacement that was declined changed nothing", async () => {
-    const api = installFakeApi(noRepos);
-    lanOn(api, "2026-12-18T12:00:00Z");
-    const section = await openRemoteSettings();
-    press(section, "Replace the display link");
-    expect(await within(section).findByRole("status")).toHaveTextContent(/every wall display stops/);
-    api.remoteAccess = { ...api.remoteAccess, pending: null };
-    await poll();
-    expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
-  });
-
-  it("revokes at once, a waiting replacement with it", async () => {
-    const api = installFakeApi(noRepos);
-    lanOn(api, "2026-12-18T12:00:00Z");
-    const section = await openRemoteSettings();
-    press(section, "Replace the display link");
-    await within(section).findByText(/Waiting for confirmation/);
-    press(section, "Revoke the display link");
-    expect(await within(section).findByText(/^Revoked:/)).toBeInTheDocument();
-    expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument();
-    expect(within(display(section)).getByRole("button", { name: "Create a display link" })).toBeInTheDocument();
-    expect(api.calls.at(-2)).toMatchObject({ method: "POST", path: "/api/display-token/revoke" });
-  });
-
-  it("doesn't say a replacement was confirmed when another tab revoked the link", async () => {
-    const api = installFakeApi(noRepos);
-    lanOn(api, "2026-12-18T12:00:00Z");
-    const section = await openRemoteSettings();
-    press(section, "Replace the display link");
     await within(section).findByText(/Waiting for confirmation/);
     api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: undefined };
-    await poll();
-    expect(await within(section).findByText(/Not confirmed/)).toBeInTheDocument();
+    await waitFor(() => expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument(), { timeout: 4000 });
+    expect(within(section).queryByText(/Not confirmed/)).not.toBeInTheDocument();
   });
 
-  it("has the night hours, which turn on without a confirmation", async () => {
+  it("shows a change to the display link that waits, and what is typed stays when that ends", async () => {
     const api = installFakeApi(noRepos);
-    lanOn(api);
+    api.remoteAccess = { ...api.remoteAccess, settings: settingsOf({ level: "LAN" }) };
     const section = await openRemoteSettings();
-    fireEvent.click(within(display(section)).getByRole("switch", { name: "Night hours" }));
-    expect(await within(display(section)).findByLabelText("From")).toHaveValue("22:00");
-    expect(within(section).queryByText(/Waiting for confirmation/)).not.toBeInTheDocument();
-  });
-
-  it("isn't there on a remote device", async () => {
-    const api = installFakeApi(state({ accounts: [], remote: remoteOf({ level: "LAN", remote: true }) }));
-    lanOn(api);
-    api.remoteAccess = { ...api.remoteAccess, canEdit: false };
-    const section = await openRemoteSettings();
-    expect(within(section).queryByRole("region", { name: "Wall display" })).not.toBeInTheDocument();
+    pick(section, "Your own hostname");
+    type(section, "Hostname", "half.example.net");
+    fireEvent.click(within(section).getByRole("link", { name: "Open Wall display" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Create a display link" }));
+    await screen.findByText(/Waiting for confirmation/);
+    fireEvent.click(screen.getByRole("tab", { name: "Remote access" }));
+    expect(await within(section).findByText(/Create a display token/)).toBeVisible();
+    api.remoteAccess = { ...api.remoteAccess, pending: null, displayTokenMade: "2026-12-18T12:00:00Z" };
+    expect(await within(section).findByText("Confirmed on the Mac: the display link is ready.", undefined, { timeout: 4000 })).toBeVisible();
+    expect(within(section).getByLabelText("Hostname")).toHaveValue("half.example.net");
   });
 });

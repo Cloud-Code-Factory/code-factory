@@ -46,7 +46,7 @@ func (g *Guard) Admit(r *http.Request) (int, string) {
 			return 0, ""
 		}
 		if r.URL.Path == "/display-link" {
-			return http.StatusUnauthorized, "no token, or the wrong one: open the display link from the console's Settings › Remote access"
+			return http.StatusUnauthorized, "no token, or the wrong one: open the display link from the console's Settings › Wall display"
 		}
 		return http.StatusUnauthorized, "no token, or the wrong one: open the remote link from the console's Remote chip"
 	}

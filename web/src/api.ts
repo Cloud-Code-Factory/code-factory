@@ -210,6 +210,14 @@ export async function saveNightHours(edit: server.NightHoursEdit): Promise<void>
   await call("/api/night-hours", { method: "POST", body: JSON.stringify(edit) });
 }
 
+// DisplayTheme is whether the wall displays are light, dark, or each as its device is.
+export type DisplayTheme = server.DisplayThemeEdit["theme"];
+
+// saveDisplayTheme sets the theme of every wall display, at once: each follows with its next read.
+export async function saveDisplayTheme(theme: DisplayTheme): Promise<void> {
+  await call("/api/display-theme", { method: "POST", body: JSON.stringify({ theme } satisfies server.DisplayThemeEdit) });
+}
+
 // The Mac's Cloud tab in Settings: the account this Mac is signed in to, a sign-in with GitHub's device flow
 // (its code and page, then polled here until it ends), and sign out. Never on a remote device.
 export async function getCloud(): Promise<CloudStatus> {
@@ -612,17 +620,9 @@ export async function checkDisplay(alias: string): Promise<DisplayCheck> {
 
 // startDisplay runs the plan with this ID, which sets the worker's wall display up or removes it, or rejoins the run under
 // way there. The server refuses a plan the machine changed under.
-// theme is a set-up's, the one there is when left out; unsaved is why it wasn't saved, though the run goes on.
-export async function startDisplay(alias: string, plan: string, choice: "set-up" | "remove", theme?: DisplayTheme): Promise<{ install: Install; unsaved?: string }> {
-  return call("/api/worker/display", { method: "POST", body: JSON.stringify({ alias, plan, choice, theme }) });
-}
-
-// DisplayTheme is whether a worker's wall display is light, dark, or as its device is.
-export type DisplayTheme = NonNullable<server.WorkerView["wallDisplayTheme"]>;
-
-// setDisplayTheme sets the theme of the worker's wall display, which the screen follows within seconds: nothing runs there.
-export async function setDisplayTheme(alias: string, theme: DisplayTheme): Promise<void> {
-  await call("/api/worker/display/theme", { method: "POST", body: JSON.stringify({ alias, theme }) });
+export async function startDisplay(alias: string, plan: string, choice: "set-up" | "remove"): Promise<Install> {
+  const r = await call<{ install: Install }>("/api/worker/display", { method: "POST", body: JSON.stringify({ alias, plan, choice }) });
+  return r.install;
 }
 
 // getDisplay is the last run on the worker's wall display as it stands now, and the plan that removes the display.

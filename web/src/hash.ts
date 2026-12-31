@@ -70,8 +70,8 @@ export function goDesktop(replace = false): void {
 
 // SettingsTab is one of the Settings modal's tabs, in their order; its route is #/settings/<tab>. remote, cloud and
 // workers are the menu bar's and the site's links, so their slugs stay. Settings leaves cloud out where there is no
-// Cloud tab, and opens the first in its place.
-export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote", "cloud"] as const;
+// Cloud tab, and wall-display on a remote device, and opens the first in its place.
+export const SETTINGS_TABS = ["accounts", "repos", "workers", "remote", "wall-display", "cloud"] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];
 
 // parseSettings is the Settings tab the address opens, or null when Settings is shut: #/settings and an unknown tab

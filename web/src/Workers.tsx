@@ -25,7 +25,7 @@ import { loadText, MachinePanel, MachineRow, platformText, READY, stepName, work
 import { opensTheMac } from "./hash";
 import type { MachineKind } from "./machineKinds";
 import { errorMessage, PendingButton, usePending } from "./Pending";
-import { WorkerDisplay } from "./WorkerDisplay";
+import { SettingsTabLink } from "./SettingsTabLink";
 import { SetupChecklist, type StepName } from "./SetupChecklist";
 import { WorkerReadiness } from "./WorkerReadiness";
 import { WORKERS_DOCS } from "./workersDocs";
@@ -46,8 +46,9 @@ type Act = (at: string, what: () => Promise<unknown>, done: string, doneAt?: str
 // WorkersSettings is the Settings modal's Workers section (ADR 0007): one list of machines, the Mac first and then the
 // workers, a line each, whose details open under it, one machine at a time. Add a machine opens the add form in the same
 // kind of place, at the end of the list, where the new machine's line will be. Only the Mac's console adds, checks,
-// changes or removes a machine; a remote device sees them read-only.
-export function WorkersSettings() {
+// changes or removes a machine; a remote device sees them read-only. shown: its tab is the open one. onRemoveDisplay opens
+// a worker's wall display in the Wall display tab, at the commands that remove it.
+export function WorkersSettings({ shown = true, onRemoveDisplay }: { shown?: boolean; onRemoveDisplay: (alias: string) => void }) {
   const [view, setView] = useState<Workers | null>(null);
   const [open, setOpen] = useState<string | null>(() => (opensTheMac(window.location.hash) ? MAC : null)); // the one place that is open
   const [focused, setFocused] = useState<string | null>(null); // the machine whose line takes the focus: added, or linked to, here last
@@ -70,9 +71,10 @@ export function WorkersSettings() {
     setView(v);
     return v;
   }, []);
+  // Read again each time its tab is shown: Wall display changes some of it.
   useEffect(() => {
-    load().catch((err: unknown) => setSaid({ at: LIST, problem: errorMessage(err) }));
-  }, [load]);
+    if (shown) load().catch((err: unknown) => setSaid({ at: LIST, problem: errorMessage(err) }));
+  }, [shown, load]);
 
   // A cloud worker being made or checked: its line follows it until its readiness is in.
   const busy = view?.workers.some((w) => w.state === "creating" || w.state === "checking") ?? false;
@@ -207,7 +209,7 @@ export function WorkersSettings() {
               takesFocus={focused === place}
               onToggle={() => toggle(place)}
             >
-              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} macUncapped={view.machineSessionsAtOnce === 0} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} />
+              <WorkerDetails worker={w} repos={view.repos} present={["mac", ...view.workers.map((x): MachineKind => (x.cloud ? "cloud-workers" : "my-workers"))]} macUncapped={view.machineSessionsAtOnce === 0} readOnly={readOnly} act={act} reload={load} onRemove={() => remove(w.alias)} onRemoveDisplay={() => onRemoveDisplay(w.alias)} />
               {says(place)}
             </MachineRow>
           );
@@ -271,6 +273,7 @@ function WorkerDetails({
   act,
   reload,
   onRemove,
+  onRemoveDisplay,
 }: {
   worker: Worker;
   repos: WorkerRepo[];
@@ -280,6 +283,7 @@ function WorkerDetails({
   act: Act;
   reload: () => Promise<unknown>;
   onRemove: () => Promise<void>;
+  onRemoveDisplay: () => void;
 }) {
   const { alias } = worker;
   const at = workerPlace(alias);
@@ -288,7 +292,6 @@ function WorkerDetails({
   const [asked, setAsked] = useState<typeof question | null>(null); // the question Remove opened
   if (asked && asked !== question) setAsked(null); // its display came or went: the other question waits for a press of its own
   const asking = asked === question;
-  const [removeDisplay, setRemoveDisplay] = useState(false); // its display is to go first: WorkerDisplay shows how, once
   const implementers = useRef<HTMLInputElement>(null);
   const removeButton = useRef<HTMLButtonElement>(null);
   const keep = () => {
@@ -373,7 +376,9 @@ function WorkerDetails({
           )}
           {numbers}
           {!readOnly && !worker.cloud && (worker.wallDisplay || worker.readiness?.os === "linux") && (
-            <WorkerDisplay worker={worker} reload={reload} askRemove={removeDisplay} onAsked={() => setRemoveDisplay(false)} />
+            <p>
+              {worker.wallDisplay ? "It has a wall display." : "It has no wall display."} <SettingsTabLink tab="wall-display">Open Wall display</SettingsTabLink>
+            </p>
           )}
         </>
       )}
@@ -410,7 +415,7 @@ function WorkerDetails({
             showing the wall display, and its file with the display token stays.
           </p>
           <div className="capacity-actions">
-            <button type="button" onClick={() => (setAsked(null), setRepairing(null), setRemoveDisplay(true))}>
+            <button type="button" onClick={() => (setAsked(null), onRemoveDisplay())}>
               Remove the wall display first
             </button>
             <PendingButton className="danger" busyLabel="Removing…" onClick={onRemove}>
