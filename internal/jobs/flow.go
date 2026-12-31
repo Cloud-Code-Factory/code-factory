@@ -19,7 +19,8 @@ package jobs
 //   - after the merge step, what GitHub says of it decides: merged releases the claims, kills the window and removes the
 //     worktree when nothing in it is unsaved (merged); anything else is a stuck merge (merge-stuck, in Needs you,
 //     with the MERGE STUCK reason the merge skill ends on), a failed job that keeps its session for you;
-//   - a session that isn't responding, with nothing typed: the step is taken again once it responds (stepWaits);
+//   - a session that isn't responding, with nothing typed, or a read that GitHub's rate limit stops: the step is taken again
+//     once the session responds and GitHub may be asked (stepWaits);
 //   - anything that stops the flow and is no prompt (the pull request can't be read, tmux won't type): stalled, in
 //     Needs you with why, without its slot.
 //
@@ -91,6 +92,9 @@ func (m *Manager) turnEnded(ctx context.Context, id string) {
 		return
 	}
 	pr, branches, err := m.jobPR(ctx, repo.Name, &j)
+	if m.stepWaits(j, err) {
+		return
+	}
 	if err != nil {
 		m.wait(ctx, j, state.Stalled, "couldn't read its pull request: "+err.Error())
 		return
@@ -239,11 +243,12 @@ func (m *Manager) typeStepFrom(ctx context.Context, from state.Status, j state.J
 	})
 }
 
-// stepWaits is whether err says that job j's session wasn't responding, with nothing typed: its next step then waits until
-// the screen check reads its screen again (stepAgain), and j keeps its status.
+// stepWaits is whether err says that job j's session wasn't responding, with nothing typed, or that GitHub limits requests:
+// its next step then waits, and j keeps its status. Each check that reads its screen idle tries the step again (stepAgain):
+// while GitHub still can't be asked that sends nothing, and it waits on. The wait is saved, so a restart doesn't lose it.
 func (m *Manager) stepWaits(j state.Job, err error) bool {
 	var n tmux.NotResponding
-	if !errors.As(err, &n) || n.Typed {
+	if (!errors.As(err, &n) || n.Typed) && !github.IsRateLimit(err) {
 		return false
 	}
 	if _, _, err := m.Store.Update(j.ID, func(x *state.Job) bool {
@@ -253,12 +258,12 @@ func (m *Manager) stepWaits(j state.Job, err error) bool {
 		x.StepWaits = true
 		return true
 	}); err != nil {
-		slog.Error("saving that a job's next step waits for its session", "job", j.Name, "error", err)
+		slog.Error("saving that a job's next step waits", "job", j.Name, "error", err)
 	}
 	return true
 }
 
-// stepAgain takes the step that waited for job id's session to respond, on its own: it reads GitHub and waits on m.mu.
+// stepAgain takes the step of job id that waited (stepWaits), on its own: it reads GitHub and waits on m.mu.
 // What the step is, is decided afresh: a merge that waits for your click by now is none.
 func (m *Manager) stepAgain(ctx context.Context, id string) {
 	key := id + " step"
@@ -277,7 +282,7 @@ func (m *Manager) stepAgain(ctx context.Context, id string) {
 			x.StepWaits = false
 			return true
 		}); err != nil {
-			slog.Error("saving that a job's next step no longer waits for its session", "job", id, "error", err)
+			slog.Error("saving that a job's next step no longer waits", "job", id, "error", err)
 		}
 	}()
 }
@@ -346,7 +351,7 @@ func (m *Manager) CheckPRs(ctx context.Context) {
 		}
 		pr, err := findPR(ctx, repo.Name, j.Branch)
 		if err != nil {
-			slog.Warn("reading a pull request", "job", j.Name, "repo", j.Repo, "error", err)
+			warnUnread(err, "reading a pull request", "job", j.Name, "repo", j.Repo)
 			continue
 		}
 		if pr == nil || pr.State != "MERGED" {

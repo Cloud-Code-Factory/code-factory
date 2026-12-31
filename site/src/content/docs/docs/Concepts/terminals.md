@@ -99,6 +99,7 @@ Code Factory reads the pull request again when you click either button, and open
 - a running job has it;
 - you clicked **Review & fix** and its branch is checked out in another worktree on that machine. Switch that one to
   another branch or remove it, or pick another machine;
+- [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests), when both buttons are off;
 - that machine has a local branch of the same name, not checked out anywhere, with commits that aren't on GitHub.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they

@@ -51,6 +51,10 @@ _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. While its calls are late, code-factory checks its jobs and terminals less often, up to 30 seconds apart instead of 2, until the first one in time; those on workers are checked as usual. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
 _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
 
+**GitHub's rate limit**:
+GitHub refusing reads because the operator's sign-in made too many requests. code-factory then reads no queue or pull request, for any repo, until the time GitHub gives, or one it picks itself. Each repo's card says until when, over the last queue read; no job starts, and a job's next step waits. It pauses no repo's Auto and fails or stalls no job. It isn't saved: after a restart GitHub is asked again.
+_Avoid_: pause (Auto's), stalled (a job status), usage cap (an account's)
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target

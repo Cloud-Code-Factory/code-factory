@@ -70,7 +70,13 @@ type Queue struct {
 	PullsErr error
 	// Started is when the read began: what it says of GitHub is no older than that.
 	Started time.Time
+	// ReadAt is when the read that worked ended, as the Cache notes it; zero for a queue that couldn't be read.
+	ReadAt time.Time
 }
+
+// Known is whether q, which came with err, says what is in the queue: it was read or, while GitHub limits requests, it is the
+// last one that was.
+func (q Queue) Known(err error) bool { return err == nil || !q.ReadAt.IsZero() }
 
 // TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
 // to it; false for every issue when that login isn't known.
@@ -116,7 +122,8 @@ func (is ghIssue) isFor(login string) bool {
 }
 
 // Read is the repo's queue, with its open pull requests, read side by side: one failing doesn't fail the other, so the
-// queue answered with an error still has its Pulls and PullsErr. skipped is as for readQueue.
+// queue answered with an error still has its Pulls and PullsErr. But GitHub's rate limit on either is on both: the read's error
+// is then the github.RateLimit. skipped is as for readQueue.
 func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	var (
 		pulls    []PullRequest
@@ -127,6 +134,9 @@ func Read(ctx context.Context, r config.Repo, skipped []int) (Queue, error) {
 	q, err := readQueue(ctx, r, skipped)
 	wg.Wait()
 	q.Pulls, q.PullsErr = pulls, pullsErr
+	if err == nil && github.IsRateLimit(pullsErr) {
+		err = pullsErr
+	}
 	return q, err
 }
 
@@ -169,7 +179,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		me, userErr = github.Login(ctx)
 	}
 	// Without "only assigned to me" the login only says which triage issues are Mine: none is, until a later read.
-	if userErr != nil && r.OnlyAssignedToMe {
+	if userErr != nil && (r.OnlyAssignedToMe || github.IsRateLimit(userErr)) {
 		return Queue{}, userErr
 	}
 	if listErr != nil {

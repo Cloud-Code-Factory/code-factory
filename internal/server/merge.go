@@ -52,7 +52,7 @@ func (s *Server) mergeTerminal(w http.ResponseWriter, r *http.Request, id string
 	case errors.As(err, &none):
 		httpError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &refused):
-		httpError(w, http.StatusConflict, refused.Msg)
+		refuse(w, err, refused.Msg)
 	default:
 		httpError(w, http.StatusBadGateway, err.Error())
 	}

@@ -31,7 +31,7 @@ export interface FakeApi {
   fail?: { status: number; error: string }; // every authorised call answers this instead
   // What POST /api/start answers instead of starting the job (a refusal, a failed sign-in check, which lists the
   // failed job too).
-  startRefusal?: Refusal & { job?: Job };
+  startRefusal?: Refusal & { job?: Job; limitedUntil?: string };
   // What POST /api/stop answers instead of stopping the job.
   stopRefusal?: Refusal;
   // What POST /api/dismiss answers instead of dismissing the job.
@@ -443,9 +443,9 @@ function matches(req: ItemRequest, it: QueueItem): boolean {
 // start: the item leaves its repo's queue and a working job appears; or the test's refusal, which lists its job.
 function start(api: FakeApi, req: ItemRequest): Response {
   if (api.startRefusal) {
-    const { status, error, job } = api.startRefusal;
+    const { status, job, ...said } = api.startRefusal;
     if (job) api.state = { ...api.state, jobs: [...api.state.jobs, job] };
-    return json(status, job ? { error, job } : { error });
+    return json(status, job ? { ...said, job } : said);
   }
   const repo = api.state.repos.find((r) => r.name === req.repo);
   const item = repo?.queue.find((it) => matches(req, it));

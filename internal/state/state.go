@@ -176,8 +176,9 @@ type Job struct {
 	Step  string    `json:"step,omitempty"` // the step its session runs: "" (its work), pull-request, merge
 	PR    int       `json:"pr,omitempty"`   // its pull request's number, once there is one
 	PRURL string    `json:"prUrl,omitempty"`
-	// StepWaits: its session wasn't responding when its next step in the merge flow was due, and nothing was typed: the
-	// step is taken once the session responds. Cleared when its status changes.
+	// StepWaits: its session wasn't responding when its next step in the merge flow was due, and nothing was typed, or
+	// GitHub limited the reads that decide the step: it is taken once the session responds and GitHub may be read. Cleared
+	// when its status changes.
 	StepWaits bool   `json:"stepWaits,omitempty"`
 	LastLine  string `json:"lastLine,omitempty"` // the last line of its last turn's last message (Stop hook); while it works, only a turn's whose end is still to be seen on its screen
 	// Background: its last Stop hook came while background tasks (agents, shells, monitors) still ran, so its turn isn't over

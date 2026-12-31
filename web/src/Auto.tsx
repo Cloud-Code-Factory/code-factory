@@ -137,9 +137,10 @@ export function AutoStatus({
   );
 }
 
-// EstimateChip is when all repos should finish, and only that: "~11:17 PM". Its popover says the rest, a fact a line,
-// leaving out what doesn't apply. On a narrow screen the popover spans the screen; on a wider one it opens under the
-// chip, moved left when it would run past the screen's right edge.
+// EstimateChip is when all repos should finish, with the time left: "~11:17 PM (in 45m)". Its popover says the rest, a
+// fact a line, leaving out what doesn't apply; at least one does, as a finish comes from a rate or from the running jobs
+// of repos that are paused or have Auto off. On a narrow screen the popover spans the screen; on a wider one it opens
+// under the chip, moved left when it would run past the screen's right edge.
 function EstimateChip({
   estimate,
   finish,
@@ -151,9 +152,8 @@ function EstimateChip({
   const { open, wrap, popoverId, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
   useKeptOnScreen(popover, open && !narrow);
-  const now = new Date();
-  const at = finishTime(finish, now);
-  const name = `All repos should finish around ${at}`;
+  const at = finishAt(finish, new Date());
+  const name = `All repos should finish around ${at.slice(1)}`; // "around" says the "~"
   const { rate, pausedRunning, paused, autoOff, notEstimated } = estimate;
   return (
     <div className="estimate-wrap" ref={wrap}>
@@ -163,7 +163,7 @@ function EstimateChip({
         aria-label={name}
         title={`${name}. ${narrow ? "Tap" : "Click"} for details.`}
       >
-        ~{at}
+        {at}
       </button>
       {open && (
         <div
@@ -171,7 +171,6 @@ function EstimateChip({
           id={popoverId}
           className={`estimate-popover${narrow ? " compact" : ""}`}
         >
-          <p>{timeLeft(finish, now)} left</p>
           {rate !== undefined && <p>{rateFigure(rate)} issues/h</p>}
           {/* The rate, which may not be what is merging now, still counts every paused repo; the finish takes only the
               running jobs of one, and leaves out one with none. */}

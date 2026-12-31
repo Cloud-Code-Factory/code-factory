@@ -3,6 +3,7 @@ package server
 import (
 	"net/http"
 
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/tracker"
 )
 
@@ -29,11 +30,12 @@ func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	missing, err := tracker.MissingLabels(r.Context(), repo)
-	if err != nil {
+	limited := github.IsRateLimit(err) // gh is tried all the same, and says so itself when the label is there
+	if err != nil && !limited {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	if !(tracker.Queue{MissingLabels: missing}).Missing(req.Name) {
+	if !limited && !(tracker.Queue{MissingLabels: missing}).Missing(req.Name) {
 		s.refreshQueue(r.Context(), repo)
 		httpError(w, http.StatusConflict, repo.Name+" has the label "+req.Name+" already")
 		return
@@ -43,6 +45,9 @@ func (s *Server) createLabel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		httpError(w, http.StatusBadGateway, err.Error())
 		return
+	}
+	if s.Jobs != nil {
+		s.Jobs.LabelMade(repo.Name, req.Name) // GitHub may not be read again for a while
 	}
 	s.refreshQueue(r.Context(), repo)
 	if s.Sched != nil {

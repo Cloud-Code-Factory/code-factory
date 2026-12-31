@@ -26,6 +26,7 @@ import (
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
 	"github.com/Cloud-Code-Factory/code-factory/internal/estimate"
 	"github.com/Cloud-Code-Factory/code-factory/internal/firstrun"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/install"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/login"
@@ -403,7 +404,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	st.GuideSeen = s.guideSeen()
 	now := time.Now().UTC()
 	// Every machine being held back holds every repo back as the global Pause does: under either, a repo with Auto on finishes with its running jobs.
-	held := st.Paused || st.AutoHeld
+	pausedAll := st.Paused || st.AutoHeld
 	ests := make([]estimate.Repo, len(repos))
 	var wg sync.WaitGroup
 	for i, repo := range repos {
@@ -415,12 +416,25 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			rs.ToolChecks = toolChecks(toolsOn, repo, rs.AppMissing != nil)
 			rs.Cloning = s.Jobs != nil && s.Jobs.Cloning(repo)
 			q, read, err := s.peekQueue(r.Context(), repo)
+			known := read && q.Known(err)
+			// The limit is on every repo, also one whose own last read worked. Once the wait is over, the pass that follows it
+			// reads again those not read since.
+			refusedRead := github.IsRateLimit(err)
+			until, limited := github.RateLimited()
+			if limited = limited && (refusedRead || known); limited {
+				rs.LimitedUntil = timeView(until)
+			}
+			if known && (limited || refusedRead) {
+				rs.QueueReadAt = timeView(q.ReadAt)
+			}
 			switch {
-			case !read:
+			case !read, refusedRead && !known && !limited:
 				rs.QueueReading = true
 				rs.Triage = openTriage(repo.Name, terms)
-			case err != nil:
-				rs.Error = err.Error()
+			case !known:
+				if !limited {
+					rs.Error = err.Error()
+				}
 				rs.Triage = openTriage(repo.Name, terms)
 			default:
 				rs.Queue = append(rs.Queue, s.queueView(repo.Name, q.Items)...)
@@ -435,22 +449,25 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case q.PullsErr != nil:
 				rs.PullRequestsError = q.PullsErr.Error()
+				if github.IsRateLimit(q.PullsErr) {
+					rs.PullRequestsError = github.Limiting
+				}
 				rs.PullRequests = openReviews(repo.Name, terms)
-			case !read:
+			case !read, refusedRead && !known:
 				rs.PullRequests = openReviews(repo.Name, terms)
 			default:
 				rs.PullRequests = pullsView(repo.Name, q.Pulls, all, terms)
 			}
 			if s.Jobs != nil {
-				ests[i] = s.repoEstimate(&rs, repo.Name, all, q, read && err == nil, held, now)
+				ests[i] = s.repoEstimate(&rs, repo.Name, all, q, known, pausedAll, now)
 			}
 			st.Repos[i] = rs
 		})
 	}
 	wg.Wait()
 	if s.Jobs != nil {
-		st.Estimate = globalEstimate(ests, held)
-		st.UpNext = append(st.UpNext, s.upNext(held, now)...)
+		st.Estimate = globalEstimate(ests, pausedAll)
+		st.UpNext = append(st.UpNext, s.upNext(pausedAll, now)...)
 	}
 	writeJSONGzip(w, r, st)
 }
@@ -608,7 +625,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"job": jobView(j)})
 	case errors.As(err, &refused):
-		httpError(w, http.StatusConflict, refused.Msg)
+		refuse(w, err, refused.Msg)
 	case errors.As(err, &failed):
 		code := http.StatusBadGateway
 		if errors.Is(err, jobs.SignInRefused) {
@@ -832,6 +849,17 @@ func setSecurityHeaders(w http.ResponseWriter) {
 // httpError answers code with {"error": msg}, the shape of every refusal the page reads.
 func httpError(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// refuse answers 409 with msg, why a click was refused with err. When GitHub limits requests the answer has until when too, as
+// a time, for the page to say it in the viewer's own.
+func refuse(w http.ResponseWriter, err error, msg string) {
+	limit, ok := errors.AsType[github.RateLimit](err)
+	if !ok {
+		httpError(w, http.StatusConflict, msg)
+		return
+	}
+	writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "limitedUntil": timeView(limit.Until)})
 }
 
 // writeJSON answers code with v as JSON. Once the status is out an encoding error can't be reported, so it is

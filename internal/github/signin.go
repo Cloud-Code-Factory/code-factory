@@ -45,20 +45,29 @@ func readSignIn(ctx context.Context) (signIn, error) {
 	if !ok || !safeAddress(api) {
 		return signIn{}, fmt.Errorf("gh api /: GitHub's answer gives no address to read it at: %q", root.User)
 	}
-	out, err = runGh(ctx, "auth", "token")
+	token, err := ghToken(ctx)
+	if err != nil {
+		return signIn{}, err
+	}
+	return signIn{api: api, token: token, socket: unixSocket(ctx)}, nil
+}
+
+// ghToken is the token gh is signed in with now.
+func ghToken(ctx context.Context) (string, error) {
+	out, err := runGh(ctx, "auth", "token")
 	if err != nil {
 		// gh auth token has no exit code of its own for this.
 		if e, ok := errors.AsType[*callError](err); ok &&
 			(strings.Contains(e.says, "no oauth token") || strings.Contains(e.says, "has expired")) {
 			e.signedOut, e.refused = true, true
 		}
-		return signIn{}, err
+		return "", err
 	}
 	token := strings.TrimSpace(string(out))
 	if token == "" || strings.ContainsFunc(token, func(r rune) bool { return r <= ' ' || r > '~' }) {
-		return signIn{}, errors.New("gh auth token: gh's answer isn't a token")
+		return "", errors.New("gh auth token: gh's answer isn't a token")
 	}
-	return signIn{api: api, token: token, socket: unixSocket(ctx)}, nil
+	return token, nil
 }
 
 // unixSocket is gh's http_unix_socket setting, "" without one: a gh that can't say has none.
@@ -97,11 +106,40 @@ func warnLogin(err error, lastUsed bool) {
 
 // Login is the login gh is signed in as on the Mac, as remembered. It is looked up when none is known, an hour after the
 // last lookup, after Refresh, after GitHub refused gh's sign-in, and when gh has another token than it was read with. When
-// that fails for a reason other than the sign-in, it is the last login known for that token, and an error only with none.
+// that fails for a reason other than the sign-in, it is the last login known for that token, and an error only with none. While
+// GitHub limits requests it is a RateLimit, as any read is.
 func Login(ctx context.Context) (string, error) { return mac.whoami(ctx) }
 
+// LoginOfGh is the login that gh makes a change as now, which the one in memory may not be: gh is asked again. While GitHub
+// limits requests it is the last one known, if gh still has the token that was read with; that asks GitHub nothing.
+func LoginOfGh(ctx context.Context) (string, error) {
+	Refresh()
+	return mac.loginOfGh(ctx, ghToken)
+}
+
+func (c *client) loginOfGh(ctx context.Context, token func(context.Context) (string, error)) (string, error) {
+	name, err := c.whoami(ctx)
+	if !IsRateLimit(err) {
+		return name, err
+	}
+	last := c.login.known()
+	if last.name == "" {
+		return "", err
+	}
+	if now, tokenErr := token(ctx); tokenErr != nil || now != last.by.token {
+		return "", err
+	}
+	return last.name, nil
+}
+
 func (c *client) whoami(ctx context.Context) (string, error) {
+	if _, err := c.limit.try(); err != nil {
+		return "", err
+	}
 	s, err := c.signIn.get(ctx)
+	if IsRateLimit(err) {
+		return "", err
+	}
 	if err != nil {
 		err = named(err, "api user")
 		if ctx.Err() == nil {
