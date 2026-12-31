@@ -840,6 +840,11 @@ export interface WorkerHealth {
   worker: string;
   kind: 'cloud' | 'own'; // a cloud worker, or the operator's own (workerKind)
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
+  /**
+   * UsageCents is a cloud worker's usage this month, in US cents, as last read from Code Factory Cloud: left out while it
+   * isn't known, which isn't the same as 0, and for the operator's own workers.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * Workers is GET /api/workers: Settings' Workers section, the workers and the Mac's own caps, whether this device may
@@ -913,8 +918,7 @@ export interface WorkerView {
    */
   unavailable?: string;
   /**
-   * UsageCents is a cloud worker's usage this month, in US cents, as Code Factory Cloud reports it: the Mac's
-   * console only.
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
    */
   usageCents?: number /* int64 */;
   /**
@@ -1242,6 +1246,10 @@ export interface DisplayWorker {
   name: string;
   health: 'ok' | 'problem' | 'checking' | 'setting-up';
   figures?: DisplayFigures;
+  /**
+   * UsageCents is a cloud worker's usage this month, as WorkerHealth's.
+   */
+  usageCents?: number /* int64 */;
 }
 /**
  * DisplayLinksSent is POST /api/display-link/send's answer: the workers whose wall display has the new link, and those it
