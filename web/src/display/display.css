@@ -259,7 +259,7 @@ h2 .more {
   font-weight: 600;
 }
 
-/* The cloud or server of a job on a worker (WorkerIcon): in the title's line, which is cut at its other end. */
+/* The Apple logo, cloud or server of the machine a job is on (MachineIcon): in the title's line, which is cut at its other end. */
 .jobs .title .runs-on {
   display: inline-block;
   margin-right: 0.6rem;

@@ -3,7 +3,7 @@ import { useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
 import { iconLook, PendingButton } from "./Pending";
 import { CloseIcon, ResumeIcon, StopIcon } from "./RowIcons";
-import { WorkerIcon } from "./WorkerIcon";
+import { MachineIcon } from "./MachineIcon";
 
 // StopButton stops a job: its window goes, its claims are released, its worktree and branch stay.
 // It is a hand, in the job's window's title bar and on its row in the Terminals view.
@@ -51,7 +51,7 @@ export function ClearFinishedButton() {
 }
 
 // UnknownWindows lists the windows in code-factory's tmux session, on the Mac or a worker, that no job owns, each
-// with its worker's icon and name. code-factory never touches them.
+// with its machine's icon, and its worker's name. code-factory never touches them.
 export function UnknownWindows({ windows }: { windows: Window[] }) {
   if (windows.length === 0) return null;
   return (
@@ -62,7 +62,7 @@ export function UnknownWindows({ windows }: { windows: Window[] }) {
         {windows.map((w) => (
           <li key={`${w.worker ?? ""}:${w.id}`}>
             <span className="other-name" title={w.name}>
-              <WorkerIcon worker={w.worker} />
+              <MachineIcon worker={w.worker} />
               {w.name}
             </span>{" "}
             <span>{w.id}</span>

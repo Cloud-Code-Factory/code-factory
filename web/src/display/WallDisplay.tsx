@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { WorkerIcon } from "../WorkerIcon";
+import { MachineIcon } from "../MachineIcon";
 import { thisMonth } from "../money";
 import type { Display, DisplayFigures, DisplayGraph, DisplayJob, DisplayWait, DisplayWorker } from "../generated/server";
 import { ALL_QUIET, AUTO_WORDS, accountName, duration, healthWords, machineUse, percent, usageLeft } from "../sharedWords";
@@ -210,7 +210,7 @@ function RunningJob({ j }: { j: DisplayJob }) {
   return (
     <li>
       <span className="title">
-        <WorkerIcon worker={j.worker} kind={j.workerKind} />
+        <MachineIcon worker={j.worker} kind={j.workerKind} />
         {j.title}
       </span>
       <span className="elapsed">{duration(j.seconds)}</span>

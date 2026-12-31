@@ -11,8 +11,8 @@ import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
 import { showView } from "./test/views";
 
-// The icon before the name of each window, running job and Terminals view row on a worker (WorkerIcon.tsx), a cloud or a
-// server by the worker's kind, and none on the Mac. The wall display's is in display/WallDisplay.test.tsx.
+// The icon before the name of each window, running job and Terminals view row (MachineIcon.tsx): the Apple logo on the
+// Mac, and on a worker a cloud or a server by its kind. The wall display's is in display/WallDisplay.test.tsx.
 
 const LAYOUT_KEY = "code-factory.desktop.v1";
 
@@ -44,6 +44,14 @@ function open(state: Partial<State>, opened?: string) {
   return api;
 }
 
+// expectApple checks that el's icon is the Mac's, which no screen reader hears.
+const expectApple = (el: Element, tooltip = true) => {
+  expect(icon(el)).toHaveAttribute("data-icon", "apple");
+  expect(icon(el)).toHaveAttribute("aria-hidden", "true");
+  expect(icon(el)).not.toHaveAttribute("aria-label");
+  if (tooltip) expect(icon(el)).toHaveAttribute("title", "Runs on the Mac");
+  else expect(icon(el)).not.toHaveAttribute("title");
+};
 const icon = (el: Element) => el.querySelector<HTMLElement>(".runs-on");
 const windowOf = (name: string) => screen.findByRole("article", { name: new RegExp(`^${name}`) });
 const titleBar = (win: HTMLElement) => win.querySelector<HTMLElement>("header.win-title")!;
@@ -58,7 +66,7 @@ beforeEach(() => {
   sizeTheDesk(1200, 800);
 });
 
-describe("the worker icon on the desktop", () => {
+describe("the machine icon on the desktop", () => {
   it.each(KINDS)("is a $drawing before the name in the title bar and on the taskbar button of each window on $worker", async ({ worker, drawing, runs }) => {
     const e = each(worker);
     open(stateOf(e), unownedKey(e.unowned));
@@ -76,21 +84,39 @@ describe("the worker icon on the desktop", () => {
     }
   });
 
-  it("is on nothing on the Mac", async () => {
+  it.each([{ workers: "some", workerHealth: WORKERS }, { workers: "no", workerHealth: [] }])("is an Apple logo before the name of each window on the Mac, with $workers workers in the config", async ({ workerHealth }) => {
     const e = each();
-    open(stateOf(e), unownedKey(e.unowned));
+    open({ ...stateOf(e), workerHealth }, unownedKey(e.unowned));
     for (const name of NAMES) {
-      expect(icon(await windowOf(name))).toBeNull();
-      expect(icon(await task(name))).toBeNull();
+      const bar = titleBar(await windowOf(name));
+      expect(bar.firstElementChild).toBe(icon(bar));
+      expectApple(bar);
+      const button = await task(name);
+      expect(button.firstElementChild).toBe(icon(button));
+      expectApple(button, false);
+      expect(button).toHaveAccessibleName(name);
     }
+  });
+
+  it("is the logo filled in the text's color, with no outline, and the workers' are outlines", async () => {
+    open({ repos: [], jobs: [each().job, job({ id: "j2", name: "there", worker: "mini" })] });
+    const mac = icon(await windowOf("the-job"))!.querySelector("svg")!;
+    expect(mac).toHaveAttribute("fill", "currentColor");
+    expect(mac).not.toHaveAttribute("stroke");
+    const worker = icon(await windowOf("there"))!.querySelector("svg")!;
+    expect(worker).toHaveAttribute("fill", "none");
+    expect(worker).toHaveAttribute("stroke", "currentColor");
+    for (const size of ["width", "height"]) expect(mac.getAttribute(size)).toBe(worker.getAttribute(size));
   });
 
   it("is on the taskbar button of an unowned tmux window that isn't open", async () => {
     open({ repos: [], unknownWindows: [each("mini").unowned, { id: "@8", name: "here", dead: false }] });
     const there = await task("by-hand");
     expect(there).toHaveAccessibleName("by-hand on mini, not open");
-    expect(icon(there)).not.toBeNull();
-    expect(icon(await task("here"))).toBeNull();
+    expect(icon(there)).toHaveAttribute("data-icon", "server");
+    const here = await task("here");
+    expect(here).toHaveAccessibleName("here, not open");
+    expectApple(here, false);
   });
 
   it.each(KINDS)("is said to a screen reader only where the worker isn't: an unowned window's title bar ($worker)", async ({ worker, runs }) => {
@@ -118,20 +144,20 @@ describe("the worker icon on the desktop", () => {
     expect(icon(titleBar(await windowOf("the-job")))).not.toBeNull();
   });
 
-  it("is on no title bar on the Mac maximized or at full window either", async () => {
+  it("stays on the Mac's title bars maximized and at full window too", async () => {
     open({ repos: [], jobs: [each().job] });
     const win = await windowOf("the-job");
     fireEvent.click(within(win).getByRole("button", { name: "Maximize the-job" }));
     expect(within(win).getByRole("button", { name: "Restore the-job" })).toBeInTheDocument();
-    expect(icon(titleBar(win))).toBeNull();
+    expectApple(titleBar(win));
     fireEvent.click(within(win).getByRole("button", { name: "the-job full window" }));
     await waitFor(async () => expect(await windowOf("the-job")).toHaveAttribute("data-full", "true"));
-    expect(icon(titleBar(await windowOf("the-job")))).toBeNull();
+    expectApple(titleBar(await windowOf("the-job")));
   });
 
-  it("drags the window and maximizes it on a double-click, as the name does", async () => {
+  it.each(["mini", undefined])("drags the window and maximizes it on a double-click, as the name does (worker: %s)", async (worker) => {
     window.localStorage.setItem(LAYOUT_KEY, JSON.stringify({ wins: { j1: { x: 100, y: 100, w: 500, h: 300, z: 1, used: 1 } }, opened: [] }));
-    open({ repos: [], jobs: [each("mini").job] });
+    open({ repos: [], jobs: [each(worker).job] });
     const win = await windowOf("the-job");
     const drawing = icon(win)!.querySelector("path")!;
     await waitFor(() => expect(win.style.left).toBe("100px"));
@@ -144,7 +170,7 @@ describe("the worker icon on the desktop", () => {
   });
 });
 
-describe("the worker icon on a phone", () => {
+describe("the machine icon on a phone", () => {
   beforeEach(() => void screenWidth(390));
 
   it.each(KINDS.flatMap((k) => [true, false].map((isOpen) => ({ ...k, isOpen }))))("is a $drawing on the Windows list's row of each window on $worker, and says the worker on an unowned one (open: $isOpen)", async ({ worker, drawing, runs, isOpen }) => {
@@ -164,14 +190,18 @@ describe("the worker icon on a phone", () => {
     expect(unowned).not.toHaveTextContent(worker);
   });
 
-  it.each([true, false])("is on no row of a window on the Mac (an unowned one open: %s)", async (isOpen) => {
+  it.each([true, false])("is an Apple logo on the row of each window on the Mac, which no row says to a screen reader (an unowned one open: %s)", async (isOpen) => {
     const e = each();
     open(stateOf(e), isOpen ? unownedKey(e.unowned) : undefined);
     await toWindows();
-    for (const name of NAMES) expect(icon(await row(name))).toBeNull();
+    for (const name of NAMES) {
+      expect((await row(name)).querySelector(".win-row-name")!.firstElementChild).toBe(icon(await row(name)));
+      expectApple(await row(name));
+      expect(within(await row(name)).queryByRole("img")).not.toBeInTheDocument();
+    }
   });
 
-  it.each(["mini", undefined])("is on the row of a job whose window closed, and of a terminal that waits with none, on a worker alone (%s)", async (worker) => {
+  it.each(["mini", undefined])("is on the row of a job whose window closed, and of a terminal that waits with none (worker: %s)", async (worker) => {
     const e = each(worker);
     const waits = { terminal: "t2", name: "the-claude", repo: e.claude.repo, why: "asks a question" };
     open({ repos: [], jobs: [e.job], terminals: [{ ...e.claude, waitKind: "question" }], needsYou: [waits] });
@@ -182,8 +212,16 @@ describe("the worker icon on a phone", () => {
       await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
       act(() => sockets.at(-1)!.socket.onclose?.({ code: 4000 }));
       await waitFor(() => expect(screen.queryByRole("article")).not.toBeInTheDocument());
-      expect(!!icon(await row(name))).toBe(!!worker);
+      if (worker) expect(icon(await row(name))).toHaveAttribute("data-icon", "server");
+      else expectApple(await row(name));
     }
+  });
+
+  it("isn't on a row that waits on you whose job isn't known, nor then its machine", async () => {
+    open({ repos: [], needsYou: [{ job: "j9", name: "lost-job", repo: "acme/shop", why: "asks a question" }] });
+    await toWindows();
+    const lost = (await screen.findByText("lost-job")).closest("li")!;
+    expect(icon(lost)).toBeNull();
   });
 
   it("comes after the back button in the open window's title bar", async () => {
@@ -196,13 +234,14 @@ describe("the worker icon on a phone", () => {
     expect(bar.children[2]).toHaveClass("win-heading");
   });
 
-  it("isn't in the title bar of an open window on the Mac", async () => {
+  it("comes after the back button on the Mac too", async () => {
     open(stateOf(each()));
     await toWindows();
     fireEvent.click(await row("the-job"));
     const bar = titleBar(await windowOf("the-job"));
     expect(bar.children[0]).toHaveClass("win-back");
-    expect(icon(bar)).toBeNull();
+    expect(bar.children[1]).toBe(icon(bar));
+    expectApple(bar);
   });
 
   it.each(KINDS)("is a $drawing before the title in Overview's Running now, for a job on $worker", async ({ worker, drawing, runs }) => {
@@ -212,11 +251,28 @@ describe("the worker icon on a phone", () => {
     expect(icon(items[0]!)).toHaveAttribute("data-icon", drawing);
     expect(icon(items[0]!)).toHaveAttribute("title", runs);
     expect(items[0]).toHaveTextContent(`on ${worker}`);
-    expect(icon(items[1]!)).toBeNull();
+    expect(items[1]!.querySelector(".overview-title")!.firstElementChild).toBe(icon(items[1]!));
+    expectApple(items[1]!);
+  });
+
+  it.each(["mini", undefined])("isn't in Overview's Needs you, Failed or Up next (worker: %s)", async (worker) => {
+    const waits = job({ id: "j1", name: "waits", title: "Gift cards", worker });
+    const failed = job({ id: "j2", name: "failed", title: "Saved carts", live: false, status: "failed", error: "it broke", worker });
+    open({
+      repos: [],
+      upNext: [{ repo: "acme/shop", numbers: [9], title: "Coupons", auto: "on" }],
+      jobs: [waits, failed],
+      needsYou: [{ job: "j1", name: "waits", repo: waits.repo, why: "asks a question" }],
+    });
+    for (const name of [/^Needs you/, /^Failed/, /^Up next/]) {
+      const section = await screen.findByRole("region", { name });
+      expect(within(section).getAllByRole("listitem").length).toBeGreaterThan(0);
+      expect(icon(section)).toBeNull();
+    }
   });
 });
 
-describe("the worker icon in the side panel's Terminals view", () => {
+describe("the machine icon in the side panel's Terminals view", () => {
   // Each row's name, with the icon in it: a live job, a finished one, the blank terminals and the unowned tmux window.
   const names = async (worker?: string) => {
     const e = each(worker);
@@ -236,13 +292,16 @@ describe("the worker icon in the side panel's Terminals view", () => {
     }
   });
 
-  it("is on no row on the Mac", async () => {
-    for (const name of await names()) expect(icon(name)).toBeNull();
+  it("is an Apple logo before the name of what runs on the Mac", async () => {
+    for (const name of await names()) {
+      expect(name.firstChild).toBe(icon(name));
+      expectApple(name);
+    }
   });
 });
 
 // jsdom lays nothing out, so this reads the stylesheets, as ConsoleLayout.test.ts does.
-describe("the worker icon's look", () => {
+describe("the machine icon's look", () => {
   const css = (file: string) => readFileSync(join(import.meta.dirname, file), "utf8");
 
   it("lies over a row's tap area, so that its tooltip shows", () => {
