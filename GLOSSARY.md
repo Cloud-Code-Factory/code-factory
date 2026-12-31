@@ -231,11 +231,11 @@ The issues in a repo's queue that aren't skipped (a spec counts as 1), plus the 
 _Avoid_: backlog, remaining
 
 **Typical job length**:
-The median time from start to merge, less any time between an end and a resume, of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off; a job's number of issues doesn't change it. A repo that has never merged a job has none.
+The median time from start to merge, less any time between an end and a resume, of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off, or paused with jobs running; a job's number of issues doesn't change it. A repo that has never merged a job has none.
 _Avoid_: merge rate, average job time
 
 **Finish estimate**:
-When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
+When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, or with no work left. With Auto off, or paused: when its running jobs should end (nothing starts from the queue), the latest of their ends; there is none before the repo's first merged job, or with no jobs running. A running job ends once it has run the repo's typical job length, not counting any time between an end and a resume. One that has already run that long is expected to run the median length of those of the repo's last 20 merged jobs that ran longer than it has so far or, if none did, one more typical job length from now: never to finish now. The finish over all repos is the latest of theirs; a paused repo with work left and no finish is left out of it, and counted apart from the paused ones whose running jobs are in it. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
 _Avoid_: ETA, forecast
 
 **Config status**:

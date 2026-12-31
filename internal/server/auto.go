@@ -80,8 +80,8 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
 }
 
 // repoEstimate fills in a repo's estimate, and returns it: with Auto on from its queue as last read (qErr when that
-// failed: then no estimate shows, but the repo still counts in the total as one not estimated); with Auto off from
-// its jobs alone.
+// failed: then no estimate shows, but the repo still counts in the total as one not estimated); with Auto off, or paused
+// with jobs running, its finish is from its jobs alone, so it shows whatever the queue.
 func (s *Server) repoEstimate(rs *RepoState, repo config.Repo, jobs []state.Job, q tracker.Queue, qErr error, paused bool, now time.Time) (estimate.Repo, bool) {
 	if s.Jobs == nil {
 		return estimate.Repo{}, false
@@ -92,11 +92,13 @@ func (s *Server) repoEstimate(rs *RepoState, repo config.Repo, jobs []state.Job,
 		e = estimate.ForRepoAutoOff(repo.Name, jobs, now)
 	case qErr != nil:
 		// A queue that couldn't be read (or isn't read yet) isn't an empty one.
-		return estimate.Repo{Why: estimate.NotYet}, true
+		if e, _ = estimate.ForRepo(a, paused, jobs, tracker.Queue{}, now); !e.PausedRunning {
+			return estimate.Repo{Why: estimate.NotYet}, true
+		}
 	default:
 		e, _ = estimate.ForRepo(a, paused, jobs, q, now)
 	}
-	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, Finish: timeView(e.Finish), Why: e.Why}
+	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, PausedRunning: e.PausedRunning, Finish: timeView(e.Finish), Why: e.Why}
 	if e.HasRate {
 		rs.Estimate.Rate = &e.Rate
 	}
@@ -119,7 +121,7 @@ func globalEstimate(ests []estimate.Repo, ok []bool, paused bool) *GlobalEstimat
 	if !any {
 		return nil
 	}
-	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
+	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, PausedRunning: g.PausedRunning, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
 	if g.HasRate {
 		v.Rate = &g.Rate
 	}

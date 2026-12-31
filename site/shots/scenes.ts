@@ -61,7 +61,7 @@ const busy: Scene = {
     jobs: [checkout, invoices, search.job],
     needsYou: [search.needsYou],
     accounts: [account("", 38, 52), account("work", 21, 44)],
-    estimate: { rate: 1.6, finish: later(150), notEstimated: 0, paused: 0, autoOff: 0 },
+    estimate: { rate: 1.6, finish: later(150), notEstimated: 0, pausedRunning: 0, paused: 0, autoOff: 0 },
   }),
   terminals: {
     j1: screen(
@@ -324,7 +324,7 @@ scenes.push({
     ],
     jobs: [job("a1", "storefront", "issues", [212, 214], 22), job("a2", "docs-site", "issues", [15], 17)],
     accounts: [account("", 38, 52), account("work", 74, 61, { capped })],
-    estimate: { rate: 2.4, finish: later(113), notEstimated: 0, paused: 1, autoOff: 1 },
+    estimate: { rate: 2.4, finish: later(113), notEstimated: 0, pausedRunning: 0, paused: 1, autoOff: 1 },
   }),
   terminals: {
     a1: screen(
