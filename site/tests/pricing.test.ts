@@ -143,7 +143,10 @@ describe("The rest of the site", () => {
   it("states no price of Code Factory Cloud's", () => {
     const others = files.filter((f) => (f.endsWith(".md") && f !== join("pricing", "index.md")) || f === "llms.txt");
     expect(others.length).toBeGreaterThan(10);
-    for (const file of others) expect(read(file), file).not.toMatch(/\$(5|10|2|0\.09|25)(?![\d.]*\d)|\$\d+(\.\d+)? (a|per) (month|hour)/);
+    for (const file of others) {
+      expect(prices(read(file)).filter((price) => PRICES.includes(price)), file).toEqual([]);
+      expect(read(file), file).not.toMatch(/\$\d+(\.\d+)? (a|per) (month|hour)/);
+    }
     expect(existsSync(join(DIST, "pricing/index.md"))).toBe(true);
   });
 });

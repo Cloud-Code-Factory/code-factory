@@ -225,16 +225,15 @@ hour. An amount that isn't known, as while you are signed out, is left out.
 
 **Settings › Cloud**, on this Mac only, shows the total against your **spend cap**, the monthly limit on cloud workers'
 usage (**$23.15 of $50.00 spend cap this month**), with a link to **Your account**, where you change the cap. Both are
-read from your account while Settings is open, and again before each job starts on a cloud worker. Once the cap is reached,
-no new job starts on a cloud worker until you raise it or the next month begins (see [A cloud worker takes no
-jobs](#a-cloud-worker-takes-no-jobs)).
+read from your account while Settings is open, and again before each job starts on a cloud worker.
+At the cap, [cloud workers take no new jobs](#a-cloud-worker-takes-no-jobs).
 
 ### A cloud worker takes no jobs
 
 A cloud worker that shows **Needs you**, with **Takes no jobs** in its details, has one of these reasons, which the
 details name:
 
-- **The spend cap is reached.** Raise it on **Your account**, in **Settings › Cloud**.
+- **The spend cap is reached.** Raise it on **Your account**, in **Settings › Cloud**, or wait for the next month.
 - **This Mac is signed out of Code Factory Cloud.** Sign in again in **Settings › Cloud**. Signing out leaves the cloud
   workers in your account, and signing back in brings them back; they are deleted only by **Remove** or by closing the
   account.
