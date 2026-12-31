@@ -102,16 +102,33 @@ describe("Cloud workers", () => {
     expect(openMachine(section, "anvil")).toHaveTextContent("Takes no jobs: the spend cap is reached");
   });
 
-  it("removes a cloud worker", async () => {
+  it("removes a cloud worker, after saying its disk goes too", async () => {
     const api = installFakeApi(noRepos);
     api.workers.cloud = { included: true, limit: 2 };
     api.workers.workers = [worker({ alias: "forge", cloud: true, readiness: ready })];
     const section = await openWorkers();
     const card = openMachine(section, "forge");
     fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    const ask = within(card).getByRole("alertdialog", { name: "Remove forge?" });
+    expect(ask).toHaveAccessibleDescription("The worker and its disk are deleted at Code Factory Cloud. This can't be undone.");
+    expect(posts(api, "/api/worker/remove")).toEqual([]);
+    fireEvent.click(within(ask).getByRole("button", { name: "Remove" }));
     await within(section).findByText("Removed forge.");
     expect(posts(api, "/api/worker/remove").map((c) => c.body)).toEqual([{ alias: "forge" }]);
     expect(within(section).queryByRole("listitem", { name: "forge" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["being created", { state: "creating" }],
+    ["that failed", { state: "failed", error: "no room" }],
+  ] as const)("asks before removing a cloud worker %s", async (_, state) => {
+    const api = installFakeApi(noRepos);
+    api.workers.workers = [worker({ alias: "forge", cloud: true, ...state })];
+    const section = await openWorkers();
+    const card = openMachine(section, "forge");
+    fireEvent.click(within(card).getByRole("button", { name: "Remove" }));
+    expect(within(card).getByRole("alertdialog", { name: "Remove forge?" })).toHaveTextContent("its disk are deleted");
+    expect(posts(api, "/api/worker/remove")).toEqual([]);
   });
 
   it("shows a remote device the cloud worker, but no Add cloud worker or Remove", async () => {
