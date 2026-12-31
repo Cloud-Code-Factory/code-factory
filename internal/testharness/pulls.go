@@ -77,6 +77,19 @@ func (s *Server) FailGh(repo, msg string) {
 	})
 }
 
+// GitHubRateLimit is how GitHub refuses reads for its rate limit (LimitGitHub).
+type GitHubRateLimit = fakegithub.RateLimit
+
+// GitHubRateLimitSays starts what GitHub says to a read it refuses for its rate limit.
+const GitHubRateLimitSays = fakegithub.RateLimitSays
+
+// LimitGitHub has GitHub refuse the server's reads for its rate limit from now on, as l says; nil: no more. gh's calls go on
+// working.
+func (s *Server) LimitGitHub(l *GitHubRateLimit) {
+	s.t.Helper()
+	s.editWorld("limit", func(json.RawMessage) any { return l })
+}
+
 // SetMe changes the login the fake gh is signed in as, as Options.Me sets it from the start; "" makes gh api user fail.
 func (s *Server) SetMe(login string) {
 	s.t.Helper()

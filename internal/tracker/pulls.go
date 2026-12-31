@@ -43,7 +43,10 @@ func openPulls(ctx context.Context, repo string) ([]PullRequest, error) {
 		return nil, err
 	}
 	if len(teams) > 0 {
-		mine := teamReviews(ctx, repo)
+		mine, err := teamReviews(ctx, repo)
+		if err != nil {
+			return nil, err
+		}
 		for _, i := range teams {
 			prs[i].Mine = mine[prs[i].Number]
 		}
@@ -53,8 +56,8 @@ func openPulls(ctx context.Context, repo string) ([]PullRequest, error) {
 
 // teamReviews are the numbers of the repo's open pull requests whose review GitHub's search says is requested from the
 // signed-in login, through a team too. Those it can't read (a sign-in that may not read teams) are left out, with no
-// error: Mine then goes by the rest.
-func teamReviews(ctx context.Context, repo string) map[int]bool {
+// error: Mine then goes by the rest. The only error is a github.RateLimit, after which a later read gets them.
+func teamReviews(ctx context.Context, repo string) (map[int]bool, error) {
 	type data struct {
 		Search struct {
 			Nodes []struct {
@@ -65,13 +68,16 @@ func teamReviews(ctx context.Context, repo string) map[int]bool {
 	}
 	mine := map[int]bool{}
 	q := github.Question{Query: teamReviewsQuery, Vars: map[string]any{"search": "repo:" + repo + " is:pr is:open review-requested:@me"}}
-	_ = github.Query(ctx, q, func(d data) github.PageInfo {
+	err := github.Query(ctx, q, func(d data) github.PageInfo {
 		for _, n := range d.Search.Nodes {
 			mine[n.Number] = true
 		}
 		return d.Search.PageInfo
 	})
-	return mine
+	if github.IsRateLimit(err) {
+		return nil, err
+	}
+	return mine, nil
 }
 
 const teamReviewsQuery = `query($search: String!, $endCursor: String) {

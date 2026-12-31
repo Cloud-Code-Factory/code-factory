@@ -1,5 +1,6 @@
 import type * as server from "./generated/server";
 import { passkeySessionMayExist, token } from "./token";
+import { limitSays } from "./githubLimit";
 
 // The server's API, as internal/server answers it. Its types are generated from the Go types (web/src/generated/, make
 // gen; ADR 0011) and re-exported here, some under the console's own names; this file adds the calls, and the types
@@ -905,6 +906,7 @@ async function call<T>(path: string, init: RequestInit): Promise<T> {
       typeof data === "object" && data && "error" in data
         ? String(data.error)
         : undefined;
+    if (typeof data === "object" && data && "limitedUntil" in data) throw new Error(limitSays(String(data.limitedUntil)));
     if (msg === undefined && gatewayStatus(r.status)) throw new NoAnswer();
     throw new Error(msg ?? `HTTP ${r.status}`);
   }

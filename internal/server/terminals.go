@@ -62,7 +62,7 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &bad), errors.As(err, &badTriage), errors.As(err, &badReview):
 		httpError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &refused):
-		httpError(w, http.StatusConflict, refused.Msg)
+		refuse(w, err, refused.Msg)
 	default:
 		httpError(w, http.StatusBadGateway, err.Error())
 	}

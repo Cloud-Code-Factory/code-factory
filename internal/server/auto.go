@@ -81,8 +81,8 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
 
 // estimateOf is a repo's estimate, for the console and the wall display alike: with Auto on from its queue as last read; with
 // Auto off, or paused with jobs running, its finish is from its jobs alone, whatever the queue. queued is false for a
-// queue not read yet or whose last read failed, which isn't an empty one: when the estimate would need it, shown is false
-// and the repo still counts in the total, as one not estimated.
+// queue that isn't known (not read yet, or tracker.Queue.Known), which isn't an empty one: when the estimate would need it,
+// shown is false and the repo still counts in the total, as one not estimated.
 func (s *Server) estimateOf(repo string, jobs []state.Job, q tracker.Queue, queued, paused bool, now time.Time) (e estimate.Repo, shown bool) {
 	a := s.Jobs.Store.AutoOf(repo)
 	if !a.On {
@@ -121,7 +121,7 @@ func (s *Server) lastFinish(jobs []state.Job, paused bool, now time.Time) time.T
 	var ests []estimate.Repo
 	for _, repo := range s.cfg.ReposByName() {
 		q, read, err := s.Jobs.LastQueue(repo.Name)
-		e, _ := s.estimateOf(repo.Name, jobs, q, read && err == nil, paused, now)
+		e, _ := s.estimateOf(repo.Name, jobs, q, read && q.Known(err), paused, now)
 		ests = append(ests, e)
 	}
 	g, _ := estimate.Global(ests, paused)

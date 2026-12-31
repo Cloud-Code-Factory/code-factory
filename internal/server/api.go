@@ -90,6 +90,12 @@ type RepoState struct {
 	Held       []tracker.Held `json:"held"`            // issues held out of its groups, and why
 	Skipped    []tracker.Item `json:"skipped"`         // items the operator skipped, for Unskip
 	Error      string         `json:"error,omitempty"` // why its queue couldn't be read
+	// LimitedUntil is set while GitHub limits requests, for every repo at once: when code-factory asks it again. Until then
+	// nothing is read from GitHub, and nothing starts. What is shown is then the last queue that was read, with its open pull
+	// requests, and QueueReadAt when that was; none when it never was since code-factory started. Error is for any other
+	// reason.
+	LimitedUntil string `json:"limitedUntil,omitempty"`
+	QueueReadAt  string `json:"queueReadAt,omitempty"`
 	// QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
 	// and MissingLabels are empty until it lands.
 	QueueReading bool `json:"queueReading"`

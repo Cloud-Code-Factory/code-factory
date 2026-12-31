@@ -1,5 +1,6 @@
 // Package github reads GitHub for the Mac's code-factory: over HTTPS, with gh's own sign-in, so that a read starts no gh
-// (Get, List, Query). What changes GitHub goes through gh itself (Gh). A read fails in the words gh has for it.
+// (Get, List, Query). What changes GitHub goes through gh itself (Gh). A read fails in the words gh has for it, but for one
+// that GitHub's rate limit stops (RateLimit), after which every read waits.
 package github
 
 import (
@@ -24,6 +25,7 @@ type client struct {
 	signIn memory[signIn]
 	login  memory[login]
 	http   *http.Client
+	limit  rateLimit
 }
 
 // mac is the Mac's own: every read goes through it.
@@ -37,7 +39,18 @@ func newClient(readSignIn func(context.Context) (signIn, error)) *client {
 	transport.MaxIdleConnsPerHost = 32
 	transport.HTTP2 = &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 15 * time.Second}
 	c := &client{http: &http.Client{Transport: transport, CheckRedirect: sameHost}}
-	c.signIn = memory[signIn]{read: readSignIn, warn: warnSignIn, finish: true}
+	lookUp := func(ctx context.Context) (signIn, error) {
+		try, err := c.limit.try()
+		if err != nil {
+			return signIn{}, err
+		}
+		s, err := readSignIn(ctx)
+		if e, ok := errors.AsType[*callError](err); ok && limitWords.MatchString(e.says) {
+			return signIn{}, c.limit.refused(try, e.name, e.says, nil)
+		}
+		return s, err
+	}
+	c.signIn = memory[signIn]{read: lookUp, warn: warnSignIn, finish: true}
 	c.login = memory[login]{read: c.readLogin, warn: warnLogin}
 	return c
 }
@@ -166,8 +179,11 @@ func Query[T any](ctx context.Context, q Question, each func(data T) PageInfo) e
 	return query(ctx, mac, q, each)
 }
 
+// graphqlCall is how errors name every GraphQL query.
+const graphqlCall = "api graphql"
+
 func query[T any](ctx context.Context, c *client, q Question, each func(data T) PageInfo) error {
-	const name = "api graphql"
+	const name = graphqlCall
 	vars := maps.Clone(q.Vars)
 	if vars == nil {
 		vars = map[string]any{}
@@ -222,8 +238,11 @@ type answer struct {
 }
 
 // do makes one request, which errors name as the gh call name. When GitHub refuses the sign-in, gh is asked for it again,
-// once, and the request made again if gh has another now.
+// once, and the request made again if gh has another now. While GitHub limits requests neither is asked anything (RateLimit).
 func (c *client) do(ctx context.Context, name string, request func(context.Context, signIn) (*http.Request, error)) (answer, error) {
+	if _, err := c.limit.try(); err != nil {
+		return answer{}, err
+	}
 	s, from, err := c.signIn.getFrom(ctx)
 	if err != nil {
 		return answer{}, named(err, name)
@@ -236,6 +255,8 @@ func (c *client) do(ctx context.Context, name string, request func(context.Conte
 		}
 		if readErr == nil && again != s {
 			a, err = c.send(ctx, again, name, request)
+		} else if _, limited := c.limit.try(); limited != nil { // gh couldn't be asked: it may have another token
+			return a, limited
 		}
 	}
 	if err != nil {
@@ -257,6 +278,10 @@ func (c *client) send(ctx context.Context, s signIn, name string, request func(c
 	if err != nil {
 		return a, &callError{name: name, says: err.Error(), cause: err}
 	}
+	try, err := c.limit.try()
+	if err != nil {
+		return a, err
+	}
 	r.Header.Set("Authorization", "Bearer "+s.token)
 	r.Header.Set("Accept", "application/vnd.github+json")
 	r.Header.Set("User-Agent", "code-factory")
@@ -273,6 +298,12 @@ func (c *client) send(ctx context.Context, s signIn, name string, request func(c
 		return a, &callError{name: name, says: unreachableSays(err), cause: err}
 	}
 	a.body = printable(a.body)
+	if says := rateLimitSays(a, name == graphqlCall); says != "" {
+		return a, c.limit.refused(try, name, says, a.header)
+	}
+	if a.status <= 299 {
+		c.limit.worked(try)
+	}
 	return a, nil
 }
 
