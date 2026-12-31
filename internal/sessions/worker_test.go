@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,21 @@ func TestALaunchOnAWorkerTakesTheWorkersEnvironment(t *testing.T) {
 		if strings.HasPrefix(kv, "ANTHROPIC_") || strings.HasPrefix(kv, "CLAUDE_CODE_") || kv == "CLAUDE_CONFIG_DIR=/not/the/account" {
 			t.Errorf("the launch kept %s", kv)
 		}
+	}
+}
+
+// On a worker the locale is decided from the worker's own environment: kept when it has one, filled in when it hasn't.
+func TestALaunchOnAWorkerTakesTheWorkersLocale(t *testing.T) {
+	l := Launch{Argv: []string{"/bin/true"}, OwnEnv: true}
+	t.Setenv("LC_ALL", "")
+	t.Setenv("LC_CTYPE", "")
+	t.Setenv("LANG", "")
+	if got, want := localeOf(launched(t, l)), []string{"LANG=" + utf8Locale(runtime.GOOS)}; !slices.Equal(got, want) {
+		t.Errorf("without a locale: %q, want %q", got, want)
+	}
+	t.Setenv("LANG", "de_DE.UTF-8")
+	if got := localeOf(launched(t, l)); !slices.Contains(got, "LANG=de_DE.UTF-8") || slices.Contains(got, "LANG="+utf8Locale(runtime.GOOS)) {
+		t.Errorf("with a locale: %q, want LANG=de_DE.UTF-8 kept", got)
 	}
 }
 
