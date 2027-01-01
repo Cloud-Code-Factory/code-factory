@@ -1,6 +1,6 @@
 // Package estimate is a repo's finish estimate, and its sum over every repo (GLOSSARY.md): with Auto on, from its
 // Auto rate (issues merged per hour of busy time) and its work left; with Auto off, from its typical job length and
-// its running jobs' start times, as while Auto is paused and jobs run, or while its running jobs have all its
+// its running jobs' machines and start times, as while Auto is paused and jobs run, or while its running jobs have all its
 // work left. It only reads: the state and the queue as last read.
 package estimate
 
@@ -27,6 +27,10 @@ const LengthJobs = 10
 // OverdueJobs is how many of a repo's most recently merged jobs are looked at for ones that ran longer than a job past
 // the typical job length has.
 const OverdueJobs = 20
+
+// MachineJobs is how many of a repo's merged jobs must have run on a machine (the Mac or a worker) for a job running
+// there to be compared with those alone.
+const MachineJobs = 5
 
 // Repo is one repo's estimate.
 type Repo struct {
@@ -156,25 +160,26 @@ func ForRepoAutoOff(repo string, jobs []state.Job, now time.Time) Repo {
 	return e
 }
 
-// runningFinish is when the last of repo's live jobs should end; zero when it has none, or has never merged a job. A job
-// ends once it has run the typical job length (what it ran before a resume counts). One that already has is expected to
-// run as long as the median of those of the OverdueJobs most recently merged jobs that ran longer than it has, or one
-// more typical job length from now when none did.
+// runningFinish is when the last of repo's live jobs should end; zero when it has none, or has never merged a job. Each
+// is compared with the merged jobs sameMachine gives, and ends once it has run their typical length
+// (what it ran before a resume counts). One that already has is expected to run as long as the median of those of the
+// OverdueJobs most recent that ran longer than it has, or one more typical length from now when none did.
 func runningFinish(repo string, jobs []state.Job, now time.Time) time.Time {
-	lengths := mergedLengths(repo, jobs, OverdueJobs)
-	if len(lengths) == 0 {
+	merged := mergedJobs(repo, jobs)
+	if len(merged) == 0 {
 		return time.Time{}
 	}
-	typical := median(lengths[:min(len(lengths), LengthJobs)])
 	var finish time.Time
 	for _, j := range jobs {
 		if j.Repo != repo || !j.Status.Live() {
 			continue
 		}
+		like := sameMachine(merged, j.Worker)
+		typical := median(lengths(like, LengthJobs))
 		soFar, total := ran(j.Runs(now)), typical
 		if soFar >= typical {
 			total = soFar + typical
-			if longer := slices.DeleteFunc(slices.Clone(lengths), func(d time.Duration) bool { return d <= soFar }); len(longer) > 0 {
+			if longer := slices.DeleteFunc(lengths(like, OverdueJobs), func(d time.Duration) bool { return d <= soFar }); len(longer) > 0 {
 				total = median(longer)
 			}
 		}
@@ -185,19 +190,32 @@ func runningFinish(repo string, jobs []state.Job, now time.Time) time.Time {
 	return finish
 }
 
-// JobLength is repo's typical job length: the median length of its LengthJobs most recently merged jobs; false when it
-// has never merged a job.
-func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
-	lengths := mergedLengths(repo, jobs, LengthJobs)
-	if len(lengths) == 0 {
-		return 0, false
+// sameMachine is those of merged that ran on worker ("" is the Mac) when there are at least MachineJobs, else all of them.
+func sameMachine(merged []state.Job, worker string) []state.Job {
+	var there []state.Job
+	for _, j := range merged {
+		if j.Worker == worker {
+			there = append(there, j)
+		}
 	}
-	return median(lengths), true
+	if len(there) < MachineJobs {
+		return merged
+	}
+	return there
 }
 
-// mergedLengths is the time from start to merge, less any between an end and a resume, of each of repo's most recently
-// merged jobs, at most n, the latest first: of any age, however they were started, dismissed or not.
-func mergedLengths(repo string, jobs []state.Job, n int) []time.Duration {
+// JobLength is repo's typical job length: the median length of its LengthJobs most recently merged jobs, whichever
+// machine each ran on; false when it has never merged a job.
+func JobLength(repo string, jobs []state.Job) (time.Duration, bool) {
+	merged := mergedJobs(repo, jobs)
+	if len(merged) == 0 {
+		return 0, false
+	}
+	return median(lengths(merged, LengthJobs)), true
+}
+
+// mergedJobs is repo's merged jobs, the latest merged first: of any age, however they were started, dismissed or not.
+func mergedJobs(repo string, jobs []state.Job) []state.Job {
 	var merged []state.Job
 	for _, j := range jobs {
 		if j.Repo == repo && j.Status == state.Merged && !j.Started.IsZero() {
@@ -205,12 +223,17 @@ func mergedLengths(repo string, jobs []state.Job, n int) []time.Duration {
 		}
 	}
 	slices.SortFunc(merged, func(a, b state.Job) int { return b.EndedAt().Compare(a.EndedAt()) })
+	return merged
+}
+
+// lengths is the time from start to merge, less any between an end and a resume, of each of the first n of merged.
+func lengths(merged []state.Job, n int) []time.Duration {
 	merged = merged[:min(len(merged), n)]
-	lengths := make([]time.Duration, len(merged))
+	ds := make([]time.Duration, len(merged))
 	for i, j := range merged {
-		lengths[i] = ran(j.Runs(j.EndedAt()))
+		ds[i] = ran(j.Runs(j.EndedAt()))
 	}
-	return lengths
+	return ds
 }
 
 // median is the middle of ds, which has at least one, or the mean of the middle two.

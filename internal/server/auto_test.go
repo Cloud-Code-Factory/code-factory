@@ -2,13 +2,18 @@ package server_test
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/server"
+	cfstate "github.com/Cloud-Code-Factory/code-factory/internal/state"
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
 )
 
@@ -470,6 +475,55 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 		t.Errorf("global with no work left: %+v", g)
 	}
 	sameFinish(t, s, "no work left")
+}
+
+// A job on the Mac finishes as the repo's merged jobs on the Mac did (30m), not as those on every machine, whose median,
+// the typical job length, is 45m with as many of 60m on a worker.
+func TestTheFinishGoesByTheJobsOnTheSameMachine(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := widgets(t, testharness.Options{})
+	s.Kill()
+	path := filepath.Join(s.Dir, "state.json")
+	st := map[string]any{}
+	if b, err := os.ReadFile(path); err == nil {
+		if err := json.Unmarshal(b, &st); err != nil {
+			t.Fatal(err)
+		}
+	} else if !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	var merged []cfstate.Job
+	for i := range 5 {
+		end := time.Now().UTC().Add(-time.Duration(i+1) * time.Hour)
+		for worker, length := range map[string]time.Duration{"": 30 * time.Minute, "pi": time.Hour} {
+			id := fmt.Sprintf("m%d%s", i, worker)
+			j := cfstate.Job{ID: id, Name: id, Repo: "acme/widgets", Kind: "spec", Numbers: []int{100 + i}, Status: cfstate.Merged, Started: end.Add(-length), Since: end}
+			j.Worker = worker
+			merged = append(merged, j)
+		}
+	}
+	st["jobs"] = merged
+	b, err := json.Marshal(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.Restart()
+
+	before := time.Now()
+	startWorking(t, s)
+	e := estimateNow(s).Repos[0].Estimate
+	if e == nil || e.JobLength == nil || *e.JobLength != 45*60 {
+		t.Fatalf("estimate: %+v, want a typical job length of 45m", e)
+	}
+	// The finish may be cut to a second.
+	at, err := time.Parse(time.RFC3339, e.Finish)
+	if from, to := before.Add(30*time.Minute-time.Second), time.Now().Add(30*time.Minute); err != nil || at.Before(from) || at.After(to) {
+		t.Errorf("finish %q (%v), want 30m after the job's start, between %v and %v", e.Finish, err, from, to)
+	}
+	sameFinish(t, s, "jobs on two machines")
 }
 
 // The tmux server going takes every job with it: they fail naming the server, and don't pause Auto, which starts

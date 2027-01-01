@@ -56,6 +56,22 @@ func TestWhichToolsNeedACommand(t *testing.T) {
 	}
 }
 
+// Nor does gofmt where a good Go is there without it on the PATH, whether or not the repo lists go too.
+func TestGofmtBesideAGoNeedsNoCommand(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "aarch64", 4)
+	f.tool("box", "go", "echo go version go1.27.0 linux/arm64")
+	for _, tools := range [][]string{{"go", "gofmt"}, {"gofmt"}} {
+		r := f.ssh().Check(t.Context(), "box", accounts, workers.RepoTools{Repo: "acme/api", Go: "1.27.0", Tools: tools})
+		if got := checks(map[string]workers.Readiness{"box": r}, tools...).Tools["gofmt"]; got.NeedsCommand != nil {
+			t.Errorf("listing %q: a command needed on %q", tools, got.NeedsCommand)
+		}
+		if got := lines(workers.Setup{Last: &r}.Plan()); !slices.Equal(got, []string{"gofmt: " + workers.LinkGofmt}) {
+			t.Errorf("listing %q: the plan is %q", tools, got)
+		}
+	}
+}
+
 // Another repo's install command serves a tool here too, so none is asked for; where others give different ones, none runs.
 // The repo's own is left out of it.
 func TestAnotherReposCommandServes(t *testing.T) {
