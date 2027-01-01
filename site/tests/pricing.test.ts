@@ -16,7 +16,7 @@ const prices = (words: string) => words.match(/\$\d+(\.\d+)?/g) ?? [];
 const pricing = parse("pricing/index.html");
 const main = pricing.querySelector("main")!;
 const copy = read("pricing/index.md");
-const PRICES = ["$5", "$10", "$2", "$0.09", "$25"];
+const PRICES = ["$5", "$10", "$2", "$0.15", "$25"];
 const section = (heading: string) => [...main.querySelectorAll("section")].find((s) => text(s.querySelector("h2")) === heading)!;
 
 describe("Pricing", () => {
@@ -68,7 +68,7 @@ describe("Pricing", () => {
       "Includes the Relay.",
       "Up to 3 workers at once.",
       "The first $2 of usage each month is free, for the account.",
-      "An hour of light work is about $0.09.",
+      "An hour of light work is about $0.15.",
       "A $25 monthly spend cap on usage, which you can change.",
     ]) {
       expect(text(columns[2])).toContain(words);
