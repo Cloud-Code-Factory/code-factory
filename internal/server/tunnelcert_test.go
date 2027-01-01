@@ -211,6 +211,9 @@ func TestTunnelFilesAreMadeAgain(t *testing.T) {
 			if n := l.Notice(); strings.Contains(n, "restart the tunnel") != c.newCA {
 				t.Errorf("%s, running %v: the notice %q", name, running, n)
 			}
+			if on := " on " + clock.now().Format("2 January at 3:04 PM") + ","; c.newCA && !strings.Contains(l.Notice(), on) {
+				t.Errorf("%s, running %v: the notice %q, want it to say%s", name, running, l.Notice(), on)
+			}
 			if c.newCA {
 				// It stays through a change that starts the level again, and goes with the tunnel.
 				r := tunnelConfig(port)

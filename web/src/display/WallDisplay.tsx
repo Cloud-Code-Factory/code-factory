@@ -394,8 +394,12 @@ function numbers(ns: number[]): string {
   return ns.length > 2 ? `${shown} +${ns.length - 2}` : shown;
 }
 
-// clock is the time of day of an RFC 3339 time in its own zone: the Mac's, whatever this device's clock and zone say.
-const clock = (at: string): string => at.slice(11, 16);
+// clock is the time of day of an RFC 3339 time in its own zone, "3:04 PM": the Mac's, whatever this device's clock, zone and
+// language say.
+function clock(at: string): string {
+  const hour = Number(at.slice(11, 13));
+  return `${hour % 12 || 12}:${at.slice(14, 16)} ${hour < 12 ? "AM" : "PM"}`;
+}
 
 // day is the date of an RFC 3339 time in its own zone, "Dec 23".
 const day = (at: string): string => new Date(at.slice(0, 10)).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });

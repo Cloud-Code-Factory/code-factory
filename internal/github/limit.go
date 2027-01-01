@@ -24,7 +24,7 @@ type RateLimit struct {
 const Limiting = "GitHub is limiting requests for now"
 
 func (e RateLimit) Error() string {
-	return Limiting + ". Trying again at " + e.Until.Local().Format("15:04") + "."
+	return Limiting + ". Trying again at " + e.Until.Local().Format("3:04 PM") + "."
 }
 
 // IsRateLimit is whether err is, or wraps, a RateLimit.

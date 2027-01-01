@@ -89,7 +89,7 @@ func (s Status) LoginEnded(now time.Time) (string, bool) {
 		return fmt.Sprintf("%s isn't signed in: use Sign in beside it in the console, and Auto resumes by itself", s.Label()), true
 	case !s.LoginEnds.IsZero() && !now.Before(s.LoginEnds):
 		return fmt.Sprintf("%s's login ended %s: use Sign in beside it in the console, and Auto resumes by itself",
-			s.Label(), s.LoginEnds.Format("2006-01-02 15:04 MST")), true
+			s.Label(), s.LoginEnds.Format("2006-01-02 3:04 PM MST")), true
 	}
 	return "", false
 }
@@ -179,10 +179,10 @@ func (s Status) Capped() (string, bool) {
 		if w.UsedPercentage >= float64(usageCap) {
 			asOf := ""
 			if !w.At.IsZero() {
-				asOf = " as of " + w.At.Local().Format("Jan 2 15:04") // so an old reading can be spotted
+				asOf = " as of " + w.At.Local().Format("Jan 2 3:04 PM") // so an old reading can be spotted
 			}
 			return fmt.Sprintf("%s's %s window is at %.0f%%%s (the cap is %d%%; it resets %s): Auto resumes by itself when it drops back",
-				s.Label(), windowNames[w.Name], w.UsedPercentage, asOf, usageCap, w.ResetsAt.Local().Format("Jan 2 15:04")), true
+				s.Label(), windowNames[w.Name], w.UsedPercentage, asOf, usageCap, w.ResetsAt.Local().Format("Jan 2 3:04 PM")), true
 		}
 	}
 	return "", false

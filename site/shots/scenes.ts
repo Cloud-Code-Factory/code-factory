@@ -294,7 +294,7 @@ scenes.push({
 // Accounts and usage (the Accounts and usage page): two accounts, the work one over its usage cap, so Auto is paused
 // in its repo; another repo's Auto rate, work left and finish estimate; a repo with Auto off, merged jobs of about 55m
 // and a job started 17m ago, so its typical job length and running jobs' finish; and the sum over all three.
-const capped = "the work account's 5-hour window is at 74% (the cap is 70%; it resets Mar 10 16:50): Auto resumes by itself when it drops back";
+const capped = "the work account's 5-hour window is at 74% (the cap is 70%; it resets Mar 10 4:50 PM): Auto resumes by itself when it drops back";
 
 scenes.push({
   name: "console-accounts",

@@ -233,23 +233,31 @@ describe("the finish estimate on the wall display", () => {
   it("is by Running now's count: the time in the Mac's zone and the time left by the Mac's clock, whatever the device's", async () => {
     vi.setSystemTime("2031-07-01T03:00:00Z");
     await open({ ...running, runningCount: 6, finish: "2026-03-10T23:17:00-05:00" });
-    expect(heading()).toHaveTextContent("Running now 6 +5 more done ~23:17 (in 8h 47m)");
+    expect(heading()).toHaveTextContent("Running now 6 +5 more done ~11:17 PM (in 8h 47m)");
     cleanup();
     await open({ ...running, finish: "2026-03-10T15:04:00-05:00" });
-    expect(heading()).toHaveTextContent("Running now 1 done ~15:04 (in 34m)");
+    expect(heading()).toHaveTextContent("Running now 1 done ~3:04 PM (in 34m)");
   });
 
   it("has its date first when that isn't today by the Mac's date", async () => {
     await open({ ...running, answeredAt: "2026-12-22T18:55:00-05:00", finish: "2026-12-23T09:05:00-05:00" });
-    expect(heading()).toHaveTextContent("done ~Dec 23, 09:05 (in 14h 10m)");
+    expect(heading()).toHaveTextContent("done ~Dec 23, 9:05 AM (in 14h 10m)");
     cleanup();
     await open({ ...running, answeredAt: "2026-12-22T18:55:00-05:00", finish: "2026-12-22T19:05:00-05:00" }); // the next day in UTC
-    expect(heading()).toHaveTextContent("done ~19:05 (in 10m)");
+    expect(heading()).toHaveTextContent("done ~7:05 PM (in 10m)");
+  });
+
+  it("has midnight's hour and noon's as 12", async () => {
+    for (const [time, says] of [["00:05", "12:05 AM"], ["11:59", "11:59 AM"], ["12:00", "12:00 PM"], ["13:00", "1:00 PM"]]) {
+      await open({ ...running, answeredAt: "2026-03-10T00:00:00-05:00", finish: `2026-03-10T${time}:00-05:00` });
+      expect(heading()).toHaveTextContent(`done ~${says} (in `);
+      cleanup();
+    }
   });
 
   it("is by the running count in a takeover", async () => {
     await open({ ...takeover, runningCount: 2, failedCount: 1, finish: "2026-03-10T15:04:00-05:00" });
-    expect(screen.getByText(/^2 running/)).toHaveTextContent(/^2 running, done ~15:04 \(in 34m\)$/);
+    expect(screen.getByText(/^2 running/)).toHaveTextContent(/^2 running, done ~3:04 PM \(in 34m\)$/);
     expect(screen.getByText("1 failed")).toBeInTheDocument();
   });
 
@@ -267,7 +275,7 @@ describe("the finish estimate on the wall display", () => {
     answer = () => Promise.reject(new TypeError("network"));
     await pass(74_000);
     expect(screen.getByText(/slow to answer/)).toBeInTheDocument();
-    expect(heading()).toHaveTextContent("done ~15:04 (in 34m)");
+    expect(heading()).toHaveTextContent("done ~3:04 PM (in 34m)");
   });
 });
 
@@ -440,11 +448,11 @@ describe("the wall display when the Mac doesn't answer", () => {
 
     await pass(1000);
     expect(screen.getByRole("heading", { name: "Can't reach the Mac" })).toBeInTheDocument();
-    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 14:30, 1 min ago. Trying again.");
+    expect(screen.getByRole("main")).toHaveTextContent("It last answered at 2:30 PM, 1 min ago. Trying again.");
     expect(screen.queryByText("Gift cards")).not.toBeInTheDocument();
     expect(slow()).toBeUndefined();
     await pass(3 * 60_000);
-    expect(screen.getByRole("main")).toHaveTextContent(/14:30, 4 min ago/);
+    expect(screen.getByRole("main")).toHaveTextContent(/2:30 PM, 4 min ago/);
 
     answer = ok(summary(running));
     await pass(35_000);

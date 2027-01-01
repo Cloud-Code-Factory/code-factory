@@ -150,7 +150,7 @@ When the 5-hour or the weekly window reaches the cap:
 
 - Auto starts nothing more in the repos on that account. Each shows an amber **⚠** beside its Auto switch. Hover over
   it, tab to it, or tap it on a phone to read why: **Auto paused**, with the window, its use and when that was read
-  (`as of Dec 19 14:53`), the cap and when the window resets. **Settings › Accounts** says so too.
+  (`as of Dec 19 2:53 PM`), the cap and when the window resets. **Settings › Accounts** says so too.
 - Jobs already running carry on, and **Start** by hand still works: the cap holds back only Auto.
 
 The pause lifts by itself once the window's use drops back under the cap. There's no fallback to another account:

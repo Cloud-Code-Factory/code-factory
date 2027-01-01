@@ -83,6 +83,16 @@ func (l *limited) waits(t *testing.T) time.Duration {
 
 var ok = refusal{status: 200, body: `{}`}
 
+// What it says has the time on the Mac's clock, as the console writes times.
+func TestARateLimitSaysWhenGitHubIsAskedAgain(t *testing.T) {
+	for hour, says := range map[int]string{0: "12:15 AM", 9: "9:15 AM", 12: "12:15 PM", 15: "3:15 PM"} {
+		want := "GitHub is limiting requests for now. Trying again at " + says + "."
+		if got := (RateLimit{Until: time.Date(2026, 12, 19, hour, 15, 0, 0, time.Local)}).Error(); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
+	}
+}
+
 // How long the wait is, by what the refusal's headers say, whichever way GitHub says it is a rate limit.
 func TestTheWaitFollowsTheHeaders(t *testing.T) {
 	in := func(d time.Duration) string { return strconv.FormatInt(time.Now().Add(d).Unix(), 10) }
