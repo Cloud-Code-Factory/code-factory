@@ -77,7 +77,7 @@ describe("while GitHub limits requests", () => {
 
   it("says a refused click's time as the viewer's clock shows it", async () => {
     const { api, panel } = await shown(read);
-    api.startRefusal = { status: 409, error: "GitHub is limiting requests for now. Trying again at 22:15.", limitedUntil: until };
+    api.startRefusal = { status: 409, error: "GitHub is limiting requests for now. Trying again at 10:15 PM.", limitedUntil: until };
     fireEvent.click(panel.getByRole("button", { name: "Start #3" }));
     expect(await screen.findByText(says)).toBeInTheDocument();
   });

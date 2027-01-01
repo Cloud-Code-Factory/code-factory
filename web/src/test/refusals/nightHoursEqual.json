@@ -1,4 +1,4 @@
 {
   "status": 400,
-  "error": "night hours start and end at 23:30: give two different times"
+  "error": "night hours start and end at 11:30 PM: give two different times"
 }

@@ -24,7 +24,7 @@ const personal = account({
     { window: "seven_day", usedPercentage: 72, resetsAt: "2026-12-19T14:00:00" }, // no zone: local time, as the page shows it
   ],
   noCap: false,
-  capped: "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 14:00): Auto resumes by itself when it drops back",
+  capped: "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 2:00 PM): Auto resumes by itself when it drops back",
 });
 
 const work = account({
@@ -80,7 +80,7 @@ describe("Accounts", () => {
     render(<App />);
     const def = within(await settingsDialog()).getByRole("listitem", { name: "default account" });
     expect(within(def).getByRole("status")).toHaveTextContent(
-      "Auto pauses at the usage cap: the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 14:00)",
+      "Auto pauses at the usage cap: the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 2:00 PM)",
     );
     expect(def).not.toHaveTextContent("over the 70% cap");
   });

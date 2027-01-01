@@ -107,7 +107,7 @@ describe("Auto", () => {
 
 describe("an Auto pause's icon", () => {
   const capped =
-    "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 14:00)";
+    "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 2:00 PM)";
   const paused = (pauses: RepoState["pauses"]) => {
     installFakeApi({ repos: [{ ...repo, auto: true, pauses }] });
     openLink();
