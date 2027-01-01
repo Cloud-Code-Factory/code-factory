@@ -4,15 +4,19 @@ name: Test
 # main that change what the caches are keyed on.
 # Not a required check (branch protection isn't on this plan): the merge skill waits for every check that ran
 # and stops on a red one, so this is what stands between a pull request and a merge no test run has seen.
-# The suites don't depend on each other, so they run as parallel jobs, each its own check ("Test / Go",
-# "Test / Newer tmux", "Test / Node", "Test / Packaging"), and a run takes about as long as the Go suite. No job needs another and there's
-# no matrix, so a failing job cancels nothing: every job runs to the end and reports. Each job installs only what its
-# suites need. The steps call the Makefile targets, so CI runs exactly what `make test` runs locally.
-# Go: tmux is installed because the end-to-end tests (internal/testharness) and the tmux and terminal packages' tests
-# run a real tmux. Without it they skip; CODE_FACTORY_REQUIRE_TMUX makes them fail instead (internal/testenv), so a
-# runner that lost tmux can't pass green with most of the suite skipped. The worker suite (internal/testworker)
-# starts a Linux worker in Docker, which this runner has; without Docker it skips, and CODE_FACTORY_REQUIRE_WORKER
-# makes it fail instead. The page isn't built here: web/dist/.gitkeep is all the binary embeds, as in a fresh checkout.
+# The suites don't depend on each other, so they run as parallel jobs, each its own check ("Test / Go (server)",
+# "Test / Go (worker suite)", "Test / Go (other packages)", "Test / Newer tmux", "Test / Node", "Test / Packaging"), and a
+# run takes about as long as the slowest. No job needs another and the Go jobs' matrix has fail-fast off, so a failing job
+# cancels nothing: every job runs to the end and reports. Each job installs only what its suites need. The steps call the
+# Makefile targets, so between them the jobs run exactly what `make test` runs locally.
+# Go: three jobs, as the server package and the Docker worker suite take most of the time and would compete for one
+# runner's CPUs. Each has one of the two, and the third has every other package, worked out from go list, so a new
+# package is tested with no change here. Between them every package is vetted and tested once. Each job has all of what
+# follows. tmux is installed because the end-to-end tests (internal/testharness) and the tmux and terminal packages'
+# tests run a real tmux. Without it they skip; CODE_FACTORY_REQUIRE_TMUX makes them fail instead (internal/testenv), so
+# a runner that lost tmux can't pass green with most of the suite skipped. The worker suite (internal/testworker) starts
+# a Linux worker in Docker, which this runner has; without Docker it skips, and CODE_FACTORY_REQUIRE_WORKER makes it
+# fail instead. The page isn't built here: web/dist/.gitkeep is all the binary embeds, as in a fresh checkout.
 # Newer tmux: the tmux and terminal packages' tests again, on a pinned tmux newer than the runner's, as people with a
 # current Homebrew have: tmux 3.7 on refuses keys while a read-only client is attached, and the runner's (3.6) takes
 # them. CODE_FACTORY_REQUIRE_TMUX_REFUSES_KEYS (internal/testenv) makes the test of that fail rather than skip. tmux is
@@ -27,7 +31,7 @@ name: Test
 # tested on its own run, so a push to main doesn't run it all again, except when it changes go.sum, a lockfile or this file.
 # Those are what the Node and Packaging jobs' caches are keyed on, and only caches saved on main reach every pull request:
 # without that run, every pull request after a change to one would build from cold. The Newer tmux job's tmux is cached
-# likewise, keyed on the version and checksum in this file. The Go build cache that job and the Go job restore is Go
+# likewise, keyed on the version and checksum in this file. The Go build cache that job and the Go jobs restore is Go
 # cache's (go-cache.yml), saved on every push to main.
 # Trust: pull_request (never pull_request_target), so a fork's pull request runs with no secrets and a read-only token.
 # It reads no secret. The caches it saves on a pull request reach only that pull request; the shared ones come from main.
@@ -52,9 +56,21 @@ concurrency:
 
 jobs:
   go:
-    name: Go
+    name: Go (${{ matrix.suite }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # packages are the ones a job tests; all-but, the ones it leaves to the other jobs, testing all the rest. So a
+      # package given a job of its own goes in both.
+      matrix:
+        include:
+          - suite: server
+            packages: ./internal/server
+          - suite: worker suite
+            packages: ./internal/testworker
+          - suite: other packages
+            all-but: ./internal/server ./internal/testworker
     env:
       CODE_FACTORY_REQUIRE_TMUX: "1"
       CODE_FACTORY_REQUIRE_WORKER: "1"
@@ -82,8 +98,21 @@ jobs:
             go-${{ runner.os }}-${{ hashFiles('go.sum') }}-
             go-${{ runner.os }}-
 
+      # make test-go with an empty PKG runs everything, so a list that can't be worked out, or is empty, stops here. Each
+      # go list is an assignment of its own, as bash -e misses a failure inside a pipeline or another command's arguments.
       - name: Go
-        run: make test-go
+        env:
+          PACKAGES: ${{ matrix.packages }}
+          ALL_BUT: ${{ matrix.all-but }}
+        run: |
+          if [ -n "$ALL_BUT" ]; then
+            all=$(go list ./...)
+            # shellcheck disable=SC2086 # several packages
+            others=$(go list $ALL_BUT)
+            PACKAGES=$(grep -vxF -e "$others" <<< "$all" | tr '\n' ' ')
+          fi
+          [ -n "${PACKAGES// /}" ] || { echo "no packages to test" >&2; exit 1; }
+          make test-go PKG="$PACKAGES"
 
   newer-tmux:
     name: Newer tmux
@@ -143,7 +172,7 @@ jobs:
           path: ~/newer-tmux
           key: ${{ steps.tmux.outputs.key }}
 
-      # As the Go job's.
+      # As the Go jobs'.
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
@@ -196,7 +225,7 @@ jobs:
       - uses: actions/checkout@v7
 
       # The Go version comes from go.mod. A cache of its own for the Linux cross builds: cache-dependency-path names
-      # workers_test.sh as well as go.sum, so the key differs from the Go job's, and neither saves its builds over the
+      # workers_test.sh as well as go.sum, so the key differs from the Go jobs', and neither saves its builds over the
       # other's.
       - uses: actions/setup-go@v7
         with:

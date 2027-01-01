@@ -472,6 +472,65 @@ test("Mac tests runs only nightly or by hand, reads no secret, and tests as the 
   assert.deepEqual(step(mac, "test"), step(release, "build"));
 });
 
+test("Test's Go jobs test every package once between them, a new one too, and fail when they can't list them", () => {
+  const parsed = parseWorkflow(readFileSync(join(workflowsDir, "test.yml"), "utf8"));
+  assert.ok(!workflowReadsSecret(parsed));
+  const job = parsed.jobs.get("go");
+  // A matrix cancels its other jobs when one fails, unless it says not to.
+  assert.equal(job.strategy["fail-fast"], false);
+  assert.equal(job.env.CODE_FACTORY_REQUIRE_TMUX, "1");
+  assert.equal(job.env.CODE_FACTORY_REQUIRE_WORKER, "1");
+  const suites = job.strategy.matrix.include;
+  assert.equal(suites.length, 3);
+  const step = job.steps.find((s) => s.run?.includes("make test-go"));
+  assert.ok(!("if" in step) && !("continue-on-error" in step) && !("continue-on-error" in job));
+
+  const temp = mkdtempSync(join(tmpdir(), "go-jobs-"));
+  try {
+    const made = join(temp, "made");
+    // The step as the runner runs it, with a go that lists a module m, and a make that records what it is asked for.
+    const run = (suite, goList) => {
+      writeFileSync(join(temp, "go"), `#!/bin/sh\n[ "$1" = list ] && shift || exit 2\n${goList}\n`, { mode: 0o755 });
+      writeFileSync(join(temp, "make"), `#!/bin/sh\nprintf '%s\\n' "$@" > '${made}'\n`, { mode: 0o755 });
+      rmSync(made, { force: true });
+      const env = { PATH: `${temp}:${process.env.PATH}` };
+      for (const [name, value] of Object.entries(step.env)) {
+        env[name] = value.replace(/\$\{\{ matrix\.([\w-]+) \}\}/g, (_, key) => suite[key] ?? "");
+      }
+      const { status } = spawnSync("bash", ["-e", "-c", step.run], { env, encoding: "utf8" });
+      if (!existsSync(made)) return { failed: status !== 0 };
+      const [target, pkg, ...more] = readFileSync(made, "utf8").trimEnd().split("\n");
+      assert.deepEqual([status, target, more], [0, "test-go", []]);
+      assert.match(pkg, /^PKG=\S/);
+      return pkg.slice("PKG=".length).split(" ").map((p) => p.replace(/^\.\//, "m/"));
+    };
+    const named = 'for p; do echo "m/${p#./}"; done';
+    const lists = (all) => `if [ "$*" = ./... ]; then ${all}; else ${named}; fi`;
+
+    const packages = ["m/cmd/new", "m/internal/server", "m/internal/server/sub", "m/internal/serverless", "m/internal/testworker"];
+    const split = suites.map((suite) => run(suite, lists(`printf '%s\\n' ${packages.join(" ")}`)));
+    assert.deepEqual(split, [
+      ["m/internal/server"],
+      ["m/internal/testworker"],
+      ["m/cmd/new", "m/internal/server/sub", "m/internal/serverless"],
+    ]);
+
+    const others = suites[2];
+    const failures = {
+      "go list fails": "exit 1",
+      "go list fails partway": lists("echo m/cmd/new; exit 1"),
+      "it lists nothing": lists(":"),
+      "only the other jobs' packages are left": lists("printf '%s\\n' m/internal/server m/internal/testworker"),
+      "a package the other jobs name is gone": `if [ "$*" = ./... ]; then echo m/cmd/new; else echo m/internal/server; exit 1; fi`,
+    };
+    for (const [why, goList] of Object.entries(failures)) assert.deepEqual(run(others, goList), { failed: true }, why);
+    // An entry that names no packages would otherwise run them all.
+    assert.deepEqual(run({}, lists("echo m/cmd/new")), { failed: true });
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("Download stats runs only daily or by hand, with contents: write and nothing more", () => {
   const text = readFileSync(join(workflowsDir, "download-stats.yml"), "utf8");
   const parsed = parseWorkflow(text);

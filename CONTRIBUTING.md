@@ -8,7 +8,7 @@ and what you agree to when you send a contribution.
 You need macOS, Go (the version in `go.mod`), Node.js, `tmux` and `gh`. Docker is optional: the worker tests skip
 without it.
 
-- `make test` runs every suite. Its parts, which the `Test` workflow runs as three checks on every pull request:
+- `make test` runs every suite. Its parts, which the `Test` workflow runs as parallel checks on every pull request:
   - `make test-go`: `go vet` and the Go tests, including end-to-end tests that run the real binary against a fake GitHub and `gh`
     and a real `tmux`.
   - `make test-web`, `make test-plugin` and `make test-site`: the web console, the Claude Code plugin and the public
