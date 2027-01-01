@@ -1,0 +1,16 @@
+---
+// /terms/, /privacy/ and /security/ (src/legal.ts).
+import type { GetStaticPaths } from "astro";
+import { getCollection } from "astro:content";
+import Legal from "../../components/Legal.astro";
+import { legalPages, type LegalPage } from "../../legal";
+
+export const getStaticPaths = (async () =>
+  legalPages(await getCollection("legal"))
+    .filter(({ id }) => !id.includes("/"))
+    .map((page) => ({ params: { legal: page.id }, props: { page } }))) satisfies GetStaticPaths;
+
+const { page } = Astro.props as { page: LegalPage };
+---
+
+<Legal page={page} />
