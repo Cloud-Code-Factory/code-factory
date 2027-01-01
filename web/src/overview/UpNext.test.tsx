@@ -4,6 +4,7 @@ import type { State } from "../api";
 import { App } from "../App";
 import { job, repo } from "../test/builders";
 import { FAKE_TOKEN, installFakeApi } from "../test/fakeApi";
+import { facts } from "../test/overviewFacts";
 import { screenWidth } from "../test/screen";
 
 // Overview's Up next, on a phone: the next item of each repo, and the way from it to the repo's card in Repos.
@@ -52,6 +53,8 @@ describe("Up next in a phone's Overview", () => {
     expect(rows[1]).toHaveTextContent(/Plans.*acme\/api.*Auto paused.*#21/);
     expect(rows[2]).toHaveTextContent(/Coupons.*acme\/gadgets.*Auto off.*#7/);
     expect(rows[3]).toHaveTextContent(/Gears.*acme\/widgets.*Auto off.*#3/);
+    expect(facts(rows[0]!)).toBe("#31 #32");
+    expect(facts(rows[1]!)).toBe("#21");
     expect(within(rows[0]!).getByRole("link", { name: "#32" })).toHaveAttribute("href", "https://github.com/acme/tools/issues/32");
     expect(await section()).not.toHaveTextContent("Auto is paused in every repo");
   });

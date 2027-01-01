@@ -1,6 +1,5 @@
 import { type NeedsYou, pullUrl, type State } from "../api";
-import { IssueLinks } from "../IssueLink";
-import { MergeButton, PullRequestAnchor, PullRequestLink } from "../Merge";
+import { JobNote, MergeButton, PullRequestAnchor, PullRequestNumber } from "../Merge";
 import { waitKey } from "../NeedsYou";
 import { NothingToBuildButtons } from "../NothingToBuild";
 import { NotResponding } from "../NotResponding";
@@ -31,23 +30,22 @@ export function NeedsYouSection({ state, now, onOpen }: { state: State; now: num
               key={key}
               attention
               title={(j ?? t)?.title ?? n.name}
-              where={n.repo}
+              repo={n.repo}
               why={n.note ? `${n.why} ${n.note}` : n.why}
               time={at === Infinity ? undefined : `for ${duration((now - at) / 1000)}`}
-              links={
+              issues={j ? j.numbers : t?.issue ? [t.issue] : undefined}
+              pullRequest={
+                j ? j.pr && <PullRequestNumber job={j} /> : t?.pullRequest && <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />
+              }
+              details={
                 j ? (
                   <>
                     <NotResponding of={j} />
-                    <IssueLinks repo={j.repo} numbers={j.numbers} />
-                    <PullRequestLink job={j} />
+                    <JobNote job={j} />
                   </>
-                ) : t && (t.notResponding || t.issue || t.pullRequest) ? (
-                  <>
-                    <NotResponding of={t} />
-                    {t.issue && <IssueLinks repo={t.repo} numbers={[t.issue]} />}
-                    {t.pullRequest && <PullRequestAnchor href={pullUrl(t.repo, t.pullRequest)} number={t.pullRequest} />}
-                  </>
-                ) : undefined
+                ) : (
+                  t && <NotResponding of={t} />
+                )
               }
               actions={
                 j && (j.canMerge || j.nothingToBuild) ? (
