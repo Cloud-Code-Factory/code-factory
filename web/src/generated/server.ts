@@ -184,7 +184,7 @@ export interface RepoState extends RepoConfig {
   waitingForWorker?: string;
   /**
    * Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
-   * job length over its running jobs, as while Auto is paused and jobs run.
+   * job length over its running jobs, as while Auto is paused and jobs run, or while those have all the work left.
    */
   estimate?: RepoEstimate;
   /**
@@ -502,7 +502,8 @@ export interface Pause {
 }
 /**
  * RepoEstimate is a repo's finish estimate (internal/estimate), as the page shows it: with Auto on, from its Auto rate
- * and work left; with Auto off (AutoOff), from its typical job length and its running jobs.
+ * and work left; with Auto off (AutoOff), from its typical job length and its running jobs, as with PausedRunning and
+ * RunningOnly.
  */
 export interface RepoEstimate {
   autoOff?: boolean; // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
@@ -511,6 +512,7 @@ export interface RepoEstimate {
   workLeft: number /* int */; // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
   held: number /* int */; // held issues: shown as +N held, not in the estimate
   pausedRunning?: boolean; // Auto is on but paused, and Finish is only its running jobs'
+  runningOnly?: boolean; // Auto is on, not paused, its running jobs have all the work left, and Finish is theirs, not the rate's
   finish?: string; // the finish estimate; none when Why says why not
   why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (with no finish of running jobs) or queue-empty; with Auto off no-history or no-jobs
 }
@@ -518,9 +520,10 @@ export interface RepoEstimate {
  * GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
  */
 export interface GlobalEstimate {
-  rate?: number /* float64 */; // the sum of the Auto-on repos' rates; none when none has one
+  rate?: number /* float64 */; // the sum of the rates of the Auto-on repos with work left; none when none has one
   finish?: string; // the latest of the repos' finishes
-  notEstimated: number /* int */; // repos with Auto on, not paused, and no rate yet
+  notEstimated: number /* int */; // repos with Auto on, not paused, and no rate or finish yet
+  noRate: number /* int */; // repos with Auto on, not paused, and no rate yet, whose running jobs have all the work left: in Finish, counted apart
   pausedRunning: number /* int */; // paused repos with Auto on and running jobs: in Finish for those only, counted apart
   paused: number /* int */; // repos with Auto on and work left that pauses hold, with no finish: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart

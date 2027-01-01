@@ -327,7 +327,7 @@ describe("the console on a phone: a window full screen", () => {
       repos: [],
       jobs: [one],
       machine: { cpuPercent: 10, memoryUsedBytes: 1e9, memoryTotalBytes: 16e9 },
-      estimate: { finish: new Date(Date.now() + 3_600_000).toISOString(), pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 },
+      estimate: { finish: new Date(Date.now() + 3_600_000).toISOString(), noRate: 0, pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 },
       remote: remoteOf({ level: "LAN" }),
     });
     openLink();
