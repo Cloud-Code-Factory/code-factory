@@ -67,7 +67,7 @@ export const plans: Plan[] = [
       { text: "Includes the Relay." },
       { text: "Up to 3 workers at once." },
       { text: "The first $2 of usage each month is free, for the account." },
-      { text: "An hour of light work is about $0.09." },
+      { text: "An hour of light work is about $0.15." },
       {
         text: "A $25 monthly spend cap on usage, which you can change.",
         link: { text: "How the spend cap works", href: "/docs/code-factory-cloud/#billing-usage-and-the-spend-cap" },
