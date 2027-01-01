@@ -213,6 +213,10 @@ func installGo(release, goos, arch string) []InstallCommand {
 	return out
 }
 
+// linkGofmt puts the gofmt of the Go that is there beside the other tools: every Go comes with one, but where it was
+// unpacked by hand often only its go was linked onto the PATH. ls says which file isn't there, should it have none.
+const linkGofmt = `f="$(GOTOOLCHAIN=local go env GOROOT)/bin/gofmt" && ls "$f" && mkdir -p ~/.local/bin && ln -sf "$f" ~/.local/bin/gofmt`
+
 // repoTool is a command repos need that isn't there.
 type repoTool struct {
 	name  string

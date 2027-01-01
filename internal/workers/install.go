@@ -67,6 +67,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		golang = nil
 	}
 	goByHand := ownGo && s.Last.leftToOperator("go")
+	// hasGo: a Go that will do is there, so a gofmt that is missing is linked from it, for gofmtRepos.
+	hasGo := !ownGo && !oldGo && (s.Last.Tools["go"] || s.Last.Common["go"])
+	var gofmtRepos []string
 	// What another part of the plan installs: the tools every worker needs, which a repo may list too, and what comes with
 	// Node and Go. installOwn sees to those with a command of the operator's own.
 	repo = slices.DeleteFunc(repo, func(t repoTool) bool {
@@ -79,6 +82,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		case "npm", "npx":
 			return node != nil
 		case "go", "gofmt":
+			if t.name == "gofmt" && hasGo {
+				gofmtRepos = t.repos
+				return true
+			}
 			return golang != nil || ownGo && !goByHand
 		}
 		return false
@@ -163,6 +170,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 			cmds[i].Tools, cmds[i].Repos = []string{"docker"}, dockerFor
 		}
 		plan.Commands = append(plan.Commands, cmds...)
+	}
+	// After everything else: a Go with no gofmt of its own fails it, and that holds back nothing then.
+	if gofmtRepos != nil {
+		plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"gofmt"}, Repos: gofmtRepos, Command: linkGofmt})
 	}
 	if len(plan.Commands) == 0 {
 		return nil

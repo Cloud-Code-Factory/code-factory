@@ -21,7 +21,8 @@ const stub = `#!/bin/sh
 name=${0##*/}
 case "$name $1" in
 "go list") exec "$REAL_GO" "$@" ;;
-"go env") echo 0; exit ;;
+"go env") echo "${STUB_CGO-0}"; exit ;;
+"go test") case "$*" in *" -count=1 "*" errors") echo "$STUB_RACE"; [ -z "$STUB_RACE" ]; exit ;; esac ;;
 esac
 echo "$(basename "$PWD"): $name $*" >>"$STUB_LOG"
 if [ "$name $1" = "go test" ]; then
@@ -177,6 +178,33 @@ func TestPartOfASuite(t *testing.T) {
 			out, ran, passed := newTree(t).make(c.env, c.args...)
 			if ran = sweepArgs(ran); !passed || ran != c.want {
 				t.Errorf("make %q: passed %v, ran\n%s\nwant\n%s\nit printed\n%s", c.args, passed, ran, c.want, out)
+			}
+		})
+	}
+}
+
+// The race detector is left out without cgo, and where the kernel's address space isn't one it knows, as on a Raspberry
+// Pi 5. Anything else wrong with it is left for the tests to fail on.
+func TestRaceDetector(t *testing.T) {
+	t.Parallel()
+	const refused = "FATAL: ThreadSanitizer: unsupported VMA range"
+	for name, c := range map[string]struct {
+		cgo, says string
+		race      bool
+	}{
+		"works":              {"1", "", true},
+		"no cgo":             {"0", "", false},
+		"unsupported kernel": {"1", refused, false},
+		"another failure":    {"1", "gcc: not found", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			out, ran, passed := newTree(t).make([]string{"STUB_CGO=" + c.cgo, "STUB_RACE=" + c.says}, "test-go", "PKG=./internal/a")
+			if !passed || strings.Contains(ran, "go test -count=1 -parallel 8 -race ./internal/a") != c.race {
+				t.Errorf("passed %v, want -race %v; ran\n%s\nit printed\n%s", passed, c.race, ran, out)
+			}
+			if says := strings.Contains(out, "testing without -race"); says != (c.says == refused) {
+				t.Errorf("says it tests without -race: %v; it printed\n%s", says, out)
 			}
 		})
 	}
