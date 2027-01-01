@@ -45,6 +45,7 @@ const outdatedWarning = "The SSH connection to mini uses an outdated key exchang
 // An outdated key exchange, host key algorithm or cipher is warned of, naming the worker, the algorithm and the fix,
 // and the worker stays Ready; current ones, and names we don't know, aren't.
 func TestOutdatedAlgorithmsAreWarnedOf(t *testing.T) {
+	t.Parallel()
 	update := "Update the SSH server on mini, or check ~/.ssh/config for "
 	for name, c := range map[string]struct{ out, want string }{
 		"diffie-hellman": {outdated, outdatedWarning},
@@ -82,6 +83,7 @@ func TestOutdatedAlgorithmsAreWarnedOf(t *testing.T) {
 		"current jump host, outdated worker": {current + outdated, outdatedWarning},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("mini", "Linux", "x86_64", 4)
 			f.file("mini", "kex", c.out)
@@ -135,6 +137,7 @@ func wantWarnings(t *testing.T, when string, r workers.Readiness, want ...string
 
 // The algorithms are read on a connection of its own, never the shared one, with every other command's safety options.
 func TestTheAlgorithmsAreReadOnAConnectionOfItsOwn(t *testing.T) {
+	t.Parallel()
 	f, m, _ := watched(t, current)
 	m.SSH.Config = "/dev/null"
 	m.Check(context.Background(), "mini")
@@ -153,6 +156,7 @@ func TestTheAlgorithmsAreReadOnAConnectionOfItsOwn(t *testing.T) {
 // A periodic check reads them about once a day, and shows the last read's warning in between; Test reads them however
 // recent that is, so a fixed worker loses its warning at once.
 func TestTheAlgorithmsAreReadOnceADayAndOnTest(t *testing.T) {
+	t.Parallel()
 	f, m, c := watched(t, outdated)
 	ctx := context.Background()
 	wantWarnings(t, "first check", m.Check(ctx, "mini"), outdatedWarning)
@@ -184,6 +188,7 @@ func TestTheAlgorithmsAreReadOnceADayAndOnTest(t *testing.T) {
 
 // A clock set back since the last read keeps neither Test's result out nor a check from reading them again.
 func TestAClockSetBackStopsNoReads(t *testing.T) {
+	t.Parallel()
 	f, m, c := watched(t, outdated)
 	ctx := context.Background()
 	wantWarnings(t, "first check", m.Check(ctx, "mini"), outdatedWarning)
@@ -197,6 +202,7 @@ func TestAClockSetBackStopsNoReads(t *testing.T) {
 
 // A read that fails, or prints no algorithms, leaves the check's result as it was, and isn't tried again on every check.
 func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, c := range map[string]struct{ out, exit string }{
 		"no kex lines": {"debug1: mux_client_request_session: master session id: 2\r\n", ""},
@@ -204,6 +210,7 @@ func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
 		"the connection fails": {outdated, "255"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f, m, _ := watched(t, c.out)
 			if c.exit != "" {
 				f.file("mini", "kex-exit", c.exit)
@@ -220,6 +227,7 @@ func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
 		})
 	}
 	t.Run("after one that could", func(t *testing.T) {
+		t.Parallel()
 		f, m, _ := watched(t, outdated)
 		m.Check(ctx, "mini")
 		f.file("mini", "kex-exit", "255")
@@ -229,6 +237,7 @@ func TestAlgorithmsThatCantBeReadChangeNothing(t *testing.T) {
 
 // A read given up because the caller went away is no failed read: the next check reads them.
 func TestAReadGivenUpIsTriedAgain(t *testing.T) {
+	t.Parallel()
 	f, m, _ := watched(t, outdated)
 	f.file("mini", "kex-wait", "")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -247,6 +256,7 @@ func TestAReadGivenUpIsTriedAgain(t *testing.T) {
 
 // A worker that can't be reached gets no second connection, and shows no warning; once it is back, it is read.
 func TestAnUnreachableWorkersAlgorithmsArentRead(t *testing.T) {
+	t.Parallel()
 	f, m, _ := watched(t, outdated)
 	f.file("mini", "unreachable", "")
 	if r := m.Test(context.Background(), "mini"); r.Status != workers.Unreachable || len(r.Warnings) != 0 {
@@ -263,6 +273,7 @@ func TestAnUnreachableWorkersAlgorithmsArentRead(t *testing.T) {
 
 // Forget drops them: a worker added again under the alias starts with none.
 func TestForgetDropsTheAlgorithms(t *testing.T) {
+	t.Parallel()
 	f, m, _ := watched(t, outdated)
 	m.Check(context.Background(), "mini")
 	m.Forget("mini")
@@ -286,7 +297,7 @@ if [ "$v" != "%s" ] || ! mkdir "%s" 2>/dev/null; then exec "%s" "$@"; fi
 while [ ! -e "%s" ] && [ -d "%s" ]; do sleep 0.02; done
 exit $rc
 `, kind, first, f.bin, f.bin, ran, end, dir)
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeScript(bin, []byte(script), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
 	m.SSH.Bin = bin
@@ -313,9 +324,11 @@ exit $rc
 // A check still running when its worker is forgotten keeps nothing, whether it was checking or reading the algorithms,
 // and whether or not a worker was added again under the alias, and checked, meanwhile.
 func TestACheckRunningAtForgetKeepsNothing(t *testing.T) {
+	t.Parallel()
 	for name, during := range map[string]string{"the check": "", "the read": "-v"} {
 		for _, again := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s, added again %v", name, again), func(t *testing.T) {
+				t.Parallel()
 				f, m, _ := watched(t, outdated)
 				ctx := context.Background()
 				held, release := f.holdFirst(m, during)
@@ -344,6 +357,7 @@ func TestACheckRunningAtForgetKeepsNothing(t *testing.T) {
 
 // The check a job's start runs (SSH.Check) opens no connection but the shared one.
 func TestAJobsStartReadsNoAlgorithms(t *testing.T) {
+	t.Parallel()
 	f, m, _ := watched(t, outdated)
 	m.SSH.Check(context.Background(), "mini", accounts)
 	if got := f.reads(); len(got) != 0 {
@@ -354,6 +368,7 @@ func TestAJobsStartReadsNoAlgorithms(t *testing.T) {
 // An asleep Sprite's algorithms aren't read, a day on included, even by a check that ran as its last job ended; Test
 // reads them, as it checks the Sprite, and the warning shows while it sleeps.
 func TestAnAsleepSpritesAlgorithmsAreReadOnlyOnTest(t *testing.T) {
+	t.Parallel()
 	busy := false
 	f, m := sprite(t, &busy)
 	f.file("sprite", "kex", outdated)
@@ -389,6 +404,7 @@ func TestAnAsleepSpritesAlgorithmsAreReadOnlyOnTest(t *testing.T) {
 
 // ForgetIf leaves what was learned after another Forget alone.
 func TestForgetIfKeepsWhatIsNewerThanAForget(t *testing.T) {
+	t.Parallel()
 	_, m, _ := watched(t, outdated)
 	ctx := context.Background()
 	m.Check(ctx, "mini")

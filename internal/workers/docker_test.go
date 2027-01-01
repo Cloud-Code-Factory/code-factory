@@ -31,45 +31,50 @@ func dockerWorker(t *testing.T, body string) *fakeSSH {
 
 // docker is there only when its daemon answers. Without, the check says why, and only the repos that need it are held back.
 func TestADockerWhoseDaemonDoesntAnswerIsLacking(t *testing.T) {
-	f := dockerWorker(t, "exit 0")
+	t.Parallel()
 	needs := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"docker"}}, {Repo: "acme/web", Tools: []string{"make"}}}
-	for body, c := range map[string]struct {
+	for name, c := range map[string]struct {
+		body  string
 		state workers.DockerState
 		says  string
 	}{
-		`[ "$1" = version ]`: {"", ""},
-		"echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2; exit 1":    {workers.DockerStopped, "its daemon doesn't answer"},
-		"echo 'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1":           {workers.DockerDenied, "refuses the user"},
-		"echo 'Got permission denied while trying to connect to the Docker daemon socket' >&2; exit 1":                            {workers.DockerDenied, "refuses the user"},
-		`[ -z "$ANTHROPIC_API_KEY$CLAUDE_CONFIG_DIR" ] || exit 0; echo "docker ok"; echo "tool docker"; echo "error" >&2; exit 1`: {workers.DockerStopped, "its daemon doesn't answer"},
+		"it answers":                  {`[ "$1" = version ]`, "", ""},
+		"it isn't running":            {"echo 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?' >&2; exit 1", workers.DockerStopped, "its daemon doesn't answer"},
+		"refused":                     {"echo 'permission denied while trying to connect to the docker API at unix:///var/run/docker.sock' >&2; exit 1", workers.DockerDenied, "refuses the user"},
+		"refused, in older words":     {"echo 'Got permission denied while trying to connect to the Docker daemon socket' >&2; exit 1", workers.DockerDenied, "refuses the user"},
+		"its failure says it answers": {`[ -z "$ANTHROPIC_API_KEY$CLAUDE_CONFIG_DIR" ] || exit 0; echo "docker ok"; echo "tool docker"; echo "error" >&2; exit 1`, workers.DockerStopped, "its daemon doesn't answer"},
 	} {
-		f.tool("box", "docker", body)
-		r := f.ssh().Check(t.Context(), "box", accounts, needs...)
-		if r.Status != workers.Ready {
-			t.Errorf("%s: the whole worker is held back: %+v", body, r)
-		}
-		held := r.HoldsBack(config.Repo{Name: "acme/api", WorkerTools: []string{"docker"}}, workers.StartsJob)
-		if other := r.HoldsBack(config.Repo{Name: "acme/web", WorkerTools: []string{"make"}}, workers.StartsJob); other != "" {
-			t.Errorf("%s: another repo's jobs are held back: %s", body, other)
-		}
-		if c.state == "" {
-			if len(r.Problems) != 0 || held != "" || !r.Tools["docker"] {
-				t.Errorf("a docker that answers: %+v, %s", r, held)
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := dockerWorker(t, c.body)
+			r := f.ssh().Check(t.Context(), "box", accounts, needs...)
+			if r.Status != workers.Ready {
+				t.Errorf("%s: the whole worker is held back: %+v", c.body, r)
 			}
-			continue
-		}
-		if len(r.Problems) != 1 || r.Problems[0].Kind != workers.ProblemRepoDocker || r.Problems[0].Docker != c.state || r.Problems[0].Blocks ||
-			!slices.Equal(r.Problems[0].Repos, []string{"acme/api"}) || !strings.Contains(r.Problems[0].Text, c.says) {
-			t.Errorf("%s: %+v", body, r.Problems)
-		}
-		if !slices.Equal(r.Lacks([]string{"docker"}), []string{"docker"}) || !strings.Contains(held, c.says) {
-			t.Errorf("%s: lacks %q, held back: %q", body, r.Lacks([]string{"docker"}), held)
-		}
+			held := r.HoldsBack(config.Repo{Name: "acme/api", WorkerTools: []string{"docker"}}, workers.StartsJob)
+			if other := r.HoldsBack(config.Repo{Name: "acme/web", WorkerTools: []string{"make"}}, workers.StartsJob); other != "" {
+				t.Errorf("%s: another repo's jobs are held back: %s", c.body, other)
+			}
+			if c.state == "" {
+				if len(r.Problems) != 0 || held != "" || !r.Tools["docker"] {
+					t.Errorf("a docker that answers: %+v, %s", r, held)
+				}
+				return
+			}
+			if len(r.Problems) != 1 || r.Problems[0].Kind != workers.ProblemRepoDocker || r.Problems[0].Docker != c.state || r.Problems[0].Blocks ||
+				!slices.Equal(r.Problems[0].Repos, []string{"acme/api"}) || !strings.Contains(r.Problems[0].Text, c.says) {
+				t.Errorf("%s: %+v", c.body, r.Problems)
+			}
+			if !slices.Equal(r.Lacks([]string{"docker"}), []string{"docker"}) || !strings.Contains(held, c.says) {
+				t.Errorf("%s: lacks %q, held back: %q", c.body, r.Lacks([]string{"docker"}), held)
+			}
+		})
 	}
 }
 
 // The worker itself gives up on a daemon that never answers, and the rest of the check is as it would be.
 func TestADockerDaemonThatHangsDoesntHangTheCheck(t *testing.T) {
+	t.Parallel()
 	f := dockerWorker(t, "exec sleep 60")
 	start := time.Now()
 	r := f.ssh().Check(t.Context(), "box", accounts, workers.RepoTools{Repo: "acme/api", Tools: []string{"docker"}})
@@ -83,6 +88,7 @@ func TestADockerDaemonThatHangsDoesntHangTheCheck(t *testing.T) {
 
 // With no repo that needs it, docker isn't even run.
 func TestDockerIsLeftAloneWhenNoRepoNeedsIt(t *testing.T) {
+	t.Parallel()
 	f := dockerWorker(t, `touch "$HOME/ran"; exit 1`)
 	r := f.ssh().Check(t.Context(), "box", accounts, workers.RepoTools{Repo: "acme/api", Tools: []string{"make"}})
 	if len(r.Problems) != 0 || strings.Contains(workers.ProbeScript(f.ssh(), accounts), "docker") {
@@ -98,6 +104,7 @@ func TestDockerIsLeftAloneWhenNoRepoNeedsIt(t *testing.T) {
 
 // The scripts of the check are ones a plain sh reads.
 func TestTheProbesAreShell(t *testing.T) {
+	t.Parallel()
 	for _, s := range []string{workers.DockerProbe, workers.DockerProbe + workers.SystemProbe} {
 		if out, err := exec.Command("sh", "-n", "-c", s).CombinedOutput(); err != nil {
 			t.Errorf("%s\n%s", out, s)
@@ -150,6 +157,7 @@ func aptRepository(distro string) (gets, adds string) {
 // a daemon of the user's own on Linux, Colima on macOS. It is only offered where none of it is there yet and Code Factory
 // can do all of it.
 func TestInstallPlanWithDocker(t *testing.T) {
+	t.Parallel()
 	apt, dnf, brew := workers.System{Manager: "apt", Runs: true}, workers.System{Manager: "dnf", Runs: true}, workers.System{Manager: "brew", Runs: true}
 	aptPlan := func(distro string) []string {
 		gets, adds := aptRepository(distro)
@@ -235,6 +243,7 @@ func TestInstallPlanWithDocker(t *testing.T) {
 
 // The operator's step is the one for the system, and for a Docker that is there the one that gets it to answer.
 func TestTheOperatorsStepForDocker(t *testing.T) {
+	t.Parallel()
 	const linger = ` && sudo loginctl enable-linger "$(id -un)"`
 	gets, adds := aptRepository("debian")
 	adds = strings.ReplaceAll(adds, "sudo -n ", "sudo ")

@@ -66,11 +66,19 @@ cmd="$*"
 exec /usr/bin/env -i HOME="$w/home" PATH="$w/home/.local/bin" /bin/sh -c "$cmd"
 `
 
+// writeScript writes a program a test then runs. No command is started while the file is open to write: in tests that run in
+// parallel, another's would inherit it, and Linux refuses to run a file open to write ("text file busy").
+func writeScript(path string, body []byte, mode os.FileMode) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, body, mode)
+}
+
 func newFakeSSH(t *testing.T) *fakeSSH {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(bin, fmt.Appendf(nil, fakeSSHScript, dir), 0o755); err != nil {
+	if err := writeScript(bin, fmt.Appendf(nil, fakeSSHScript, dir), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return &fakeSSH{t: t, dir: dir, bin: bin}
@@ -83,7 +91,7 @@ func (f *fakeSSH) tool(alias, name, body string) {
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+	if err := writeScript(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -142,6 +150,7 @@ var accounts = []workers.Account{{Name: ""}, {Name: "work", Dir: "~/.claude-work
 
 // A worker with everything is Ready, with its OS, CPU and CPU count detected.
 func TestReadyWorker(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Darwin", "arm64", 10)
 	r := f.ssh().Check(context.Background(), "mini", accounts)
@@ -159,6 +168,7 @@ func TestReadyWorker(t *testing.T) {
 
 // Every call goes without a prompt (BatchMode) over the worker's one shared connection (ControlMaster).
 func TestChecksUseOneSharedConnection(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	f.ssh().Check(context.Background(), "mini", accounts)
@@ -191,6 +201,7 @@ func TestChecksUseOneSharedConnection(t *testing.T) {
 
 // A short control folder is used as given.
 func TestAShortControlFolderIsUsedAsGiven(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	s := f.ssh()
@@ -207,6 +218,7 @@ func TestAShortControlFolderIsUsedAsGiven(t *testing.T) {
 // A folder that leaves no room for the master's temporary socket name (/tmp/<test name>/002 on Linux CI)
 // gets a short stand-in.
 func TestAFolderTooDeepForTheTemporarySocketGetsAStandIn(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	s := f.ssh()
@@ -221,6 +233,7 @@ func TestAFolderTooDeepForTheTemporarySocketGetsAStandIn(t *testing.T) {
 
 // A worker that is down, or whose alias needs a password (ssh fails in BatchMode), is Unreachable.
 func TestUnreachableWorker(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	f.file("mini", "unreachable", "")
@@ -232,6 +245,7 @@ func TestUnreachableWorker(t *testing.T) {
 
 // Each missing thing is named: tmux, git, gh's sign-in, an account's claude sign-in.
 func TestNotReadyNamesEachMissingItem(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.remove("box", "tmux")
@@ -253,6 +267,7 @@ func TestNotReadyNamesEachMissingItem(t *testing.T) {
 
 // The work account's config folder on the worker is the same folder under the worker's home.
 func TestAccountFolderIsUnderTheWorkersHome(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	home := filepath.Join(f.dir, "box", "home")
@@ -264,6 +279,7 @@ func TestAccountFolderIsUnderTheWorkersHome(t *testing.T) {
 
 // Without claude, or gh, on the worker, those are missing.
 func TestMissingClaudeAndGh(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.remove("box", "claude")
@@ -276,6 +292,7 @@ func TestMissingClaudeAndGh(t *testing.T) {
 
 // Only macOS and Linux on amd64 or arm64 are workers.
 func TestUnsupportedPlatform(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("pi", "Linux", "armv7l", 4)
 	r := f.ssh().Check(context.Background(), "pi", accounts)
@@ -292,6 +309,7 @@ func TestUnsupportedPlatform(t *testing.T) {
 // On a macOS worker whose login Keychain is locked, claude reads as signed out: that is "Keychain locked", not a
 // missing sign-in.
 func TestLockedKeychainOnMacOS(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Darwin", "arm64", 8)
 	f.tool("mini", "security", `echo "security: SecKeychainCopySettings: User interaction is not allowed." >&2; exit 36`)
@@ -335,6 +353,7 @@ func (f *fakeSSH) connections() []string {
 // A Sprite with no jobs is asleep: never checked yet or checked before, Last says so with no ssh to it, and
 // keeps what its last check found. With jobs it is what its last check found, as any worker.
 func TestASpriteWithNoJobsIsAsleep(t *testing.T) {
+	t.Parallel()
 	busy := false
 	f, m := sprite(t, &busy)
 	if r, ok := m.Last("sprite"); !ok || r.Status != workers.Asleep || r.LastStatus != "" {
@@ -357,6 +376,7 @@ func TestASpriteWithNoJobsIsAsleep(t *testing.T) {
 
 // A worker that isn't a Sprite is never asleep, jobs or none.
 func TestOnlyASpriteSleeps(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Busy: func(string) bool { return false }}
@@ -371,6 +391,7 @@ func TestOnlyASpriteSleeps(t *testing.T) {
 
 // A Sprite that can't be reached shows Unreachable, not asleep, so it is tried again until it is back.
 func TestAnUnreachableSpriteIsntAsleep(t *testing.T) {
+	t.Parallel()
 	busy := false
 	f, m := sprite(t, &busy)
 	f.file("sprite", "unreachable", "")
@@ -383,6 +404,7 @@ func TestAnUnreachableSpriteIsntAsleep(t *testing.T) {
 // Rest closes an asleep Sprite's shared connection (ssh -O stop) once it is asleep, and again after a check by hand
 // opened it; a Sprite with jobs keeps it.
 func TestRestClosesAnAsleepSpritesConnection(t *testing.T) {
+	t.Parallel()
 	busy := true
 	f, m := sprite(t, &busy)
 	m.Check(context.Background(), "sprite")
@@ -420,6 +442,7 @@ func TestRestClosesAnAsleepSpritesConnection(t *testing.T) {
 
 // The aliases offered are the Hosts in ~/.ssh/config and the files it includes, without patterns.
 func TestAliases(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, "conf.d"), 0o700); err != nil {
 		t.Fatal(err)
@@ -442,6 +465,7 @@ func TestAliases(t *testing.T) {
 
 // The monitor keeps each worker's last check, until the worker is forgotten.
 func TestMonitorKeepsTheLastCheck(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }}
@@ -464,6 +488,7 @@ func TestMonitorKeepsTheLastCheck(t *testing.T) {
 // private folder (made by someone else, open to others, or a link) isn't used, and the calls go without a shared
 // connection rather than over a socket someone else may be listening on.
 func TestAControlFolderOthersCanWriteIsNotUsed(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	s := f.ssh()
@@ -513,6 +538,7 @@ func TestAControlFolderOthersCanWriteIsNotUsed(t *testing.T) {
 // account's with its CLAUDE_CONFIG_DIR, the default account's as ~/.claude without; each runs claude from where the
 // check found it, ~/.local/bin here, which an ssh session's PATH often lacks.
 func TestMissingSignInNamesTheFolderAndTheCommand(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("cf-linux", "Linux", "x86_64", 4)
 	f.tool("cf-linux", "claude", `echo '{"loggedIn": false}'`)
@@ -544,6 +570,7 @@ func TestMissingSignInNamesTheFolderAndTheCommand(t *testing.T) {
 
 // A folder outside home is named by its full path, and a path the shell would split is quoted; so is claude's.
 func TestSignInCommandQuotesTheFolder(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		alias, claude, dir, want string
 	}{
@@ -560,6 +587,7 @@ func TestSignInCommandQuotesTheFolder(t *testing.T) {
 
 // claude found outside the worker's home is run by its full path.
 func TestSignInCommandRunsClaudeWhereFound(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.remove("box", "claude")
@@ -567,7 +595,7 @@ func TestSignInCommandRunsClaudeWhereFound(t *testing.T) {
 	if err := os.MkdirAll(other, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(other, "claude"), []byte("#!/bin/sh\necho '{\"loggedIn\": false}'\n"), 0o755); err != nil {
+	if err := writeScript(filepath.Join(other, "claude"), []byte("#!/bin/sh\necho '{\"loggedIn\": false}'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	ssh := f.ssh()
@@ -582,6 +610,7 @@ func TestSignInCommandRunsClaudeWhereFound(t *testing.T) {
 // warning naming the account and both logins, and the worker stays Ready; the same login, or one side not saying,
 // is no warning.
 func TestADifferentLoginIsAWarning(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("cf-linux", "Linux", "x86_64", 4)
 	f.tool("cf-linux", "claude", `if [ -n "$CLAUDE_CONFIG_DIR" ]; then
@@ -643,6 +672,7 @@ fi`)
 // A remote device's readiness (ForRemote) swaps only each account's different-login warning for one naming no
 // login: any other warning reaches it as it is, in its place.
 func TestForRemoteKeepsOtherWarnings(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("cf-linux", "Linux", "x86_64", 4)
 	f.tool("cf-linux", "claude", `echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "a@x.com", "orgName": "X"}'`)
@@ -670,6 +700,7 @@ func TestForRemoteKeepsOtherWarnings(t *testing.T) {
 // A worker's check is stale once the Mac's logins for the accounts change since it ran, as when the first read
 // of them lands after the worker was checked: the check before couldn't warn of another login there.
 func TestMonitorCheckIsStaleWhenLoginsChange(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	accs := slices.Clone(accounts)
@@ -702,7 +733,7 @@ func loginWorker(t *testing.T) (home, bin string) {
 	home, bin = t.TempDir(), t.TempDir()
 	claude := "#!/bin/sh\necho \"${CLAUDE_CONFIG_DIR-unset}\" > \"$HOME/env\"\necho $$ > \"$HOME/pid\"\n" +
 		"echo 'visit: https://claude.ai/oauth/authorize?x=1 '\nread code\necho \"got $code\"\n[ \"$code\" = 'good#code' ]\n"
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(claude), 0o700); err != nil {
+	if err := writeScript(filepath.Join(bin, "claude"), []byte(claude), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return home, bin
@@ -736,6 +767,7 @@ func typeCode(t *testing.T, home, bin, dir, code string) (string, error) {
 // The sign-in script runs claude auth login with the account's folder on the worker, made private when missing, and
 // passes the code it reads to claude; the default account's runs with CLAUDE_CONFIG_DIR unset.
 func TestLoginScriptPassesTheCodeToClaude(t *testing.T) {
+	t.Parallel()
 	home, bin := loginWorker(t)
 	out, err := typeCode(t, home, bin, "~/.claude-work", "good#code")
 	if err != nil || !strings.Contains(out, "got good#code") {
@@ -759,6 +791,7 @@ func TestLoginScriptPassesTheCodeToClaude(t *testing.T) {
 // Once the script's input ends (ssh killed by Cancel, or its connection gone), it kills claude: no claude auth login
 // is left running on the worker.
 func TestLoginScriptKillsClaudeWhenItsInputEnds(t *testing.T) {
+	t.Parallel()
 	home, bin := loginWorker(t)
 	r, w := io.Pipe()
 	cmd := runLoginScript(home, bin, "", r)
@@ -800,6 +833,7 @@ func TestLoginScriptKillsClaudeWhenItsInputEnds(t *testing.T) {
 // ready, and the check names the account and the command that finishes the setup. The default account's file
 // is ~/.claude.json, a named account's <its folder>/.claude.json.
 func TestUnfinishedSetupIsMissing(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)
@@ -841,6 +875,7 @@ func TestUnfinishedSetupIsMissing(t *testing.T) {
 
 // A signed-out account is a missing sign-in only, whatever its .claude.json says.
 func TestASignedOutAccountIsOnlyASignIn(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)
@@ -853,6 +888,7 @@ func TestASignedOutAccountIsOnlyASignIn(t *testing.T) {
 
 // The check never prints the file: it holds the account's details.
 func TestTheCheckDoesNotPrintClaudeJSON(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	out, err := f.ssh().Run(context.Background(), "box", workers.ProbeScript(f.ssh(), accounts))
@@ -868,6 +904,7 @@ func TestTheCheckDoesNotPrintClaudeJSON(t *testing.T) {
 // its commands and a terminal's attach (ssh -t) each turn agent and X11 forwarding off and clear port forwardings on
 // the command line, which overrides ~/.ssh/config.
 func TestConnectionsToAWorkerForwardNothing(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	s := f.ssh()
@@ -892,7 +929,7 @@ func TestConnectionsToAWorkerForwardNothing(t *testing.T) {
 }
 
 // A command's output is kept up to a cap (8 MiB): past it the command is stopped and the call fails naming the
-// worker and the cap. The worker answered, so it isn't unreachable.
+// worker and the cap. The worker answered, so it isn't unreachable. Not in parallel: testharness.FakeSSH sets the environment.
 func TestACommandsOutputPastTheCapFails(t *testing.T) {
 	bin, _ := testharness.FakeSSH(t)
 	s := workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}
@@ -928,6 +965,7 @@ func TestACommandsOutputPastTheCapFails(t *testing.T) {
 // A command that ended cleanly succeeds even when something it started (a shared connection's master, a process left
 // in the background) keeps its output open past the wait for it: the worker answered.
 func TestACleanExitWithItsOutputHeldOpenSucceeds(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "aarch64", 2)
 	out, err := f.ssh().Run(context.Background(), "mini", `echo done; (/bin/sleep 3 &)`)
@@ -943,6 +981,7 @@ func TestACleanExitWithItsOutputHeldOpenSucceeds(t *testing.T) {
 // the card shows name that file with -F, quoted when the shell would split it; a self-run worker's stay as they were,
 // though the app reaches it through the same file, which includes ~/.ssh/config.
 func TestCloudWorkerCommandsNameTheSSHConfig(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("forge", "Linux", "x86_64", 4)
 	f.tool("forge", "claude", `echo '{"loggedIn": false}'`)
@@ -980,9 +1019,10 @@ func TestCloudWorkerCommandsNameTheSSHConfig(t *testing.T) {
 
 // Nothing connects to a held worker: every command fails as unreachable, without running ssh.
 func TestAHeldWorkerIsNotConnectedTo(t *testing.T) {
+	t.Parallel()
 	ran := filepath.Join(t.TempDir(), "ran")
 	bin := filepath.Join(t.TempDir(), "ssh")
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
+	if err := writeScript(bin, []byte("#!/bin/sh\ntouch '"+ran+"'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	s := workers.SSH{Bin: bin, ControlDir: t.TempDir(), Held: func(alias string) bool { return alias == "forge" }}
@@ -1003,10 +1043,11 @@ func TestAHeldWorkerIsNotConnectedTo(t *testing.T) {
 // Once its input ends (Cancel, or the connection gone), the GitHub sign-in's script kills gh: none is left waiting on the
 // worker, and git there is left alone.
 func TestGitHubLoginScriptKillsGhWhenItsInputEnds(t *testing.T) {
+	t.Parallel()
 	home, bin := t.TempDir(), t.TempDir()
 	gh := "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\necho $$ > \"$HOME/pid.new\"; mv \"$HOME/pid.new\" \"$HOME/pid\"\nexec sleep 60\n"
 	for name, body := range map[string]string{"gh": gh, "git": "#!/bin/sh\nexit 0\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+		if err := writeScript(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -1041,6 +1082,7 @@ func TestGitHubLoginScriptKillsGhWhenItsInputEnds(t *testing.T) {
 // The check names the login gh has at github.com, which is enough even when gh auth status fails, as it does over an
 // expired account beside the one in use. A remote device isn't told it, and a cloud worker has none.
 func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", `[ "$1 $2" = "api user" ] && { echo octocat; exit 0; }; exit 1`)
@@ -1066,9 +1108,10 @@ func TestTheCheckNamesTheGitHubLogin(t *testing.T) {
 // A session the worker's SSH side refused is a worker that can't be reached, whatever ssh exits with, and keeps the
 // reason. A script that fails and prints the same words is a script that failed.
 func TestARefusedSessionIsUnreachable(t *testing.T) {
+	t.Parallel()
 	run := func(body string) error {
 		bin := filepath.Join(t.TempDir(), "ssh")
-		if err := os.WriteFile(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		if err := writeScript(bin, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		s := workers.SSH{Bin: bin, ControlDir: t.TempDir()}
@@ -1098,7 +1141,7 @@ func sshSaying(t *testing.T, body string) workers.SSH {
 	bin := filepath.Join(t.TempDir(), "ssh")
 	script := "#!/bin/sh\nfor a; do [ \"$a\" = -G ] && { echo hostname sprites.dev; exit 0; }; done\n" +
 		"while [ \"$1\" != -- ]; do shift; done; shift 2\n" + body + "\n"
-	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+	if err := writeScript(bin, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return workers.SSH{Bin: bin, ControlDir: t.TempDir()}
@@ -1107,6 +1150,7 @@ func sshSaying(t *testing.T, body string) workers.SSH {
 // A Sprite stopped at its spend limit, for which ssh exits with 1, is unreachable, with that as the reason and what the
 // operator can do about it: not a readiness check that failed.
 func TestASpriteStoppedAtItsSpendLimitIsUnreachable(t *testing.T) {
+	t.Parallel()
 	s := sshSaying(t, saysSpent+"exit 1")
 	r := s.Check(context.Background(), "box", accounts)
 	if r.Status != workers.Unreachable || len(r.Problems) != 0 || r.Error != "box is stopped at its spend limit. Fly says: "+flySpent {
@@ -1122,6 +1166,7 @@ func TestASpriteStoppedAtItsSpendLimitIsUnreachable(t *testing.T) {
 
 // It is tried again with backoff meanwhile, and is ready by itself once the limit is raised.
 func TestAWorkerIsBackOnceItsSpendLimitIsRaised(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: sshSaying(t, saysSpent+"exit 1"), Reach: &workers.Reach{}}
@@ -1140,6 +1185,7 @@ func TestAWorkerIsBackOnceItsSpendLimitIsRaised(t *testing.T) {
 
 // A script that ran on the worker and failed is one, whatever it says, Fly's very words too.
 func TestAScriptThatSaysFlysWordsRan(t *testing.T) {
+	t.Parallel()
 	s := sshSaying(t, `exec sh -c "$1"`)
 	for name, script := range map[string]string{
 		"the very words":      saysSpent + "exit 1",

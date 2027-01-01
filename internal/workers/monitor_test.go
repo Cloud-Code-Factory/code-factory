@@ -34,6 +34,7 @@ func (f *fakeSSH) reachable() {
 // A check that began before a repo's tools changed, and ends after one that began since, changes nothing: the worker
 // still lacks the new tool, with the plan to install it.
 func TestAnOlderCheckDoesntReplaceANewerOne(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	f.tool("mini", "curl", "exit 0") // what the plan downloads Go with
@@ -62,11 +63,13 @@ func TestAnOlderCheckDoesntReplaceANewerOne(t *testing.T) {
 
 // Which check is kept doesn't depend on what either found: whether the worker was reached is the newer one's too.
 func TestAnOlderCheckDoesntChangeWhetherAWorkerIsReached(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ older, newer workers.Status }{
 		"the older one didn't get through": {workers.Unreachable, workers.Ready},
 		"the newer one didn't get through": {workers.Ready, workers.Unreachable},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("mini", "Linux", "x86_64", 4)
 			m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}
@@ -96,6 +99,7 @@ func TestAnOlderCheckDoesntChangeWhetherAWorkerIsReached(t *testing.T) {
 
 // A check given up before it ends (the page that asked went away) found nothing: the older one still running is kept.
 func TestACheckGivenUpDoesntReplaceAnOlderOne(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}
@@ -117,6 +121,7 @@ func TestACheckGivenUpDoesntReplaceAnOlderOne(t *testing.T) {
 // A worker forgotten and added again keeps its first check, however many the one before it had, and whether or not a
 // check of that one is still running and ends after it.
 func TestTheFirstCheckOfAWorkerAddedAgainIsKept(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}

@@ -50,7 +50,7 @@ case "$1" in
   tokens) [ "` + auth + `" = "exit 0" ] && echo fm2_minted || exit 1 ;;
 esac
 `
-	if err := os.WriteFile(filepath.Join(f.dir, "fly"), []byte(script), 0o755); err != nil {
+	if err := writeScript(filepath.Join(f.dir, "fly"), []byte(script), 0o755); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -62,7 +62,7 @@ func (f *fakeSSH) flyLog() []string {
 
 // A Fly Sprite's row gets a note only when it can't hold itself awake while it has jobs: fly isn't on it, its
 // SSH user doesn't name it, or it has no token and this machine can't give it one (fly not signed in here, no
-// SPRITE_TOKEN). It stays ready either way.
+// SPRITE_TOKEN). It stays ready either way. Not in parallel, as the others here that set SPRITE_TOKEN.
 func TestSpriteNoteOnlyWhenItCantHoldItselfAwake(t *testing.T) {
 	for _, c := range []struct {
 		name                 string
@@ -104,6 +104,7 @@ func TestSpriteNoteOnlyWhenItCantHoldItselfAwake(t *testing.T) {
 
 // A worker that isn't a Sprite has no Sprite note and isn't marked one.
 func TestNoSpriteNoteOffSprites(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	r := f.ssh().Check(context.Background(), "mini", accounts)
@@ -113,6 +114,7 @@ func TestNoSpriteNoteOffSprites(t *testing.T) {
 }
 
 func TestSpriteOf(t *testing.T) {
+	t.Parallel()
 	if n, o, ok := workers.SpriteOf("cf-worker--default--chanan"); !ok || n != "cf-worker" || o != "chanan" {
 		t.Errorf("got %q %q %v", n, o, ok)
 	}
@@ -128,7 +130,7 @@ func TestSpriteOf(t *testing.T) {
 
 // HoldAwake gives a Sprite with no token one minted from fly here, narrowed to that Sprite, over stdin into a file only
 // its user can read, then (re)starts the hold loop in its own tmux session on the jobs' server. A Sprite with its token
-// gets no new one.
+// gets no new one. Not in parallel: it sets SPRITE_TOKEN.
 func TestHoldAwakeMintsATokenAndStartsTheLoop(t *testing.T) {
 	t.Setenv("SPRITE_TOKEN", "")
 	f := spriteWorker(t, true, false)
@@ -250,6 +252,7 @@ func TestARefusedTokenIsReplaced(t *testing.T) {
 
 // A worker that isn't a Sprite gets no hold: nothing reaches it.
 func TestHoldAwakeLeavesOtherWorkersAlone(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	if err := f.ssh().HoldAwake(context.Background(), "mini", ""); err != nil {
@@ -274,7 +277,7 @@ case "$*" in *--release*) [ -e "$HOME/start-on-release" ] && { rm "$HOME/start-o
 		if err := os.MkdirAll(bin, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+		if err := writeScript(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,7 +316,8 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 // The hold loop holds the Sprite awake at once while it has a job window, renews the hold once its renew time has
 // passed, and once no job window is left (the home window, dead panes and blank terminals don't count) releases it
-// and ends. fly gets the token from the environment.
+// and ends. fly gets the token from the environment. Not in parallel: it counts the holds in a time of its own, and a
+// machine busy with other tests would let more go by.
 func TestHoldLoopHoldsRenewsAndReleases(t *testing.T) {
 	home := t.TempDir()
 	windows := filepath.Join(home, "windows")
@@ -360,6 +364,7 @@ func TestHoldLoopHoldsRenewsAndReleases(t *testing.T) {
 
 // With the jobs' tmux server gone, the loop releases the hold and ends at once, holding nothing.
 func TestHoldLoopEndsWithoutTmux(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	cmd := holdLoop(t, home)
 	done := make(chan error, 1)
@@ -377,6 +382,7 @@ func TestHoldLoopEndsWithoutTmux(t *testing.T) {
 // Holds fly refuses three times in a row, each tried again on the next check, mark the token refused (one passing
 // failure doesn't); the next hold that takes clears it.
 func TestHoldLoopMarksARefusedHold(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "windows"), []byte("0::home\n0::widgets-3\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -399,6 +405,7 @@ func TestHoldLoopMarksARefusedHold(t *testing.T) {
 // A job that starts while the loop is releasing (it bumps the generation, HoldAwake) keeps the loop going: it holds
 // the Sprite again at once rather than end, so the new job isn't left without a hold.
 func TestHoldLoopHoldsAgainForAJobStartedWhileReleasing(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	if err := os.WriteFile(filepath.Join(home, "windows"), []byte("0::home\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -554,6 +561,7 @@ func TestASelfRunSpriteStillMintsWithFly(t *testing.T) {
 
 // A worker is a Fly Sprite, and its keep-awake token sent there, only when its host is the Sprite domain or under it.
 func TestOnlyAHostUnderTheSpriteDomainIsASprite(t *testing.T) {
+	t.Parallel()
 	for host, want := range map[string]bool{"sprites.dev": true, "my-box.sprites.dev": true, "My-Box.Sprites.DEV": true,
 		"notsprites.dev": false, "evil-sprites.dev": false, "sprites.dev.evil.example": false, "mini.local": false} {
 		f := newFakeSSH(t)

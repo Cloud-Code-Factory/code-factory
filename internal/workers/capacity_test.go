@@ -14,6 +14,7 @@ const gib = 1 << 30
 
 // The two numbers are suggested as a pair that fits both the machine's CPUs and its memory.
 func TestSuggestedNumbersFitTheMachine(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		machine                string
 		cpus                   int
@@ -43,6 +44,7 @@ func TestSuggestedNumbersFitTheMachine(t *testing.T) {
 
 // What works at once is split so that a session gets about 3 implementers before there is another session.
 func TestSplit(t *testing.T) {
+	t.Parallel()
 	for total, want := range map[int]workers.Numbers{0: {1, 1}, 1: {1, 1}, 2: {1, 2}, 3: {1, 3}, 4: {1, 4}, 5: {1, 5}, 6: {2, 3}, 7: {2, 3}, 8: {2, 4}, 9: {3, 3}, 10: {3, 3}} {
 		if got := workers.Split(total); got != want {
 			t.Errorf("%d at once: %+v, want %+v", total, got, want)
@@ -53,6 +55,7 @@ func TestSplit(t *testing.T) {
 // The check reads the machine's total memory: a Mac's, a Linux machine's, and a container's own limit where it has one
 // that is lower, under cgroup v2 or v1.
 func TestTheCheckReadsTheMachinesMemory(t *testing.T) {
+	t.Parallel()
 	const meminfo = "MemTotal:        8251584 kB\nMemFree:         1165952 kB\n"
 	const v2, v1 = "sys/fs/cgroup/memory.max", "sys/fs/cgroup/memory/memory.limit_in_bytes"
 	for name, c := range map[string]struct {
@@ -72,6 +75,7 @@ func TestTheCheckReadsTheMachinesMemory(t *testing.T) {
 		"a Mac's files aren't Linux's": {"Darwin", map[string]string{"proc/meminfo": meminfo}, 16 * gib},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("box", c.os, "arm64", 4)
 			f.tool("box", "sysctl", fmt.Sprintf(`[ "$*" = "-n hw.memsize" ] && echo %d`, int64(16*gib)))
@@ -89,6 +93,7 @@ func TestTheCheckReadsTheMachinesMemory(t *testing.T) {
 // A worker whose numbers were left to the suggestion gets the pair from the first check that reads its CPUs, once: one
 // whose numbers the operator set keeps them.
 func TestSuggestedNumbersAreSetOnce(t *testing.T) {
+	t.Parallel()
 	cfg := &config.Config{Workers: []config.Worker{
 		{Alias: "new", SessionsAtOnce: 1, ImplementersAtOnce: 1, SuggestNumbers: true}, {Alias: "old", SessionsAtOnce: 4},
 	}}
@@ -118,6 +123,7 @@ func TestSuggestedNumbersAreSetOnce(t *testing.T) {
 
 // The Mac keeps half of its memory for the apps the operator has open, where a worker keeps a quarter.
 func TestSuggestedNumbersLeaveTheMacRoomForApps(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		machine string
 		cpus    int
