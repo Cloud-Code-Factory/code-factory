@@ -1,6 +1,7 @@
 package estimate_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -458,6 +459,76 @@ func TestAutoOffAnOverdueJobFinishesAsLongerJobsDid(t *testing.T) {
 		e := estimate.ForRepoAutoOff(repo, append(history, running(ranFor, 2)), now)
 		if e.JobLength != 20*time.Minute || !e.Finish.Equal(now.Add(left)) || e.Why != "" {
 			t.Errorf("run for %v: %+v, want a finish %v from now", ranFor, e, left)
+		}
+	}
+}
+
+// onWorker is jobs as they would be had they run on worker.
+func onWorker(worker string, jobs ...state.Job) []state.Job {
+	for i := range jobs {
+		jobs[i].Worker = worker
+	}
+	return jobs
+}
+
+// A running job is compared with the repo's merged jobs on its own machine, the Mac or a worker, when at least 5 ran
+// there, else with those on every machine. The typical job length stays that of them all.
+func TestARunningJobIsComparedWithThoseOnItsMachine(t *testing.T) {
+	both := slices.Concat(mergedJobs(30, 30, 30, 30, 30), onWorker("pi", mergedJobs(60, 60, 60, 60, 60)...))
+	four := slices.Concat(mergedJobs(30, 30, 30, 30, 30, 30), onWorker("pi", mergedJobs(60, 60, 60, 60)...))
+	spread := slices.Concat(mergedJobs(20, 20, 20, 50, 50), onWorker("pi", mergedJobs(20, 20, 20, 90, 90)...))
+	spreadFour := slices.Concat(mergedJobs(20, 20, 20, 50, 50), onWorker("pi", mergedJobs(20, 20, 20, 90)...))
+	mac := func(d time.Duration) []state.Job { return []state.Job{running(d, 2)} }
+	pi := func(d time.Duration) []state.Job { return onWorker("pi", running(d, 3)) }
+	for name, c := range map[string]struct {
+		merged, live []state.Job
+		length, left time.Duration // in minutes
+	}{
+		"on the Mac":                     {both, mac(0), 45, 30},
+		"on the worker":                  {both, pi(0), 45, 60},
+		"on both, the later":             {both, slices.Concat(pi(0), mac(0)), 45, 60},
+		"on a worker with none":          {both, onWorker("new", running(0, 4)), 45, 45},
+		"on a worker with 4":             {four, pi(0), 30, 30},
+		"overdue on the Mac":             {spread, mac(30 * time.Minute), 20, 20},
+		"overdue on the worker":          {spread, pi(30 * time.Minute), 20, 60},
+		"overdue on a worker with 4":     {spreadFour, pi(30 * time.Minute), 20, 20}, // of 50, 50 and 90
+		"overdue past all on the Mac":    {spread, mac(60 * time.Minute), 20, 20},    // not the worker's 90
+		"all on one worker, as on a Mac": {onWorker("pi", mergedJobs(80, 10, 20, 60, 20)...), pi(30 * time.Minute), 20, 40},
+	} {
+		jobs := slices.Concat(c.merged, c.live)
+		e := estimate.ForRepoAutoOff(repo, jobs, now)
+		if e.JobLength != c.length*time.Minute || !e.Finish.Equal(now.Add(c.left*time.Minute)) {
+			t.Errorf("%s: %+v, want jobs of %dm and a finish %dm from now", name, e, c.length, c.left)
+		}
+		if auto, _ := estimate.ForRepo(autoOn(), false, jobs, tracker.Queue{}, now); !auto.Finish.Equal(e.Finish) {
+			t.Errorf("%s, Auto on: finish %v, want %v", name, auto.Finish, e.Finish)
+		}
+	}
+}
+
+// A machine's own are its last 10 for the typical length and its last 20 for longer ones, not those of the repo's last
+// 10 and 20 that ran there: here the Mac's are all later than the worker's.
+func TestAMachinesJobsAreItsOwnLastTenAndTwenty(t *testing.T) {
+	worker := []int{500, 90} // the 21st and 20th most recent there
+	for range 9 {
+		worker = append(worker, 200)
+	}
+	for range 10 {
+		worker = append(worker, 60)
+	}
+	mac := mergedJobs(slices.Repeat([]int{10}, 25)...)
+	old := onWorker("pi", mergedJobs(worker...)...)
+	for i := range old {
+		old[i].Started, old[i].Since = old[i].Started.Add(-1000*time.Hour), old[i].Since.Add(-1000*time.Hour)
+	}
+	for ranFor, left := range map[time.Duration]time.Duration{
+		0:                 60 * time.Minute,
+		100 * time.Minute: 100 * time.Minute, // of nine 200s
+		210 * time.Minute: 60 * time.Minute,  // the 500 is too old
+	} {
+		jobs := slices.Concat(mac, old, onWorker("pi", running(ranFor, 2)))
+		if e := estimate.ForRepoAutoOff(repo, jobs, now); !e.Finish.Equal(now.Add(left)) {
+			t.Errorf("run for %v: finish %v, want %v from now", ranFor, e.Finish.Sub(now), left)
 		}
 	}
 }
