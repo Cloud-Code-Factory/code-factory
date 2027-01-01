@@ -532,7 +532,7 @@ scenes.push({
       ].join("\n"),
     } satisfies RemoteAccess,
   },
-  then: undefined,
+  then: (page) => page.getByRole("heading", { name: "Settings", exact: true }).click(), // no focus ring on the tab
 });
 
 // The relay link's QR code, as the server draws it (internal/server qrSVG): https://sam.relay.example.net at level M,
