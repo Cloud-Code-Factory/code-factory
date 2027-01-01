@@ -1,6 +1,6 @@
 // @ts-check
 // The public site (ADR 0004): Astro + Starlight, fully static, served by Cloudflare at https://codefactory.cloud
-// (wrangler.jsonc). Starlight has the docs, under /docs/; Home is src/pages/index.astro. `make test-site` checks, builds and tests it; the deploy workflow ships it.
+// (wrangler.jsonc). Starlight has the docs, under /docs/; Home and Pricing are in src/pages/. `make test-site` checks, builds and tests it; the deploy workflow ships it.
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
@@ -19,8 +19,9 @@ export default defineConfig({
       components: { Footer: "./src/components/Footer.astro" },
       // The header's GitHub icon, while the repo is public (src/licence.mjs).
       social: sourcePublic ? [{ icon: "github", label: "GitHub", href: sourceRepo }] : [],
-      // A broken internal link fails `astro build`.
-      plugins: [starlightLinksValidator()],
+      // A broken internal link fails `astro build`. The validator can't see a page that isn't Starlight's, so Pricing is left
+      // to tests/pricing.test.ts.
+      plugins: [starlightLinksValidator({ exclude: ["/pricing/"] })],
       sidebar,
       head,
       customCss: ["./src/styles/docs.css"],

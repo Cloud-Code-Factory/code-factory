@@ -3,6 +3,7 @@ package workers_test
 import (
 	"go/version"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -16,6 +17,7 @@ import (
 // A go.mod gives the Go release to download: its toolchain line when that is newer than its go line. Whatever isn't
 // plainly a version is none.
 func TestGoModVersion(t *testing.T) {
+	t.Parallel()
 	for mod, want := range map[string]string{
 		"module acme\n\ngo 1.25.3\n":                      "1.25.3",
 		"module acme\ngo 1.25 // the oldest we support\n": "1.25.0",
@@ -63,6 +65,7 @@ func TestGoModVersion(t *testing.T) {
 // which. The repos' other tools are packages where Code Factory knows one, and the operator's, named with their repos,
 // where it doesn't.
 func TestInstallPlanForReposTools(t *testing.T) {
+	t.Parallel()
 	repo := func(name, golang string, tools ...string) workers.RepoTools {
 		return workers.RepoTools{Repo: name, Go: golang, Tools: tools}
 	}
@@ -104,6 +107,10 @@ func TestInstallPlanForReposTools(t *testing.T) {
 			goFor("1.16", "darwin-arm64", "shasum -a 256"), &workers.InstallGo{Version: "1.16", Repos: []string{"acme/a"}}},
 		"an old Go": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")}, []workers.Problem{{Kind: workers.ProblemRepoGo}},
 			goFor("1.25.3", "linux-amd64", "sha256sum"), &workers.InstallGo{Version: "1.25.3", Repos: []string{"acme/a"}}},
+		"a Go that will do, without its gofmt": {apt, "linux", "arm64", []workers.RepoTools{repo("acme/a", "1.25.3", "go", "gofmt")}, []workers.Problem{lacks("acme/a", "gofmt", "make")},
+			[]string{"sudo make: sudo -n apt-get update", "sudo make: " + aptInstall + "make", "gofmt: " + workers.LinkGofmt}, nil},
+		"an old Go, without its gofmt": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go", "gofmt")}, []workers.Problem{{Kind: workers.ProblemRepoGo}, lacks("acme/a", "gofmt")},
+			goFor("1.25.3", "linux-amd64", "sha256sum"), &workers.InstallGo{Version: "1.25.3", Repos: []string{"acme/a"}}},
 		"a Go that will do": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")}, nil, nil, nil},
 
 		"apt": {apt, "linux", "amd64", nil, some, []string{"sudo make ninja g++: sudo -n apt-get update",
@@ -121,7 +128,8 @@ func TestInstallPlanForReposTools(t *testing.T) {
 		"no curl": {workers.System{Manager: "dnf", NoCurl: true}, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")},
 			[]workers.Problem{node, lacks("acme/a", "go", "curl", "npm")}, []string{"you sudo curl: sudo dnf install -y curl"}, nil},
 	} {
-		r := workers.Readiness{OS: c.os, Arch: c.arch, Problems: c.problems}.On(c.on).NeedsGo(c.needs...)
+		lacksGo := slices.ContainsFunc(c.problems, func(p workers.Problem) bool { return slices.Contains(p.Tools, "go") })
+		r := workers.Readiness{OS: c.os, Arch: c.arch, Problems: c.problems, Common: map[string]bool{"go": !lacksGo}}.On(c.on).NeedsGo(c.needs...)
 		p := workers.Setup{Last: &r}.Plan()
 		if got := lines(p); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s:\n got %q\nwant %q", name, got, c.want)
@@ -146,6 +154,7 @@ func TestInstallPlanForReposTools(t *testing.T) {
 // The check reads which Go is there. One older than a repo's go.mod asks for is a warning that keeps no job off the
 // worker, and its plan installs the newer one; one that is new enough, or whose version can't be told, is left alone.
 func TestTheGoAWorkerHas(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "curl", "exit 0")
@@ -189,6 +198,7 @@ func TestTheGoAWorkerHas(t *testing.T) {
 
 // Only repos that may run on workers count, each with the Go of its checkout's go.mod as it is now.
 func TestToolsOfReadTheGoVersion(t *testing.T) {
+	t.Parallel()
 	folder := func(mod string) string {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o600); err != nil {
@@ -217,5 +227,46 @@ func TestToolsOfReadTheGoVersion(t *testing.T) {
 	}
 	if !m.Stale("box") {
 		t.Error("not stale once a go.mod asks for another Go")
+	}
+}
+
+// The command runs on the worker as it is: it links the gofmt beside a go that is itself only a link, and fails, leaving
+// nothing, when that Go has none.
+func TestLinkingGofmt(t *testing.T) {
+	dir := t.TempDir()
+	root, home := filepath.Join(dir, "go"), filepath.Join(dir, "home")
+	bin := filepath.Join(dir, "bin")
+	for _, d := range []string{filepath.Join(root, "bin"), home, bin} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "bin", "go"), []byte("#!/bin/sh\n[ \"$*\" = 'env GOROOT' ] && echo '"+root+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(root, "bin", "go"), filepath.Join(bin, "go")); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, ".local", "bin", "gofmt")
+	run := func() error {
+		cmd := exec.Command("/bin/sh", "-c", workers.LinkGofmt)
+		cmd.Env = []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}
+		return cmd.Run()
+	}
+	if err := run(); err == nil {
+		t.Error("passed with no gofmt to link")
+	}
+	if _, err := os.Lstat(link); err == nil {
+		t.Error("left a link to nothing")
+	}
+	gofmt := filepath.Join(root, "bin", "gofmt")
+	if err := os.WriteFile(gofmt, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := run(); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != gofmt {
+		t.Errorf("gofmt links to %q (%v), want %q", got, err, gofmt)
 	}
 }

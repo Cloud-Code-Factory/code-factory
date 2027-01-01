@@ -2,10 +2,10 @@ package workers_test
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/testharness"
@@ -19,20 +19,25 @@ func sq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 var hard = []string{"can't", `a\`, `'`, `\'`, `it's a "path" \`, `\\`, `\047 %s \n`, "two\nlines\\\nthree", "wow! !!", "é ✻", "$HOME `id` $(id)", "\ttab", ""}
 
 // Whatever quotes and backslashes a script has, and however often it is quoted, a Fly Sprite's SSH side (the fake ssh
-// refuses a command as it does) lets it through as it is, with its input.
+// refuses a command as it does) lets it through as it is, with its input. Not in parallel with other
+// tests, as testharness.FakeSSH sets the environment: its texts are, with each other.
 func TestAnyScriptGetsThrough(t *testing.T) {
 	bin, _ := testharness.FakeSSH(t)
 	s := workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}
+	var wg sync.WaitGroup
 	for _, text := range hard {
-		script := "printf '%s|' " + sq(text) + ` "$#"; cat`
-		for quoted := range 4 {
-			out, err := s.RunWith(context.Background(), "box", script, strings.NewReader("input"))
-			if want := text + "|0|input"; err != nil || string(out) != want {
-				t.Errorf("%q quoted %d times more: %q %v, want %q", text, quoted, out, err, want)
+		wg.Go(func() {
+			script := "printf '%s|' " + sq(text) + ` "$#"; cat`
+			for quoted := range 4 {
+				out, err := s.RunWith(context.Background(), "box", script, strings.NewReader("input"))
+				if want := text + "|0|input"; err != nil || string(out) != want {
+					t.Errorf("%q quoted %d times more: %q %v, want %q", text, quoted, out, err, want)
+				}
+				script = "/bin/sh -c " + sq(script)
 			}
-			script = "/bin/sh -c " + sq(script)
-		}
+		})
 	}
+	wg.Wait()
 }
 
 // The fake ssh refuses what Fly was seen to refuse (#368), and no more.
@@ -56,14 +61,16 @@ func TestTheFakeSSHRefusesACommandAsFlyDoes(t *testing.T) {
 
 // A worker's login shell reads the command before sh does, and may be any.
 func TestAScriptRunsUnderAnyLoginShell(t *testing.T) {
+	t.Parallel()
 	for _, shell := range []string{"sh", "bash", "dash", "zsh", "fish", "csh", "tcsh"} {
 		t.Run(shell, func(t *testing.T) {
+			t.Parallel()
 			path, err := exec.LookPath(shell)
 			if err != nil {
 				t.Skip("no " + shell + " here")
 			}
 			bin := filepath.Join(t.TempDir(), "ssh")
-			if err := os.WriteFile(bin, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift 2\nexec "+sq(path)+" -c \"$*\"\n"), 0o700); err != nil {
+			if err := writeScript(bin, []byte("#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done\nshift 2\nexec "+sq(path)+" -c \"$*\"\n"), 0o700); err != nil {
 				t.Fatal(err)
 			}
 			s := workers.SSH{Bin: bin, ControlDir: filepath.Join(t.TempDir(), "ctl")}
@@ -81,7 +88,7 @@ func TestAScriptRunsUnderAnyLoginShell(t *testing.T) {
 func TestASignInCommandGetsThroughWhateverItsFolder(t *testing.T) {
 	bin, home := testharness.FakeSSH(t)
 	claude := filepath.Join(home, `it's \`)
-	if err := os.WriteFile(claude, []byte("#!/bin/sh\nprintf '%s|' \"$CLAUDE_CONFIG_DIR\" \"$@\"\n"), 0o700); err != nil {
+	if err := writeScript(claude, []byte("#!/bin/sh\nprintf '%s|' \"$CLAUDE_CONFIG_DIR\" \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	for _, dir := range []string{`/srv/a\`, `/srv/it's`} {
@@ -95,6 +102,7 @@ func TestASignInCommandGetsThroughWhateverItsFolder(t *testing.T) {
 
 // What is typed into a worker's terminal fits in one argument on Linux (128 KiB), were it all apostrophes, the longest.
 func TestTypedTextFitsAWorkersCommandLine(t *testing.T) {
+	t.Parallel()
 	s := workers.SSH{Bin: "true", ControlDir: filepath.Join(t.TempDir(), "ctl")}
 	longest, typed := 0, 0
 	tm := tmux.Tmux{Bin: "tmux", Over: func(ctx context.Context, script string, tty bool) *exec.Cmd {

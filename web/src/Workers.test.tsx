@@ -1056,7 +1056,7 @@ describe("Workers settings", () => {
       });
 
       fireEvent.change(within(work).getByRole("textbox", { name: "Code" }), {
-        target: { value: "abc-123" },
+        target: { value: "abc#123" },
       });
       fireEvent.click(within(work).getByRole("button", { name: "Send code" }));
       await waitFor(() =>
@@ -1067,7 +1067,7 @@ describe("Workers settings", () => {
       expect(posts(api, "/api/login/code").at(-1)?.body).toEqual({
         worker: "cf-linux",
         configDir: "~/.claude-work",
-        code: "abc-123",
+        code: "abc#123",
       });
       expect(
         within(row).queryByRole("button", { name: "Sign in" }),

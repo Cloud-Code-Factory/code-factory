@@ -13,7 +13,8 @@ pull requests merged on GitHub, and has Auto fill any free slots. The icon spins
 when GitHub was last read, such as **Read from GitHub 2 min ago**.
 
 A repo you've just added says **Reading issues from GitHub…** until its queue has been read for the first time. A repo
-whose queue couldn't be read shows the error in its card.
+whose queue couldn't be read shows the error in its card, except while
+[GitHub is limiting requests](/docs/faq/#github-is-limiting-requests).
 
 ![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
@@ -172,6 +173,14 @@ starting the same work, and tells anyone looking at the issue that a job has it.
 The claim comes off, with a comment saying why, when the job is merged, stopped or fails, or when you end one with
 [nothing to build](/docs/concepts/jobs/#nothing-to-build). A stuck merge keeps it, since its session waits for you.
 
+A claim also sets each issue's status on GitHub to **In progress**, so that the issue and your repository boards show
+what is happening. When the claim comes off an issue that is still open, its status goes back to **Todo**, unless
+someone has moved it to a status other than In progress or In review. Neither changes the
+status of an issue whose pull request merged in the last 10 minutes, since GitHub is about to close it. If your repository doesn't close issues when their pull
+request merges, close it or change its status yourself. **In review** is GitHub's own, set when a pull request is linked.
+The status is only for show: Code Factory never reads it to choose work, which goes by the labels. If GitHub can't set
+it, the job goes on as usual.
+
 ### Waiting for a change
 
 When a job's work ends with no pull request, another session would most likely end the same way. So Auto doesn't start
@@ -229,8 +238,8 @@ Each row links its issue on GitHub. **Start triage** opens a
 starts with `/triage` and the issue's number. It isn't a job, so it holds no slot and claims nothing. While it is open the
 row has a window icon, **Open its terminal**, instead, and says **needs you** while it
 [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). It stays open after the issue leaves
-the triage queue, until you close it. While the queue can't be read from GitHub, the section still lists each issue whose
-triage terminal is open, by number only, under **Mine** too.
+the triage queue, until you close it. While the card shows an error in place of the queue, the section still lists each
+issue whose triage terminal is open, by number only, under **Mine** too.
 
 `/triage` comes from the `mattpocock-skills` plugin, [installed](/docs/prepare-your-work/#install-the-plugin) on this Mac
 in the repo's account (the Guide, under the header's `?`, shows which accounts have it). On a [worker](/docs/workers/), Code
@@ -270,7 +279,8 @@ On a remote device, they show only where the live terminal is
 
 A merged or closed pull request leaves the list at the next read. When the pull requests can't be read, only that section
 says so, and the queue, triage and Auto carry on; when the queue can't be read, the pull requests still show. While the
-list can't be read, it still has each pull request whose review terminal is open, by number only, under **Mine** too.
+list can't be read, it still has each pull request whose review terminal is open, by number only, under **Mine** too. When
+the reason is that [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests), that holds for the whole card.
 
 The list changes nothing on GitHub, and Auto never starts anything from it. Open pull requests aren't work left: they
 don't change a repo's finish estimate.

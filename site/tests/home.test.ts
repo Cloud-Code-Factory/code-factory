@@ -32,9 +32,9 @@ describe("Home", () => {
     expect(tagline!.tagName).toBe("P");
   });
 
-  it("links the docs and, while the source is public, GitHub in its header", () => {
+  it("links pricing, the docs and, while the source is public, GitHub in its header", () => {
     const links = [...home.querySelectorAll("header a")].map((a) => [text(a), a.getAttribute("href")]);
-    expect(links).toEqual([["Docs", "/docs/"], ...(sourcePublic ? [["GitHub", sourceRepo]] : [])]);
+    expect(links).toEqual([["Pricing", "/pricing/"], ["Docs", "/docs/"], ...(sourcePublic ? [["GitHub", sourceRepo]] : [])]);
   });
 
   it("shows the exact install command, with no version in it, and a button that copies it", () => {
@@ -42,10 +42,10 @@ describe("Home", () => {
     expect(home.querySelector("button[data-copy]")?.getAttribute("data-copy")).toBe(INSTALL);
   });
 
-  it("says what it costs and which Macs it runs on, and links the install guide there", () => {
+  it("says what it costs and which Macs it runs on, and links pricing and the install guide there", () => {
     const cost = [...home.querySelectorAll("main p")].find((p) => text(p).startsWith("Free"));
-    expect(text(cost!)).toBe("Free, with no Code Factory account. Jobs run on your own Claude account. Mac only: macOS 13 or later, on Apple silicon or Intel. Read the install guide");
-    expect(cost!.querySelector("a")?.getAttribute("href")).toBe("/docs/install/");
+    expect(text(cost!)).toBe("Free, with no Code Factory account. Jobs run on your own Claude account. See pricing. Mac only: macOS 13 or later, on Apple silicon or Intel. Read the install guide");
+    expect([...cost!.querySelectorAll("a")].map((a) => a.getAttribute("href"))).toEqual(["/pricing/", "/docs/install/"]);
   });
 
   it("explains the four steps, then links the docs", () => {

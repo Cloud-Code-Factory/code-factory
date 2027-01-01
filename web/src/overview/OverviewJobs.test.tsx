@@ -5,6 +5,7 @@ import { App } from "../App";
 import { job, repo, terminal } from "../test/builders";
 import { FAKE_TOKEN, installFakeApi } from "../test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "../test/fakeTerminal";
+import { facts } from "../test/overviewFacts";
 import { refusals } from "../test/refusals";
 import { screenWidth } from "../test/screen";
 
@@ -47,11 +48,26 @@ describe("Running now in Overview", () => {
     open({ jobs: [here, away] });
     const [first, second, ...rest] = await items("Running now");
     expect(rest).toEqual([]);
-    expect(first).toHaveTextContent(/Gift cards at checkout.*acme\/widgets.*on the Mac.*for 2 h 5 min.*working/);
+    expect(first).toHaveTextContent(/Gift cards at checkout.*acme\/widgets.*working.*on the Mac.*for 2 h 5 min/);
     expect(within(first!).getAllByRole("link").map((a) => a.textContent)).toEqual(["#1", "#4"]);
-    expect(second).toHaveTextContent(/Saved carts.*acme\/widgets.*on mini.*for 7 min.*PR open/);
+    expect(second).toHaveTextContent(/Saved carts.*acme\/widgets.*PR open.*on mini.*for 7 min/);
     expect(within(second!).getByRole("link", { name: "Pull request #12" })).toHaveAttribute("href", away.prUrl);
     expect(screen.queryByText(quiet)).not.toBeInTheDocument();
+  });
+
+  it("has the repo on a line of its own, then the machine, time, issues and pull request together", async () => {
+    open({ jobs: [here, away] });
+    const [first, second] = await items("Running now");
+    expect(first!.querySelector(".win-row-meta")!.textContent).toBe("acme/widgets");
+    expect(facts(first!)).toBe("on the Mac · for 2 h 5 min · #1 #4");
+    expect(facts(second!)).toBe("on mini · for 7 min · #2 · #12");
+  });
+
+  it("gives a screen reader the machine and time with the button, without separators", async () => {
+    open({ jobs: [here] });
+    const button = within(await section("Running now")).getByRole("button", { name: /Gift cards/ });
+    expect(button).toHaveAccessibleDescription("on the Mac for 2 h 5 min");
+    expect(within(button).queryByRole("link")).toBeNull();
   });
 
   it("links a working job's pull request, and says while it is a draft", async () => {
@@ -121,6 +137,13 @@ describe("Failed in Overview", () => {
     expect(within(second!).getByRole("link", { name: "#5" })).toHaveAttribute("href", "https://github.com/acme/widgets/issues/5");
     expect(within(second!).getByRole("link", { name: "Pull request #30" })).toHaveAttribute("href", failed.prUrl);
     expect(within(second!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Dismiss widgets-spec-5"]);
+  });
+
+  it("has its links together under its repo, apart from its error", async () => {
+    open({ jobs: [failed] });
+    const [item] = await items("Failed");
+    expect(facts(item!)).toBe("#5 · #30");
+    expect(item!.querySelector(".overview-details")!.textContent).toBe("tests failed");
   });
 
   it("dismisses one from its row, and then all is quiet", async () => {

@@ -83,7 +83,7 @@ running before the update carry on with the version they started on.
 
 1. Stop any running jobs in the console: they run Code Factory's command, which the uninstall removes.
 2. If a worker has a [wall display](/docs/wall-display/#on-a-worker-from-settings) set up, remove the display in
-   **Settings › Workers**. Otherwise it stays there, with its autostart entry and the page that holds the display token.
+   **Settings › Wall display**. Otherwise it stays there, with its autostart entry and the page that holds the display token.
 3. If you will remove your settings and state too, and you use Code Factory Cloud,
    [sign out of it](/docs/code-factory-cloud/#before-you-uninstall) now: that needs the `code-factory` command, which the
    next step removes.

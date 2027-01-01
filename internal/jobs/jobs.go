@@ -19,6 +19,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/claims"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/machine"
 	"github.com/Cloud-Code-Factory/code-factory/internal/notify"
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
@@ -51,6 +52,9 @@ type Manager struct {
 	// Reach is whether each worker can be reached: its jobs' commands there note it, and a job on a worker
 	// that can't be reached is kept, shown unreachable, and caught up with once it is back (unreachable.go).
 	Reach *workers.Reach
+	// Holds are the renewals of Fly Sprites' refused keep-awake tokens, which the reads of their jobs start (renewHold);
+	// nil: none is renewed but by a job's start.
+	Holds *workers.HoldRenewals
 	// Readiness is a worker's last readiness check (workers.Monitor.Last): a worker's usage for an account is taken in
 	// only while it is signed in there as here. nil: no worker's usage is taken in.
 	Readiness func(alias string) (workers.Readiness, bool)
@@ -121,6 +125,8 @@ type Manager struct {
 	settleMu sync.Mutex
 	settling map[string]bool
 
+	renewing sync.WaitGroup // the renewals of Holds under way
+
 	removals window.Removals // the removals of workers under way that may still put theirs back (KeepLeft)
 
 	mergeMu   sync.Mutex // one worker's usage is taken in at a time (takeUsage)
@@ -139,13 +145,25 @@ func (m *Manager) PeekQueue(ctx context.Context, repo config.Repo) (q tracker.Qu
 	return m.queues.Peek(ctx, repo, m.Store.Skipped(repo.Name))
 }
 
-// LastQueue is repo's queue as last read from GitHub, and false when it was never read: unlike PeekQueue, it starts no
-// read (the wall display's summary starts no work).
-func (m *Manager) LastQueue(repo string) (tracker.Queue, bool) { return m.queues.Last(repo) }
+// LastQueue is repo's queue as last read from GitHub, and read is false when it was never read: unlike PeekQueue, it
+// starts no read (the wall display's summary starts no work).
+func (m *Manager) LastQueue(repo string) (q tracker.Queue, read bool, err error) {
+	return m.queues.Last(repo, m.Store.Skipped(repo))
+}
 
 // RefreshQueue reads repo's queue from GitHub now and keeps it: the refresh, and after a change to the queue.
 func (m *Manager) RefreshQueue(ctx context.Context, repo config.Repo) (tracker.Queue, error) {
 	return m.queues.Refresh(ctx, repo, m.Store.Skipped(repo.Name))
+}
+
+// LabelMade notes that GitHub has the label named name in repo now, which the last queue read may not say.
+func (m *Manager) LabelMade(repo, name string) { m.queues.LabelMade(repo, name) }
+
+// claim is claims.Claim, after which no queue read before it offers the issues: GitHub may not be read again for a while.
+func (m *Manager) claim(ctx context.Context, repo config.Repo, numbers []int, name string) error {
+	m.queues.Claimed(repo.Name, numbers)
+	defer m.queues.Claimed(repo.Name, numbers) // for a read begun meanwhile too
+	return claims.Claim(ctx, repo, numbers, name)
 }
 
 // ForgetQueue drops repo's last queue read: the repo was taken out of the config.
@@ -155,6 +173,28 @@ func (m *Manager) ForgetQueue(repo string) { m.queues.Forget(repo) }
 type Refused struct{ Msg string }
 
 func (e Refused) Error() string { return e.Msg }
+
+// Limited is what a click was refused with because it needs a read while GitHub limits requests: nothing was claimed or
+// typed. It is a Refused too.
+type Limited struct{ github.RateLimit }
+
+func (e Limited) Unwrap() []error { return []error{Refused{e.Error()}, e.RateLimit} }
+
+// refusedRead refuses a click for a read that failed with err: with why, in the words of format and args, or as Limited.
+func refusedRead(err error, format string, args ...any) error {
+	if e, ok := errors.AsType[github.RateLimit](err); ok {
+		return Limited{e}
+	}
+	return Refused{fmt.Sprintf(format, args...) + ": " + err.Error()}
+}
+
+// warnUnread logs a read that failed with err. One that GitHub's rate limit stopped says nothing: the limit is logged once
+// for every read it holds back (internal/github).
+func warnUnread(err error, msg string, args ...any) {
+	if !github.IsRateLimit(err) {
+		slog.Warn(msg, append(args, "error", err)...)
+	}
+}
 
 // WorkerNotReady is a start refused because of its machine (Worker, "" the Mac), which can't take it, isn't ready or
 // can't be reached: a job never fails for that. Nothing is recorded or claimed, and the item stays in the queue, for
@@ -326,7 +366,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 	// The queue is the truth: the item must still be ready and unclaimed in GitHub, and not skipped.
 	q, err := m.RefreshQueue(ctx, repo)
 	if err != nil {
-		return state.Job{}, Refused{"couldn't read the queue: " + err.Error()}
+		return state.Job{}, refusedRead(err, "couldn't read the queue")
 	}
 	if q.Missing(repo.Labels.InProgress) {
 		return state.Job{}, Refused{MissingClaimLabel(repo)}
@@ -409,7 +449,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		case st.stopped():
 			return state.Job{}, errStopped
 		case err != nil:
-			return state.Job{}, Refused{"couldn't read the queue: " + err.Error()}
+			return state.Job{}, refusedRead(err, "couldn't read the queue")
 		case q.Missing(repo.Labels.InProgress):
 			return state.Job{}, Refused{MissingClaimLabel(repo)}
 		}
@@ -439,7 +479,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 		return m.failBeforeClaim(st, err, fail)
 	}
 	j.Worktree, j.Branch, j.Name, j.Notice = wt.Path, wt.Branch, wt.Name, wt.Notice
-	err = claims.Claim(ctx, repo, j.Numbers, j.Name)
+	err = m.claim(ctx, repo, j.Numbers, j.Name)
 	m.refreshAfterChange(ctx, repo)
 	if err != nil {
 		return fail(fmt.Errorf("claiming: %w", err))

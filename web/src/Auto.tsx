@@ -1,8 +1,9 @@
 import { useRef } from "react";
-import type { GlobalEstimate, NoFinish, RepoState } from "./api";
+import type { GlobalEstimate, NoFinish, RepoEstimate, RepoState } from "./api";
 import { useNarrow } from "./desktop/narrow";
 import { PendingButton, usePending } from "./Pending";
 import { useChipPopover, useKeptOnScreen } from "./popover";
+import { timeLeft } from "./sharedWords";
 import { PopoverIcon } from "./PopoverIcon";
 import { nextJob, RunsOn } from "./RepoMachines";
 import { offersWorkers } from "./WhereJobsRun";
@@ -64,7 +65,7 @@ export function AutoControls({
       {repo.estimate && (
         <p data-testid="estimate">
           {join([
-            ...rateAndFinish(repo.estimate, repo.estimate.autoOff),
+            ...rateAndFinish(repo.estimate),
             repo.estimate.held > 0 ? `+${repo.estimate.held} held` : null,
           ])}
         </p>
@@ -136,9 +137,10 @@ export function AutoStatus({
   );
 }
 
-// EstimateChip is when all repos should finish, and only that: "~11:17 PM". Its popover says the rest, a fact a line,
-// leaving out what doesn't apply. On a narrow screen the popover spans the screen; on a wider one it opens under the
-// chip, moved left when it would run past the screen's right edge.
+// EstimateChip is when all repos should finish, with the time left: "~11:17 PM (in 45m)". Its popover says the rest, a
+// fact a line, leaving out what doesn't apply; at least one does, as a finish comes from a rate or from the running jobs
+// of repos that are paused, have Auto off or have no rate yet. On a narrow screen the popover spans the screen;
+// on a wider one it opens under the chip, moved left when it would run past the screen's right edge.
 function EstimateChip({
   estimate,
   finish,
@@ -150,10 +152,9 @@ function EstimateChip({
   const { open, wrap, popoverId, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
   useKeptOnScreen(popover, open && !narrow);
-  const now = new Date();
-  const at = finishTime(finish, now);
-  const name = `All repos should finish around ${at}`;
-  const { rate, paused, autoOff, notEstimated } = estimate;
+  const at = finishAt(finish, new Date());
+  const name = `All repos should finish around ${at.slice(1)}`; // "around" says the "~"
+  const { rate, noRate, pausedRunning, paused, autoOff, notEstimated } = estimate;
   return (
     <div className="estimate-wrap" ref={wrap}>
       <button
@@ -162,7 +163,7 @@ function EstimateChip({
         aria-label={name}
         title={`${name}. ${narrow ? "Tap" : "Click"} for details.`}
       >
-        ~{at}
+        {at}
       </button>
       {open && (
         <div
@@ -170,9 +171,15 @@ function EstimateChip({
           id={popoverId}
           className={`estimate-popover${narrow ? " compact" : ""}`}
         >
-          <p>{timeLeft(finish, now)} left</p>
           {rate !== undefined && <p>{rateFigure(rate)} issues/h</p>}
-          {/* The rate, which may not be what is merging now, still counts a paused repo; only the finish leaves it out. */}
+          {noRate > 0 && (
+            <p>{repoCount(noRate)} with no rate yet, running jobs only</p>
+          )}
+          {/* The rate, which may not be what is merging now, still counts every paused repo with work left; the
+              finish takes only the running jobs of one, and leaves out one with none. */}
+          {pausedRunning > 0 && (
+            <p>{repoCount(pausedRunning)} paused, running jobs only</p>
+          )}
           {paused > 0 && <p>{repoCount(paused)} paused, not counted</p>}
           {autoOff > 0 && (
             <p>{repoCount(autoOff)} with Auto off, running jobs only</p>
@@ -276,20 +283,24 @@ const noFinish: Record<NoFinish, string> = {
 
 // rateAndFinish reads "4.2 issues/h", then "~3:40 PM (in 2h 10m)" or why there is no finish. A repo's estimate with
 // Auto off is its typical job length over its running jobs, and says so: "Auto off · jobs take ~55m · running jobs
-// ~3:40 PM (in 38m)".
-function rateAndFinish(
-  e: { rate?: number; jobLength?: number; finish?: string; why?: NoFinish },
-  off = false,
-): (string | null)[] {
+// ~3:40 PM (in 38m)". So is a paused repo's finish while jobs run: "4.2 issues/h · paused · running jobs ~3:40 PM (in
+// 38m)". And so is one whose running jobs have all its work left, without the "paused".
+function rateAndFinish(e: RepoEstimate): (string | null)[] {
   const rate = e.rate === undefined ? null : `${rateFigure(e.rate)} issues/h`;
   const length =
     e.jobLength === undefined ? null : `jobs take ~${duration(e.jobLength)}`;
   const finish = e.why
     ? noFinish[e.why]
     : e.finish
-      ? `${off ? "running jobs " : ""}${finishAt(new Date(e.finish), new Date())}`
+      ? `${e.autoOff || e.pausedRunning || e.runningOnly ? "running jobs " : ""}${finishAt(new Date(e.finish), new Date())}`
       : null;
-  return [off ? "Auto off" : null, rate, length, finish];
+  return [
+    e.autoOff ? "Auto off" : null,
+    rate,
+    length,
+    e.pausedRunning ? noFinish.paused : null,
+    finish,
+  ];
 }
 
 // rateFigure is a rate to one decimal; a small one would read 0.0, so it gets two.
@@ -318,16 +329,6 @@ function finishTime(finish: Date, now: Date): string {
   return finish.toDateString() === now.toDateString()
     ? time
     : `${finish.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
-}
-
-// timeLeft is "2h 10m" or "34m", and "0m" once the finish has passed.
-function timeLeft(finish: Date, now: Date): string {
-  const mins = Math.max(
-    0,
-    Math.round((finish.getTime() - now.getTime()) / 60000),
-  );
-  const h = Math.floor(mins / 60);
-  return `${h > 0 ? `${h}h ` : ""}${mins % 60}m`;
 }
 
 function join(parts: (string | null)[]): string {

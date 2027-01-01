@@ -231,7 +231,7 @@ func (l *RemoteListener) DisplayLinks() ([]string, error) {
 // own that the console's scripts can't read, as the remote link's is (remoteLinkPage).
 func (s *Server) displayLinkPage(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("Sec-Fetch-Dest") != "document" {
-		httpError(w, http.StatusForbidden, "open the display link in the browser, from the console's Settings › Remote access")
+		httpError(w, http.StatusForbidden, "open the display link in the browser, from the console's Settings › Wall display")
 		return
 	}
 	var links []string
@@ -243,7 +243,7 @@ func (s *Server) displayLinkPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(links) == 0 {
-		httpError(w, http.StatusNotFound, "no display link: it needs a display token and the LAN level on, both in Settings › Remote access")
+		httpError(w, http.StatusNotFound, "no display link: it needs On this network on, in Settings › Remote access, and a display link made in Settings › Wall display")
 		return
 	}
 	svg, err := qrSVG(links[0], "QR code of the display link")
@@ -314,7 +314,7 @@ func (s *Server) displaySummary(w http.ResponseWriter, r *http.Request) {
 
 // display is the summary for a display on the worker on; "" for one anywhere else.
 func (s *Server) display(now time.Time, on string) Display {
-	d := Display{AnsweredAt: now.Local().Format(time.RFC3339), Dimmed: s.dimmed(now), Page: s.displayPageName(), NeedsYou: []DisplayWait{}, Running: []DisplayJob{},
+	d := Display{AnsweredAt: now.Local().Format(time.RFC3339), Dimmed: s.dimmed(now), Theme: s.displayTheme(), Page: s.displayPageName(), NeedsYou: []DisplayWait{}, Running: []DisplayJob{},
 		Failed: []DisplayFailure{}, UpNext: []DisplayNext{}, Accounts: []DisplayAccount{}, Workers: []DisplayWorker{}}
 	if s.Jobs != nil {
 		s.displayWork(&d, now)
@@ -337,9 +337,6 @@ func (s *Server) display(now time.Time, on string) Display {
 	}
 	if on != "" {
 		d.Graph = s.workerGraph(on, now)
-		if wk, ok := s.cfg.Worker(on); ok {
-			d.Theme = wallDisplayThemeOf(wk)
-		}
 	}
 	// When some are left out, never the ones worth knowing about: the workers with a problem and the one the display is on,
 	// the accounts with least left.
@@ -370,13 +367,14 @@ func (a DisplayAccount) least() int {
 // firstRows is the first most of list, and how many there are in all.
 func firstRows[T any](list []T, most int) ([]T, int) { return list[:min(len(list), most)], len(list) }
 
-// displayWork fills in d's jobs, Needs you and Up next, by the console's own views of them, so the two agree.
+// displayWork fills in d's jobs, finish, Needs you and Up next, by the console's own views of them, so the two agree.
 func (s *Server) displayWork(d *Display, now time.Time) {
 	store := s.Jobs.Store
+	all := store.Jobs()
 	stored := map[string]state.Job{}
 	pulls := map[string]int{} // each job's pull request, as the console shows it (addOpenPull)
 	var views []Job
-	for _, j := range store.Jobs() {
+	for _, j := range all {
 		if !j.Dismissed {
 			v := jobView(j)
 			s.addOpenPull(&v, j)
@@ -421,6 +419,9 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 	}
 	slices.Reverse(d.Failed)
 	d.AutoPaused = store.Paused() || store.MachinesHeld()
+	if finish := s.lastFinish(all, d.AutoPaused, now); !finish.IsZero() {
+		d.Finish = finish.Local().Format(time.RFC3339)
+	}
 	d.UpNext = append(d.UpNext, s.upNext(d.AutoPaused, now)...)
 
 	d.NeedsYou, d.NeedsYouCount = firstRows(d.NeedsYou, displayWaits)
@@ -438,7 +439,7 @@ func (s *Server) displayWork(d *Display, now time.Time) {
 func (s *Server) upNext(held bool, now time.Time) []DisplayNext {
 	var on, off []DisplayNext
 	for _, repo := range s.cfg.ReposByName() {
-		q, _ := s.Jobs.LastQueue(repo.Name)
+		q, _, _ := s.Jobs.LastQueue(repo.Name)
 		// An item a live job still has can be back in the queue (a Close or End job refused halfway): it runs, so it
 		// isn't next.
 		items := slices.DeleteFunc(slices.Clone(q.Items), func(it tracker.Item) bool {
@@ -476,7 +477,7 @@ func jobTitle(j state.Job) string {
 
 // terminalTitle is the title of the issue or pull request t is for, as its repo's queue was last read, else its name.
 func (s *Server) terminalTitle(t state.Terminal) string {
-	q, _ := s.Jobs.LastQueue(t.Repo)
+	q, _, _ := s.Jobs.LastQueue(t.Repo)
 	if t.Issue > 0 {
 		if i := slices.IndexFunc(q.Triage, func(is tracker.TriageIssue) bool { return is.Number == t.Issue }); i >= 0 {
 			return q.Triage[i].Title

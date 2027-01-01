@@ -49,6 +49,13 @@ func (m *memory[T]) get(ctx context.Context) (T, error) {
 	return v, err
 }
 
+// known is the last one known, zero for none, however old: it looks nothing up.
+func (m *memory[T]) known() T {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.last
+}
+
 // getFrom is get, and the number of the lookup that the answer is from, for again.
 func (m *memory[T]) getFrom(ctx context.Context) (T, int, error) {
 	var none T

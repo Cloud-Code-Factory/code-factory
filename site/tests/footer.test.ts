@@ -1,5 +1,5 @@
 // The footer's maker and status lines: every built page credits BK Software Development and links to its site, with the licence
-// line (tests/licence.test.ts) after it and the link to Code Factory Cloud's status page last. Home's own footer holds all three. On the docs pages they come right after Starlight's own footer (edit link, prev/next, credits): Starlight's Footer has no slot, so the override wraps it and puts the lines
+// line (tests/licence.test.ts) after it and the link to Code Factory Cloud's status page last. The product pages' own footer (Home, Pricing) holds all three. On the docs pages they come right after Starlight's own footer (edit link, prev/next, credits): Starlight's Footer has no slot, so the override wraps it and puts the lines
 // just after its <footer> (a <footer> can't hold another). Reads the HTML `astro build` wrote to dist/.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,7 +27,7 @@ describe("The footer's maker and status lines", () => {
     const doc = new DOMParser().parseFromString(readFileSync(join(DIST, path), "utf8"), "text/html");
     const footer = doc.querySelector("footer");
     expect(footer, "no footer").not.toBeNull();
-    const line = path === "index.html" ? footer!.firstElementChild : footer!.nextElementSibling;
+    const line = ["index.html", "pricing/index.html"].includes(path) ? footer!.firstElementChild : footer!.nextElementSibling;
     expect(line, "no maker line").not.toBeNull();
     expect(line!.nextElementSibling?.classList.contains("licence-line"), "the licence line doesn't follow it").toBe(true);
     const status = line!.nextElementSibling!.nextElementSibling;

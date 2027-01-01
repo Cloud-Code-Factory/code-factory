@@ -24,7 +24,7 @@ type firstRunHome struct {
 
 func newFirstRunHome(t *testing.T) *firstRunHome {
 	home, bin := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/sh\ntrap '' HUP TERM\necho $$ >\"$HOME/claude-pid\"\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
+	if err := writeScript(filepath.Join(bin, "claude"), []byte("#!/bin/sh\ntrap '' HUP TERM\necho $$ >\"$HOME/claude-pid\"\nwhile :; do sleep 1; done\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	return &firstRunHome{t, home, []string{"HOME=" + home, "PATH=" + bin + ":/usr/bin:/bin"}}
@@ -78,6 +78,7 @@ func (h *firstRunHome) within(d time.Duration, what string, ok func() bool) {
 // Whatever ends the terminal, the watchdog on the worker leaves no claude and no folder, even when nothing on this
 // machine is left to ask.
 func TestTheFirstRunWatchdogLeavesNothing(t *testing.T) {
+	t.Parallel()
 	gone := func(h *firstRunHome) func() bool {
 		return func() bool { return !h.claudeRuns() && len(h.folders()) == 0 }
 	}
@@ -116,6 +117,7 @@ func TestTheFirstRunWatchdogLeavesNothing(t *testing.T) {
 
 // A folder left by a worker that crashed goes at the next start; one whose terminal is still open stays.
 func TestAFirstRunSweepsWhatACrashLeft(t *testing.T) {
+	t.Parallel()
 	h := newFirstRunHome(t)
 	base := filepath.Join(h.home, ".code-factory", "first-run")
 	dead := exec.Command("true")
@@ -140,6 +142,7 @@ func TestAFirstRunSweepsWhatACrashLeft(t *testing.T) {
 
 // The check and the end say whether the account's setup is finished, of the file Claude Code reads, and write nothing.
 func TestAFirstRunCheckOnlyReadsTheAccount(t *testing.T) {
+	t.Parallel()
 	h := newFirstRunHome(t)
 	dir := filepath.Join(h.home, "it's work")
 	if err := os.Mkdir(dir, 0o700); err != nil {
@@ -169,6 +172,7 @@ func TestAFirstRunCheckOnlyReadsTheAccount(t *testing.T) {
 
 // Without claude on the worker the script says so with its exit code, and leaves nothing.
 func TestAFirstRunWithoutClaudeSaysSo(t *testing.T) {
+	t.Parallel()
 	cmd := exec.Command("/bin/sh", "-c", workers.FirstRunScript("a1", ""))
 	home := t.TempDir()
 	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin"}

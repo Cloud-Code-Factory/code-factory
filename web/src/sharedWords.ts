@@ -12,6 +12,13 @@ export function duration(seconds: number): string {
   return h < 24 ? `${h} h ${min % 60} min` : `${Math.floor(h / 24)} d ${h % 24} h`;
 }
 
+// timeLeft is how long until a finish estimate, "2h 10m" or "34m", and "0m" once it has passed.
+export function timeLeft(finish: Date, now: Date): string {
+  const mins = Math.max(0, Math.round((finish.getTime() - now.getTime()) / 60000));
+  const h = Math.floor(mins / 60);
+  return `${h > 0 ? `${h}h ` : ""}${mins % 60}m`;
+}
+
 // AUTO_WORDS says whether a repo's Auto starts what is up next there by itself.
 export const AUTO_WORDS: Record<DisplayNext["auto"], string> = { on: "Auto on", off: "Auto off", paused: "Auto paused" };
 

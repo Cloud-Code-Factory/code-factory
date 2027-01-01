@@ -5,6 +5,7 @@ import { App } from "../App";
 import { job, repo, terminal } from "../test/builders";
 import { FAKE_TOKEN, installFakeApi } from "../test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "../test/fakeTerminal";
+import { facts } from "../test/overviewFacts";
 import { refusals } from "../test/refusals";
 import { screenWidth } from "../test/screen";
 
@@ -104,6 +105,19 @@ describe("the console on a phone: the Overview tab", () => {
     expect(last).toHaveTextContent(/Add gears.*waits for your input/);
     expect(last).not.toHaveTextContent(/for \d|for under/);
     expect(within(last!).getByRole("link", { name: "Pull request #20" })).toHaveAttribute("href", "https://github.com/acme/widgets/pull/20");
+  });
+
+  it("has the time and links together under the repo, then why, which a screen reader gets with the time", async () => {
+    open({
+      jobs: [merging],
+      terminals: [review],
+      needsYou: [waits(merging, { since: ago(5) }), { terminal: "t8", name: review.name, repo: review.repo, why: "waits for your input" }],
+    });
+    const [first, last] = await items();
+    expect(facts(first!)).toBe("for 5 min · #3 · #12");
+    expect(facts(last!)).toBe("#20"); // no known time
+    expect(first!.querySelector(".overview-facts")!.nextElementSibling).toHaveTextContent(/^asks a question$/);
+    expect(within(first!).getByRole("button", { name: /Saved carts/ })).toHaveAccessibleDescription("for 5 min asks a question");
   });
 
   it("counts time by the Mac's clock, not the phone's", async () => {

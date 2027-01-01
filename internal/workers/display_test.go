@@ -36,6 +36,7 @@ func kinds(ps []workers.DisplayProblem) (out []string) {
 
 // Each thing missing is named with the step that fixes it, and holds the plan back; blanking only warns.
 func TestAWallDisplaysCheckNamesWhatIsMissing(t *testing.T) {
+	t.Parallel()
 	if c := displayCheck(goodProbe); len(c.Missing) != 0 || len(c.Warnings) != 0 || c.Plan == nil || c.Address != displayAt {
 		t.Fatalf("with everything there: %+v", c)
 	}
@@ -72,6 +73,7 @@ func TestAWallDisplaysCheckNamesWhatIsMissing(t *testing.T) {
 
 // What a worker prints never reaches a command, and an address that could mean something to a shell is never used.
 func TestAWallDisplaysCommandsHoldNothingTheWorkerSaid(t *testing.T) {
+	t.Parallel()
 	odd := strings.NewReplacer("=ann", "=$(touch x)").Replace(goodProbe)
 	for _, c := range displayCheck(odd).Plan.Commands {
 		if strings.Contains(c.Command, "touch") || c.Sudo || strings.Contains(c.Command, "sudo") {
@@ -139,7 +141,7 @@ func (m *displayMachine) write(t *testing.T, name, body string, mode fs.FileMode
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(body), mode); err != nil {
+	if err := writeScript(p, []byte(body), mode); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -222,6 +224,7 @@ func (m *displayMachine) files(t *testing.T) []string {
 
 // Set up twice there is one entry and one browser, the user's own files are as they were, and removed nothing is left.
 func TestAWallDisplayIsSetUpRepairedAndRemoved(t *testing.T) {
+	t.Parallel()
 	m := newDisplayMachine(t)
 	m.write(t, ".config/labwc/autostart", "swayidle &\n", 0o644)
 	m.write(t, ".config/autostart/mine.desktop", "[Desktop Entry]\n", 0o644)
@@ -274,6 +277,7 @@ func TestAWallDisplayIsSetUpRepairedAndRemoved(t *testing.T) {
 
 // The page is private from the moment it exists, whatever the user's umask and whatever was there.
 func TestAWallDisplaysPageIsNeverReadableByOthers(t *testing.T) {
+	t.Parallel()
 	m := newDisplayMachine(t)
 	m.write(t, workers.DisplayDir+"/page.html", "old", 0o644)
 	m.write(t, workers.DisplayDir+"/page.new", "cut short", 0o644)
@@ -293,6 +297,7 @@ func TestAWallDisplaysPageIsNeverReadableByOthers(t *testing.T) {
 
 // A Pi that starts before the Mac answers waits for it, then opens the display; and one told to close while it waits does.
 func TestAWallDisplayWaitsForTheMac(t *testing.T) {
+	t.Parallel()
 	m := newDisplayMachine(t)
 	if err := os.Remove(filepath.Join(m.home, "mac-answers")); err != nil {
 		t.Fatal(err)
@@ -311,6 +316,7 @@ func TestAWallDisplayWaitsForTheMac(t *testing.T) {
 
 // Closing a display that isn't running, while its state is asked for, leaves the process that has its old pid now alone.
 func TestClosingAWallDisplaySparesAnotherProcess(t *testing.T) {
+	t.Parallel()
 	m := newDisplayMachine(t)
 	other := exec.Command(look(t, "sleep"), "60")
 	if err := other.Start(); err != nil {
@@ -343,6 +349,7 @@ func TestClosingAWallDisplaySparesAnotherProcess(t *testing.T) {
 
 // The probe reads the system's files, and changes nothing.
 func TestAWallDisplaysProbeReadsTheMachine(t *testing.T) {
+	t.Parallel()
 	m := newDisplayMachine(t)
 	if u, _ := exec.Command("uname", "-s").Output(); strings.TrimSpace(string(u)) != "Linux" {
 		t.Skip("not on Linux")

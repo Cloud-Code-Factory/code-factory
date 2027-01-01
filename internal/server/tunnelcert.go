@@ -255,5 +255,5 @@ func (l *RemoteListener) newTunnelCA() {
 	defer l.mu.Unlock()
 	l.tunnelNotice = fmt.Sprintf("Code Factory made a new CA for the tunnel on %s, as the files of the one before were "+
 		"missing, unreadable or expired: restart the tunnel (cloudflared, say) if you haven't since",
-		l.now().Format("2 January at 15:04"))
+		l.now().Format("2 January at 3:04 PM"))
 }

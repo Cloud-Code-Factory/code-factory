@@ -29,6 +29,20 @@ func TestNightHoursHave(t *testing.T) {
 	}
 }
 
+// Equal times are refused with the time as the console writes times, whatever form the config file keeps.
+func TestEqualNightHoursAreRefusedWithAMOrPM(t *testing.T) {
+	cfg, err := config.Load(write(t, map[string]any{"repos": []any{}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, says := range map[string]string{"00:00": "12:00 AM", "9:05": "9:05 AM", "12:00": "12:00 PM", "23:30": "11:30 PM"} {
+		want := "night hours start and end at " + says + ": give two different times"
+		if err := cfg.SetNightHours(&config.NightHours{From: at, To: at}); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", at, err, want)
+		}
+	}
+}
+
 // Night hours are off until set, are kept in the file, and come through another edit, a reload and a restart.
 func TestNightHoursAreKept(t *testing.T) {
 	path := write(t, map[string]any{"repos": []any{}})

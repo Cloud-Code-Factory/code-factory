@@ -6,18 +6,22 @@ description: Show what Code Factory is doing on a screen that's always on, such 
 A **wall display** is a page for a screen that's always on, such as a small screen on a Raspberry Pi, a monitor or a
 TV. It shows what Code Factory is doing, and can't change anything: there is nothing on it to press.
 
-![A wall display: two running jobs, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the other worker and the Mac](../../../assets/shots/wall-display.png)
+![A wall display: two running jobs and when they should be done, one failed, what is up next in three repos, and at the foot a graph of the CPU and memory of the worker it is on, the accounts, the other worker and the Mac](../../../assets/shots/wall-display.png)
 
 ## What it shows
 
 - **Needs you** takes over all but the foot of the screen as soon as something waits on you, with what has waited longest
   large.
 
-  ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, and under it one that asks for permission](../../../assets/shots/wall-display-needs-you.png)
+  ![A wall display with Needs you over all but the foot: a job that has a question, large, with how long it has waited, under it one that asks for permission, and one more running with when it should be done](../../../assets/shots/wall-display-needs-you.png)
 
 - **Running now** lists each running job, the machine it runs on, for how long, and its status. The icon
   before the title says [which machine](/docs/using-the-console/#which-machine-a-window-is-on) too: an Apple logo is the
   Mac.
+- **When it should be done** is beside the number of running jobs, such as `done ~3:04 PM (in 34m)`, with the date first
+  when that isn't today. It is the finish time over all repos that the console shows at its top, by this Mac's clock.
+  [Accounts and usage](/docs/concepts/accounts-and-usage/#all-repos) says how it is worked out. When the console has
+  none, or no job runs that isn't waiting on you, it isn't there.
 - **Failed** is a line that stays until you dismiss the job in the console.
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
@@ -44,7 +48,7 @@ After an update of Code Factory the display loads its new page by itself. If tha
 stays up, with its age and **Code Factory was updated: loading its new page**, until the new page is there.
 
 The page is made for 800 × 480, and fills any larger screen. It goes light or dark with the device, unless
-you [choose one](#light-or-dark) for a worker's screen.
+you [choose one](#light-or-dark) for every screen.
 
 :::caution[Titles are readable on the screen and on the network]
 Anyone who can see the screen can read all that a wall display shows, the titles of your issues and pull requests in
@@ -52,14 +56,23 @@ private repos included. It works at the LAN level, which is plain HTTP, so anyon
 traffic can read them too, and take the display link's token, which opens the wall display and nothing else.
 :::
 
+## Its settings
+
+Everything about the wall display is in **Settings › Wall display**, in the console on this Mac only: the display link,
+night hours and light or dark, which are for every wall display, then the workers that have one, and setting one up on
+another.
+
+![The console's Wall display settings: the display link, night hours, and light or dark, then a worker that has a wall display and a menu to set one up on another](../../../assets/shots/settings-wall-display.png)
+
 ## Creating and opening the display link
 
 The wall display works only while **On this network** (the [LAN level](/docs/remote-access/#the-levels)) is on, never at
 the Internet level.
 
-1. In the console on this Mac, open **Settings › Remote access** and choose **Create a display link**.
-2. Confirm it in the menu bar app's dialog, or with `code-factory remote confirm`.
-3. Choose **Show the display link and its QR code**, and open the link in the browser of the screen.
+1. In the console on this Mac, turn on **On this network** in **Settings › Remote access**, if it is off.
+2. Open **Settings › Wall display** and choose **Create a display link**.
+3. Confirm it in the menu bar app's dialog, or with `code-factory remote confirm`.
+4. Choose **Show the display link and its QR code**, and open the link in the browser of the screen.
 
 Every screen uses the same display link. The page keeps its token in that browser, apart from the console's, so later
 the address without the token (`http://<this Mac>:7391/display`) is enough there. The page with the link shows it with
@@ -69,7 +82,7 @@ browser keeps the token for each separately.
 ## Dimming it at night
 
 In **night hours**, every wall display dims while nothing happens. They are off until you turn on **Night hours** in
-**Settings › Remote access**, under **Wall display**, on this Mac. That fills in 22:00 to 07:00, by this Mac's clock.
+**Settings › Wall display** on this Mac. That fills in 22:00 to 07:00, by this Mac's clock.
 To change them, set the two times and choose **Save night hours**. They can go past midnight.
 
 - **It dims** once 5 minutes have passed with no activity: the same page on a dark background, at about a quarter of the
@@ -81,9 +94,20 @@ To change them, set the two times and choose **Save night hours**. They can go p
 
 Only the page darkens. The backlight of an LCD still glows behind it, so the screen isn't black in a dark room.
 
+## Light or dark
+
+**Light or dark** in **Settings › Wall display** is one choice for every wall display, including those you opened by hand:
+
+- **Match each screen's device**, unless you choose another: each page is light or dark as its device is. On a worker, that
+  is its desktop's light or dark setting.
+- **Light** or **Dark**, whatever the devices are.
+
+It is saved as you pick it, and every screen follows within seconds, with nothing run on any worker. In
+[night hours](#dimming-it-at-night) the displays still dim, whichever you chose.
+
 ## Replacing and revoking it
 
-Both are in **Settings › Remote access** on this Mac, and neither signs a console out:
+Both are in **Settings › Wall display** on this Mac, and neither signs a console out:
 
 - **Replace the display link** makes a new one, once you confirm it as above. Every wall display stops, and needs the
   new link.
@@ -99,8 +123,8 @@ A wall display whose link no longer works says so, and stops asking this Mac.
 ## On a worker, from Settings
 
 A Raspberry Pi that is a [worker](/docs/workers/) and has a screen can show the wall display on it, set up from this Mac's
-console. Open the Pi in **Settings › Workers**. Under **Wall display**, **Set up** looks at the Pi and changes nothing. It
-needs:
+console. In **Settings › Wall display**, choose the Pi under **Set up on a worker**, which lists your own Linux workers whose
+[setup checklist](/docs/add-a-worker/#the-setup-checklist) is finished. **Set up** then looks at the Pi and changes nothing. It needs:
 
 - **On this network** turned on, and a [display link](#creating-and-opening-the-display-link).
 - Raspberry Pi OS with its own desktop, labwc, and Chromium, both there unless you chose the Lite version.
@@ -114,7 +138,7 @@ them. The display opens on the screen at once, with no restart, and running sess
 the Pi starts, once this Mac answers. It opens this Mac by its `.local` name, or by its address when the Pi can't find that
 name. If it uses the address and that changes, choose **Repair**.
 
-![A worker's Wall display in the console, before it is set up: a warning that the screen goes blank after a while, who can read the display token, and the commands to run](../../../assets/shots/workers-wall-display.png)
+![A worker chosen in the console's Wall display settings, before its display is set up: a warning that the screen goes blank after a while, who can read the display token, and the commands to run](../../../assets/shots/workers-wall-display.png)
 
 :::caution[Sessions on that worker can read the display token]
 The display runs as the same user as the sessions there, so a session can read its token. The token opens the wall display
@@ -126,26 +150,12 @@ It uses no `sudo`, and writes only files of its own: the folder `~/.code-factory
 display link, readable by that user alone, a start script and a browser profile apart from yours, and
 `~/.config/autostart/code-factory-wall-display.desktop`, which starts it with the desktop.
 
-Once it is set up, the same place says whether its browser is open and when the Pi last read what it shows, and has:
+Once it is set up, the Pi is under **Workers with a wall display**, which says whether its browser is open and when the Pi
+last read what it shows, and has:
 
 - **Repair**, which checks the Pi again, writes the files again and opens the display again.
 - **Remove**, which closes its browser and deletes its files and that browser's profile, and nothing else.
-
-Only the console on this Mac can do any of this, or choose light or dark.
-
-### Light or dark
-
-Under **Wall display** in the worker's details, **Light or dark** is one of:
-
-- **Match the device**, unless you choose another: the page is light or dark as the Pi's desktop is.
-- **Light** or **Dark**, whatever the desktop is.
-
-Choose it above **Run these commands** when you set the display up, or change it at any time later. The screen follows within
-seconds, with nothing run on the Pi. **Repair** and a new display link keep the choice, and **Remove** forgets it. In
-[night hours](#dimming-it-at-night) the display still dims, whichever you chose.
-
-This Mac tells which worker a display is on by its address, as it does for the graphs. While it can't tell, such as just after Code
-Factory starts, the screen keeps the last choice it had. Any other wall display opened on the same Pi follows the choice too.
+- **Check the display**, which asks the Pi again how its display is.
 
 ## On a Raspberry Pi, by hand
 
@@ -166,8 +176,8 @@ and its desktop, Chromium can show the wall display full screen from boot:
 
 - The `until` line waits for the Mac, which may be off or asleep when the Pi starts: Chromium itself wouldn't load the
   page again. Once the page is open it keeps trying on its own.
-- `--force-dark-mode` makes it dark. Leave it out to match the desktop. **Light or dark** in Settings is only for a display set up
-  from there.
+- `--force-dark-mode` makes the page dark while [**Light or dark**](#light-or-dark) is **Match each screen's device**. Leave it out to
+  match the desktop.
 - The address there has no token on purpose: other users of the Pi can read a running command's arguments.
 
 If the Pi is also a [worker](/docs/workers/), run the browser as a **different Linux user** from the one sessions run

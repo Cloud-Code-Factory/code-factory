@@ -26,6 +26,7 @@ exit 0`
 // A repo the GitHub sign-in can't push to is a problem that names it, and holds back that repo's jobs alone: not its
 // terminals, nor another repo's jobs. When GitHub doesn't say, nothing is held back.
 func TestARepoTheSignInCantPushToHoldsBackOnlyItsJobs(t *testing.T) {
+	t.Parallel()
 	const notFound = `"errors":[{"type":"NOT_FOUND","path":["r1"],"message":"Could not resolve to a Repository"}]`
 	for name, c := range map[string]struct {
 		answer, exit string
@@ -43,6 +44,7 @@ func TestARepoTheSignInCantPushToHoldsBackOnlyItsJobs(t *testing.T) {
 		"no answer":                {``, "1", nil},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("box", "Linux", "x86_64", 4)
 			f.tool("box", "gh", ghAnswering(c.answer, c.exit))
@@ -73,6 +75,7 @@ func TestARepoTheSignInCantPushToHoldsBackOnlyItsJobs(t *testing.T) {
 // GitHub is asked once for all the repos, and not at all by a cloud worker or a gh that isn't signed in. A name that
 // can't be a repo's is never sent.
 func TestGitHubIsAskedOnceForEveryRepo(t *testing.T) {
+	t.Parallel()
 	calls := func(gh string, cloud bool, repos ...string) string {
 		t.Helper()
 		f := newFakeSSH(t)
@@ -103,6 +106,7 @@ func TestGitHubIsAskedOnceForEveryRepo(t *testing.T) {
 // A repo allowed on workers since the last check makes it stale, as GitHub wasn't asked about it; one taken off doesn't,
 // and its problem goes at once.
 func TestARepoNewOnWorkersIsAskedAbout(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", ghAnswering(`{"data":{"r0":{"viewerPermission":"READ"}}}`, "0"))
@@ -137,7 +141,7 @@ func tokenLogin(t *testing.T, home, gh, token string) (bool, string) {
 	t.Helper()
 	bin := t.TempDir()
 	for name, body := range map[string]string{"gh": "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\n" + gh, "git": "#!/bin/sh\nexit 0\n"} {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
+		if err := writeScript(filepath.Join(bin, name), []byte(body), 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -162,6 +166,7 @@ func tokenLogin(t *testing.T, home, gh, token string) (bool, string) {
 
 // A pasted token reaches gh on its input alone, and git is then set to use gh.
 func TestGitHubTokenScriptGivesGhTheTokenOnItsInput(t *testing.T) {
+	t.Parallel()
 	home := t.TempDir()
 	ok, out := tokenLogin(t, home, `[ "$2" = login ] && { cat > "$HOME/got"; env > "$HOME/env"; }; exit 0`, "made-up-token")
 	if !ok {
@@ -181,6 +186,7 @@ func TestGitHubTokenScriptGivesGhTheTokenOnItsInput(t *testing.T) {
 
 // A refused token leaves the sign-in there as it was, even by a gh that writes a token down before it asks GitHub.
 func TestARefusedTokenLeavesTheEarlierSignIn(t *testing.T) {
+	t.Parallel()
 	refuse := `[ "$2" = login ] || exit 0
 IFS= read -r t; mkdir -p "$HOME/.config/gh"; %s; echo "error validating token: HTTP 401: Bad credentials" >&2; exit 1`
 	hosts := func(home string) string {
@@ -199,6 +205,7 @@ IFS= read -r t; mkdir -p "$HOME/.config/gh"; %s; echo "error validating token: H
 		"renewed meanwhile": {earlier, `echo renewed > "$HOME/.config/gh/hosts.yml"`, "renewed\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			home := t.TempDir()
 			if c.before != "" {
 				if err := os.MkdirAll(filepath.Join(home, ".config", "gh"), 0o700); err != nil {
@@ -224,6 +231,7 @@ IFS= read -r t; mkdir -p "$HOME/.config/gh"; %s; echo "error validating token: H
 
 // A remote device sees which repos are held back, and no login.
 func TestARemoteDeviceSeesThePushProblem(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", ghAnswering(`{"data":{"r0":{"viewerPermission":"READ"}}}`, "0"))
@@ -236,6 +244,7 @@ func TestARemoteDeviceSeesThePushProblem(t *testing.T) {
 
 // A GitHub that never answers is given up on: the check goes on, and nothing is held back.
 func TestAGitHubThatDoesntAnswerHoldsNothingBack(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", `[ "$1 $2" = "api user" ] && { echo octocat; exit 0; }

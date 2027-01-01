@@ -3,6 +3,7 @@ package server_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -149,6 +150,88 @@ func TestAJobOnASpriteHoldsItAwake(t *testing.T) {
 			t.Errorf("notes %q", w.Readiness.Notes)
 		}
 	}
+}
+
+// refuseHold ends the hold loop on the worker and leaves its token stale and marked refused, as the loop does with one
+// revoked before the job started. The loop is ended first, so a hold of its that took can't clear the mark meanwhile.
+func refuseHold(t *testing.T, s *testharness.Server) {
+	t.Helper()
+	_, _ = s.WorkerTmux.Run(context.Background(), "kill-session", "-t", "=code-factory-hold")
+	for name, body := range map[string]string{"sprite-token": "fm2_revoked\n", "keep-awake.refused": ""} {
+		if err := os.WriteFile(filepath.Join(s.WorkerHome, ".code-factory", name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A token refused while a job runs is replaced with no other job started: the read of the Sprite's jobs finds the mark,
+// and the Sprite holds itself awake with a new token. The token is in neither Code Factory's log nor ssh's.
+func TestASpritesRefusedTokenIsReplacedWhileItsJobRuns(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{WorkerHostname: "cf-test.sprites.dev", WorkerUser: "cf-test--default--myorg"})
+	if j := startOnWorker(t, s); j.Status != "working" {
+		t.Fatalf("job %+v", j)
+	}
+	const hold = "fm2_harness sprites keep-awake --for 1h cf-test"
+	holds := func() (n int) {
+		for _, c := range s.FlyLog() {
+			if c == hold {
+				n++
+			}
+		}
+		return n
+	}
+	s.WaitFor("the hold", func() bool { return holds() == 1 })
+	refuseHold(t, s)
+	s.WaitFor("a hold with a new token", func() bool { return holds() == 2 })
+	if b, err := os.ReadFile(filepath.Join(s.WorkerHome, ".code-factory", "sprite-token")); err != nil || string(b) != "fm2_harness\n" {
+		t.Errorf("token %q %v", b, err)
+	}
+	s.WaitFor("the refused mark to go", func() bool { // fly logs a hold before it is done, and the mark goes after
+		_, err := os.Stat(filepath.Join(s.WorkerHome, ".code-factory", "keep-awake.refused"))
+		return errors.Is(err, os.ErrNotExist)
+	})
+	if strings.Contains(strings.Join(sshLog(s), "\n")+s.KillAndLog(), "fm2_harness") {
+		t.Error("the token in a log")
+	}
+}
+
+// While a refused token can't be replaced, though fly here is signed in, the worker's row has the note that its jobs pause
+// while the Mac sleeps. Check again doesn't hide it, and has a token tried again at once.
+func TestASpritesRowSaysItsRefusedTokenCantBeReplaced(t *testing.T) {
+	testharness.Parallel(t)
+	s, _ := onWorker(t, testharness.Options{WorkerHostname: "cf-test.sprites.dev", WorkerUser: "cf-test--default--myorg"})
+	if j := startOnWorker(t, s); j.Status != "working" {
+		t.Fatalf("job %+v", j)
+	}
+	const hold = "fm2_harness sprites keep-awake --for 1h cf-test"
+	s.WaitFor("the hold", func() bool { return slices.Contains(s.FlyLog(), hold) })
+	noted := func() bool {
+		var all json.RawMessage
+		s.GetJSON("/api/workers", &all)
+		return strings.Contains(string(all), "can't hold itself awake")
+	}
+	if noted() {
+		t.Error("the note with a token that works")
+	}
+	s.FlyMintsNoTokens(true)
+	refuseHold(t, s)
+	s.WaitFor("the note", noted)
+
+	before := len(s.FlyLog())
+	if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK || !strings.Contains(string(b), "can't hold itself awake") {
+		t.Errorf("Check again: %d %s", code, b)
+	}
+	s.WaitFor("another try", func() bool {
+		return slices.ContainsFunc(s.FlyLog()[before:], func(c string) bool { return strings.Contains(c, "tokens create") })
+	})
+	s.FlyMintsNoTokens(false)
+	s.WaitFor("a hold with a new token", func() bool {
+		if code, b := s.Post("/api/worker/check", `{"alias":"cf-test"}`); code != http.StatusOK {
+			t.Fatalf("Check again: %d %s", code, b)
+		}
+		return slices.Contains(s.FlyLog()[before:], hold)
+	})
 }
 
 // A sign-in keeps a Sprite awake as a job does: it isn't shown asleep while the operator signs it in to GitHub, and is

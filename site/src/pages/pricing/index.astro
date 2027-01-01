@@ -1,0 +1,121 @@
+---
+// The pricing page: a product page, as Home is (src/layouts/ProductPage.astro). What it says is in src/pricing.ts, which its
+// Markdown copy reads too.
+import { title as siteTitle } from "../../home";
+import ProductPage from "../../layouts/ProductPage.astro";
+import { currency, headline, intro, others, plans, plansHeading, pricingPage, source, summary, title } from "../../pricing";
+---
+
+<ProductPage title={`${title}: ${siteTitle} is free, and always will be`} description={summary} path={pricingPage}>
+  <main>
+    <div class="page top">
+      <h1>{headline}</h1>
+      <p>{intro}</p>
+    </div>
+    <section class="page source">
+      <h2>{source.heading}</h2>
+      <div>
+        <p>{source.text}</p>
+        <p class="links">{source.links.map((l) => <a href={l.href}>{l.text}</a>)}</p>
+      </div>
+    </section>
+    <section class="page plans">
+      <h2>{plansHeading}</h2>
+      {/* role: Safari's screen reader drops a list that has no bullets. */}
+      <ul role="list">
+        {plans.map((plan) => (
+          <li>
+            <h3>{plan.name}</h3>
+            <p class="price">{plan.price}</p>
+            <p>{plan.what}</p>
+            {plan.details.map((d) => <p>{d.text}{d.link && <>{" "}<a href={d.link.href}>{d.link.text}</a></>}</p>)}
+            <p class="more"><a href={plan.link.href}>{plan.link.text}</a></p>
+          </li>
+        ))}
+      </ul>
+      <p class="currency">{currency}</p>
+    </section>
+    <section class="page others">
+      <h2>{others.heading}</h2>
+      <p>{others.text}</p>
+    </section>
+  </main>
+</ProductPage>
+
+<style>
+  .source,
+  .others {
+    display: grid;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 6fr);
+    gap: 16px 72px;
+    align-items: start;
+  }
+  .source {
+    padding-block: 72px;
+  }
+  .source h2,
+  .others h2 {
+    margin-bottom: 0;
+  }
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    margin-top: 16px;
+  }
+
+  ul {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 28px 24px;
+    border-radius: 6px;
+    background: #fff;
+    font-size: 17px;
+  }
+  li:first-child {
+    background: var(--cobalt);
+    color: #fff;
+  }
+  h3 {
+    margin-bottom: 0;
+  }
+  .price {
+    font-size: 30px;
+    font-stretch: 80%;
+    font-weight: 750;
+    line-height: 1.1;
+  }
+  .more {
+    margin-top: auto;
+    padding-top: 8px;
+  }
+  .currency {
+    margin-top: 20px;
+    color: var(--ink-soft);
+    font-size: 15px;
+  }
+
+  .others {
+    padding-block: 72px;
+  }
+
+  @media (max-width: 800px) {
+    .source,
+    .others {
+      grid-template-columns: minmax(0, 1fr);
+      padding-block: 56px;
+    }
+    ul {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

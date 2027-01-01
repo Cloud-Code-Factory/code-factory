@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { DOCS } from "./docs";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { remote as remoteOf, state } from "./test/builders";
 
@@ -28,7 +29,8 @@ describe("Code Factory Cloud settings", () => {
     await within(section).findByRole("button", { name: "Sign in" });
     expect(section.querySelector("p")).toHaveTextContent("Code Factory is free and needs no account.");
     expect(item(section, "Relay")).toHaveTextContent("Paid · subscription");
-    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · billed by use");
+    expect(item(section, "Cloud workers")).toHaveTextContent("Paid · subscription plus usage");
+    expect(section).not.toHaveTextContent("$"); // prices are on the pricing page only
     expect(item(section, "Relay")).toHaveTextContent("Open the console from anywhere");
     expect(item(section, "Cloud workers")).toHaveTextContent("Workers that Code Factory Cloud runs for you.");
     expect(section).not.toHaveTextContent(/included/i);
@@ -231,6 +233,35 @@ describe("The link to Code Factory Cloud's status page", () => {
   it("is there on a remote device", async () => {
     installFakeApi({ ...noRepos, remote: remoteOf({ level: "LAN", remote: true, terminal: false, cloudAccountPage: accountPage }) });
     expectStatusLink(await openCloudSettings());
+  });
+});
+
+describe("The link to the cloud worker guide", () => {
+  const accountPage = "https://cloud.example.net/account";
+  const guide = { name: "How to set up a cloud worker" };
+
+  it("is in the Cloud workers row of an account that includes them", async () => {
+    installFakeApi(noRepos).cloud = { signedIn: true, account: alice, accountPage };
+    const section = await openCloudSettings();
+    await within(section).findByText("alice");
+    const link = within(item(section, "Cloud workers")).getByRole("link", guide);
+    expect(link).toHaveAttribute("href", `${DOCS}set-up-a-cloud-worker/`);
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("isn't there for an account without them", async () => {
+    installFakeApi(noRepos).cloud = { signedIn: true, account: { ...alice, workers: false, workerLimit: 0 }, accountPage };
+    const section = await openCloudSettings();
+    await within(section).findByText("alice");
+    expect(within(section).queryByRole("link", guide)).not.toBeInTheDocument();
+  });
+
+  it("isn't there signed out", async () => {
+    installFakeApi(noRepos);
+    const section = await openCloudSettings();
+    await within(section).findByRole("button", { name: "Sign in" });
+    expect(within(section).queryByRole("link", guide)).not.toBeInTheDocument();
   });
 });
 

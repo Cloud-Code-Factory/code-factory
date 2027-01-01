@@ -75,6 +75,28 @@ func TestContractCollect(t *testing.T) {
 	})
 }
 
+// A Fly Sprite's keep-awake token marked refused, an empty file, comes on a collect's one round trip too.
+func TestACollectTellsARefusedKeepAwakeToken(t *testing.T) {
+	r := workerRig(t)
+	mark := filepath.Join(r.home, workers.HoldRefusedFile)
+	for _, refused := range []bool{false, true} {
+		if refused {
+			writeIn(t, mark, "")
+		}
+		before := r.trips()
+		c, err := r.machine.Collect(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.HoldRefused != refused || len(c.Usage) != 0 {
+			t.Errorf("refused %v, want %v; usage %v", c.HoldRefused, refused, c.Usage)
+		}
+		if n := r.trips() - before; n != 1 {
+			t.Errorf("%d round trips", n)
+		}
+	}
+}
+
 // The panes asked for, and the root process of each pane, come on a collect's one round trip too. A pane that isn't there
 // is gone, and what is no pane id is never asked for.
 func TestACollectReadsPanes(t *testing.T) {

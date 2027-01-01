@@ -2,6 +2,7 @@ package fakegithub
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -80,6 +81,13 @@ func Handler(dir string) http.Handler {
 				return
 			case <-time.After(20 * time.Millisecond):
 			}
+		}
+		if l := readWorld(dir).Limit; l != nil && strings.Contains(strings.Join(read.args, " "), l.On) {
+			for k, v := range l.Headers {
+				rw.Header().Set(k, v)
+			}
+			answer(cmp.Or(l.Status, http.StatusForbidden), map[string]string{"message": RateLimitSays + ". Please wait a few minutes before you try again."})
+			return
 		}
 		out, msg := read.answer(dir, r)
 		switch m := httpFailure.FindStringSubmatch(msg); {

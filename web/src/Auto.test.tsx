@@ -107,7 +107,7 @@ describe("Auto", () => {
 
 describe("an Auto pause's icon", () => {
   const capped =
-    "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 14:00)";
+    "the default account's weekly window is at 72% (the cap is 70%; it resets Dec 19 2:00 PM)";
   const paused = (pauses: RepoState["pauses"]) => {
     installFakeApi({ repos: [{ ...repo, auto: true, pauses }] });
     openLink();
@@ -371,6 +371,28 @@ describe("the estimate", () => {
     ).toHaveTextContent("3.0 issues/h · queue empty");
   });
 
+  it("says a paused repo's finish is its running jobs' only, beside its rate if it has one", async () => {
+    const est = { workLeft: 3, held: 1, pausedRunning: true, finish: at(17, 14, 10) };
+    expect(await line({ ...est, rate: 3 })).toHaveTextContent(
+      /^3\.0 issues\/h · paused · running jobs ~2:10 PM \(in 40m\) · \+1 held$/,
+    );
+    cleanup();
+    expect(await line(est)).toHaveTextContent(
+      /^paused · running jobs ~2:10 PM \(in 40m\) · \+1 held$/,
+    );
+  });
+
+  it("says a finish is its running jobs' when they have all the work left, beside its rate if it has one", async () => {
+    const est = { workLeft: 2, held: 0, runningOnly: true, finish: at(17, 14, 11) };
+    expect(await line({ ...est, rate: 0.94 })).toHaveTextContent(
+      /^0\.9 issues\/h · running jobs ~2:11 PM \(in 41m\)$/,
+    );
+    cleanup();
+    expect(await line(est)).toHaveTextContent(
+      /^running jobs ~2:11 PM \(in 41m\)$/,
+    );
+  });
+
   it("shows nothing with Auto off when the server sends no estimate", async () => {
     installFakeApi({ repos: [repo] });
     openLink();
@@ -448,7 +470,7 @@ describe("the finish estimate over all repos", () => {
     vi.unstubAllGlobals();
   });
 
-  const none = { paused: 0, autoOff: 0, notEstimated: 0 };
+  const none = { noRate: 0, pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 };
   const chipName = /^All repos should finish around /;
 
   async function chip(estimate: GlobalEstimate) {
@@ -470,20 +492,26 @@ describe("the finish estimate over all repos", () => {
   }
 
   it.each([1280, 390])(
-    "is a header chip with only the time, saying what it is by name and tooltip, %ipx wide",
+    "is a header chip with the time and the time left, saying what it is by name and tooltip, %ipx wide",
     async (width) => {
       screenWidth(width);
       const c = await chip({
         rate: 7.7,
         finish: at(17, 23, 17),
+        noRate: 1,
+        pausedRunning: 1,
         paused: 2,
         autoOff: 3,
         notEstimated: 1,
       });
       expect(c.closest("header")).not.toBeNull();
-      expect(c.textContent).toBe("~11:17 PM");
-      expect(c).toHaveAccessibleName("All repos should finish around 11:17 PM");
-      expect(c.title).toContain("All repos should finish around 11:17 PM");
+      expect(c.textContent).toBe("~11:17 PM (in 9h 47m)");
+      expect(c).toHaveAccessibleName(
+        "All repos should finish around 11:17 PM (in 9h 47m)",
+      );
+      expect(c.title).toContain(
+        "All repos should finish around 11:17 PM (in 9h 47m)",
+      );
       expect(c).toHaveAttribute("aria-expanded", "false");
       expect(c.closest("header")).not.toHaveTextContent("All repos");
       expect(c.closest("header")).not.toHaveTextContent("issues");
@@ -492,13 +520,9 @@ describe("the finish estimate over all repos", () => {
 
   it("puts the date first when the finish isn't today", async () => {
     const c = await chip({ ...none, rate: 1, finish: at(18, 9, 5) });
-    expect(c.textContent).toBe("~Dec 18, 9:05 AM");
+    expect(c.textContent).toBe("~Dec 18, 9:05 AM (in 19h 35m)");
     expect(c).toHaveAccessibleName(
-      "All repos should finish around Dec 18, 9:05 AM",
-    );
-    fireEvent.click(c);
-    expect(popoverOf(c)).toHaveTextContent(
-      "19h 35m left",
+      "All repos should finish around Dec 18, 9:05 AM (in 19h 35m)",
     );
   });
 
@@ -507,13 +531,16 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 7.7,
         finish: at(17, 14, 4),
+        noRate: 2,
+        pausedRunning: 4,
         paused: 2,
         autoOff: 3,
         notEstimated: 2,
       }),
     ).toEqual([
-      "34m left",
       "7.7 issues/h",
+      "2 repos with no rate yet, running jobs only",
+      "4 repos paused, running jobs only",
       "2 repos paused, not counted",
       "3 repos with Auto off, running jobs only",
       "2 repos with no estimate yet",
@@ -525,13 +552,16 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 6,
         finish: at(17, 16, 30),
+        noRate: 1,
+        pausedRunning: 1,
         paused: 1,
         autoOff: 1,
         notEstimated: 1,
       }),
     ).toEqual([
-      "3h 0m left",
       "6.0 issues/h",
+      "1 repo with no rate yet, running jobs only",
+      "1 repo paused, running jobs only",
       "1 repo paused, not counted",
       "1 repo with Auto off, running jobs only",
       "1 repo with no estimate yet",
@@ -539,20 +569,22 @@ describe("the finish estimate over all repos", () => {
   });
 
   it("leaves out the lines that don't apply, and keeps two decimals of a small rate", async () => {
-    expect(await lines({ ...none, finish: at(17, 16, 30) })).toEqual([
-      "3h 0m left",
-    ]);
-    cleanup();
     expect(
       await lines({ ...none, rate: 0.04, finish: at(17, 16, 30) }),
-    ).toContain("0.04 issues/h");
+    ).toEqual(["0.04 issues/h"]);
+    cleanup();
+    expect(
+      await lines({ ...none, autoOff: 1, finish: at(17, 16, 30) }),
+    ).toEqual(["1 repo with Auto off, running jobs only"]);
+    cleanup();
+    expect(
+      await lines({ ...none, noRate: 1, finish: at(17, 16, 30) }),
+    ).toEqual(["1 repo with no rate yet, running jobs only"]);
   });
 
   it("doesn't call the work done when the finish has come but a job still runs", async () => {
-    expect(await lines({ ...none, autoOff: 1, finish: now.toISOString() })).toEqual([
-      "0m left",
-      "1 repo with Auto off, running jobs only",
-    ]);
+    const c = await chip({ ...none, autoOff: 1, finish: now.toISOString() });
+    expect(c.textContent).toBe("~1:30 PM (in 0m)");
   });
 
   it("closes on a second click, on Escape with focus back on the chip, and on a click or tap outside", async () => {

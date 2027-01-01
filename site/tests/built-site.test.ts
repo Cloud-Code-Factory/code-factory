@@ -247,9 +247,40 @@ describe("Wall display", () => {
     }
   });
 
-  it("shows the display, with and without Needs you, and a worker's settings for it", () => {
+  it("shows the display, with and without Needs you, its settings, and a worker's setup", () => {
     const shots = [...page("docs/wall-display/index.html").querySelectorAll("main img")].map((img) => img.getAttribute("src")!);
-    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "wall-display-needs-you", "workers-wall-display"]);
+    expect(shots.map((src) => src.match(/([\w-]+)\./)![1])).toEqual(["wall-display", "wall-display-needs-you", "settings-wall-display", "workers-wall-display"]);
+  });
+});
+
+describe("Set up a cloud worker", () => {
+  const main = () => page("docs/set-up-a-cloud-worker/index.html").querySelector("main")!;
+  const content = () => main().querySelector(".sl-markdown-content")!;
+  const headings = (level: string) => [...content().querySelectorAll(level)].map((h) => h.textContent);
+
+  it("has the seven steps in order, then what to check when no job starts", () => {
+    expect(main().querySelector("h1")?.textContent).toBe("Set up a cloud worker");
+    expect(headings("h2")).toEqual(["1. Sign this Mac in", "2. Connect GitHub", "3. Choose the repos", "4. Add the worker", "5. Go through the setup checklist",
+      "6. Finish", "7. See a first job run there", "If no job starts there"]);
+    expect(headings("h3")).toEqual(["Connect", "Repos", "Tools", "Claude accounts", "Capacity"]);
+  });
+
+  it("sends a reader without an account to how to subscribe", () => {
+    expect(content().querySelector('a[href="/docs/code-factory-cloud/#subscribing"]')).not.toBeNull();
+    expect(page("docs/code-factory-cloud/index.html").querySelector("#subscribing")).not.toBeNull();
+  });
+
+  it("shows each step on a screen of Code Factory's, each picture with alt text", () => {
+    const images = [...content().querySelectorAll("img")];
+    expect(images.map((img) => img.getAttribute("src")!.match(/([\w-]+)\./)![1])).toEqual(["cloud-worker-sign-in", "cloud-worker-signed-in",
+      "account-connect-github", "account-github-connected", "cloud-worker-app", "cloud-worker-add", "cloud-worker-creating", "cloud-worker-repos",
+      "cloud-worker-claude", "cloud-worker-first-run", "cloud-worker-finish", "cloud-worker-job"]);
+    for (const img of images) expect(img.getAttribute("alt")).toBeTruthy();
+  });
+
+  it("is linked from Add a cloud worker on the Code Factory Cloud page", () => {
+    const heading = page("docs/code-factory-cloud/index.html").querySelector("#add-a-cloud-worker")!;
+    expect(heading.closest(".sl-heading-wrapper")!.nextElementSibling!.querySelector('a[href="/docs/set-up-a-cloud-worker/"]')).not.toBeNull();
   });
 });
 
@@ -388,6 +419,7 @@ describe("Fly Sprites", () => {
 
 describe("Code Factory Cloud", () => {
   const CLOUD = "/docs/code-factory-cloud/";
+  const GUIDE = "/docs/set-up-a-cloud-worker/";
   const main = () => page("docs/code-factory-cloud/index.html").querySelector("main")!;
 
   it("exists, under its own title", () => {
@@ -415,11 +447,11 @@ describe("Code Factory Cloud", () => {
     expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
   });
 
-  // The page is the one place that explains it, so elsewhere it is only named and linked.
+  // This page and its guide are the places that explain it, so elsewhere it is only named and linked.
   // Release notes describe their own version and stay as written.
   it("is linked wherever another page names it", () => {
     let mentions = 0;
-    for (const url of ORDER.filter((url) => url !== CLOUD && url !== "/docs/release-notes/")) {
+    for (const url of ORDER.filter((url) => ![CLOUD, GUIDE, "/docs/release-notes/"].includes(url))) {
       for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
         const text = block.textContent!.replace(/\s+/g, " ");
         if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
@@ -649,6 +681,7 @@ const ORDER = [
   "/docs/worker-troubleshooting/",
   "/docs/fly-sprites/",
   "/docs/code-factory-cloud/",
+  "/docs/set-up-a-cloud-worker/",
   "/docs/updating/",
   "/docs/reference/",
   "/docs/release-notes/",
@@ -671,6 +704,7 @@ const GROUPS = {
     "/docs/worker-troubleshooting/",
     "/docs/fly-sprites/",
     "/docs/code-factory-cloud/",
+    "/docs/set-up-a-cloud-worker/",
   ],
   "Updates and help": ["/docs/updating/", "/docs/reference/", "/docs/release-notes/", "/docs/faq/"],
 };
@@ -688,8 +722,9 @@ function pagination(url: string, rel: "prev" | "next"): string | null {
 }
 
 describe("Page order", () => {
-  it("covers every built page but Home, so a new page can't go unplaced", () => {
-    expect([...builtPages()].sort()).toEqual(["/", ...ORDER].sort());
+  it("covers every built page but the product and legal pages, so a new page can't go unplaced", () => {
+    const legal = /^\/(terms|privacy|security)\//; // tests/legal.test.ts
+    expect([...builtPages()].filter((url) => !legal.test(url)).sort()).toEqual(["/", "/pricing/", ...ORDER].sort());
   });
 
   it.each(ORDER)("has the full sidebar in order on %s, starting at the overview", (url) => {

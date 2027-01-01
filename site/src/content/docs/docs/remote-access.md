@@ -377,7 +377,7 @@ These work only on this Mac, whatever you allow, the live terminal included:
   [sign itself out](#sessions-signing-out-and-revoking).
 - Remote access itself: changing its settings, rotating the remote token, and creating, replacing and revoking the
   display link. The remote link, the display link and their QR codes show only here.
-- The wall displays' [night hours](/docs/wall-display/#dimming-it-at-night).
+- The wall displays' [night hours](/docs/wall-display/#dimming-it-at-night) and [light or dark](/docs/wall-display/#light-or-dark).
 - The actions that work this Mac itself: the folder picker, which opens on its screen; setup, which writes the first
   config file; and updating Code Factory.
 

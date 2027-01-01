@@ -54,12 +54,12 @@ func TestCappedDefaultsToSeventy(t *testing.T) {
 	}
 }
 
-// The cap's reason says when the window was last reported, so an old reading can be spotted.
+// The cap's reason says when the window was last reported, so an old reading can be spotted, and when it resets.
 func TestCappedSaysWhenTheReadingWasTaken(t *testing.T) {
 	at := time.Date(2026, 12, 19, 14, 53, 0, 0, time.Local)
-	s := accounts.Status{Usage: []accounts.Window{{Name: "seven_day", UsedPercentage: 71, ResetsAt: time.Now().Add(time.Hour), At: at}}}
+	s := accounts.Status{Usage: []accounts.Window{{Name: "seven_day", UsedPercentage: 71, ResetsAt: at.Add(9*time.Hour + 7*time.Minute), At: at}}}
 	reason, capped := s.Capped()
-	if !capped || !strings.Contains(reason, "is at 71% as of Dec 19 14:53") {
+	if !capped || !strings.Contains(reason, "is at 71% as of Dec 19 2:53 PM (the cap is 70%; it resets Dec 20 12:00 AM)") {
 		t.Errorf("reason %q, capped %v", reason, capped)
 	}
 }
@@ -79,6 +79,9 @@ func TestLoginEndedPointsToSignIn(t *testing.T) {
 		}
 		if !strings.Contains(why, "Sign in") || strings.Contains(why, "/login") || strings.Contains(why, "CLAUDE_CONFIG_DIR") {
 			t.Errorf("%s: %q, want it to point to Sign in, with no command", name, why)
+		}
+		if name == "ended" && !strings.Contains(why, "login ended 2026-12-18 11:00 AM UTC:") {
+			t.Errorf("%q doesn't say when the login ended", why)
 		}
 	}
 }

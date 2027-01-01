@@ -35,6 +35,7 @@ func hints(r workers.Readiness) int {
 // A check that finds no route to a worker notes macOS's Local Network permission when the host its alias resolves to is
 // on the local network, on a Mac, and for no other error; ssh's message stays as it is.
 func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, alias, host, says, proxy string
 		notMac, cloud                  bool
@@ -59,6 +60,7 @@ func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
 		{name: "not a Mac, or the CLI", alias: "mini", host: "mini.local", notMac: true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			f, m := lan(t, c.alias, c.host)
 			m.LocalNetworkHint = !c.notMac
 			m.SSH.Cloud = func(string) bool { return c.cloud }
@@ -84,6 +86,7 @@ func TestNoRouteToALocalWorkerIsHintedAt(t *testing.T) {
 // A Ready worker that drops off between checks has the hint once, however often it is read and with no ssh started for
 // it, for as long as that is ssh's error.
 func TestTheLocalNetworkHintComesAndGoesWithTheError(t *testing.T) {
+	t.Parallel()
 	f, m := lan(t, "box.example.com", "mini.local")
 	const alias = "box.example.com"
 	if r := m.Check(context.Background(), alias); r.Status != workers.Ready || hints(r) != 0 {
@@ -126,6 +129,7 @@ func TestTheLocalNetworkHintComesAndGoesWithTheError(t *testing.T) {
 
 // A remote device sees neither what ssh said nor the hint drawn from it; any other note stays.
 func TestARemoteDeviceGetsNoLocalNetworkHint(t *testing.T) {
+	t.Parallel()
 	r := workers.Readiness{Status: workers.Unreachable, Error: noRoute, Notes: []string{workers.SpriteNote, workers.LocalNetworkNote}}
 	got := r.ForRemote("mini")
 	if got.Error != "" || !slices.Equal(got.Notes, []string{workers.SpriteNote}) {

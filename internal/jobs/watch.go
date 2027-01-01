@@ -139,14 +139,16 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		wait := func(ctx context.Context) error {
 			return m.move(ctx, id, func(j *state.Job) bool {
 				// idle_prompt only says a session sits at its prompt: after a turn ended that is expected.
-				if !j.Status.Live() || (ev.NotificationType == "idle_prompt" && !busy(j.Status)) {
+				// So it is while the background tasks its last Stop hook listed run, whatever its screen says: their end
+				// starts another turn, and lostStop makes up for one that never comes.
+				if !j.Status.Live() || ev.NotificationType == "idle_prompt" && (!busy(j.Status) || j.Background) {
 					return false
 				}
 				j.Status, j.Waiting, j.WaitKind = state.NeedsYou, why, ev.NotificationType
 				return true
 			})
 		}
-		// A session whose turn is over while background agents or shells still run (the skills wait on CI and the
+		// A session whose turn is over while background tasks still run (the skills wait on CI and the
 		// Claude review in them) sits at its prompt, and Claude Code sends idle_prompt: nothing waits on you.
 		// A screen still reading busy may draw the finished line that says so only just after the hook, so it is read
 		// again, after the hook is answered, for up to stopSettle (settleStop) before the job goes to Needs you: no
@@ -195,9 +197,10 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 		}) bool {
 			return t.Status == "running" || t.Status == "pending"
 		}) {
-			// A session that waited for your answer has had it: this is the end of a turn since.
+			// A session that waited for your answer, or sat at its prompt, has gone on: this is the end of a turn since.
+			// One on a prompt is left to the screen check: that prompt may be a background agent's, still on its screen.
 			if err := m.move(ctx, id, func(x *state.Job) bool {
-				if !awaitsAnswer(*x) {
+				if !awaitsAnswer(*x) && (x.Status != state.NeedsYou || x.WaitKind != "idle_prompt") {
 					return false
 				}
 				x.Status, x.Waiting, x.WaitKind = busyStatus(*x), "", ""
@@ -208,7 +211,7 @@ func (m *Manager) hook(ctx context.Context, j state.Job, ev HookEvent) error {
 			// Noted on the job, so the screen check doesn't end the turn on an idle screen that doesn't say the tasks
 			// run (lostStop): the next Stop, once they finished and the session went on, ends it.
 			if _, _, err := m.Store.Update(id, func(x *state.Job) bool {
-				if !busy(x.Status) || x.Background {
+				if !busy(x.Status) && x.Status != state.NeedsYou || x.Background {
 					return false
 				}
 				x.Background = true
@@ -341,8 +344,8 @@ func (m *Manager) endSettle(key string) {
 }
 
 // settleStop reads j's screen, which read busy at a hook (Stop, or idle_prompt), again until it reads otherwise, for
-// up to stopSettle; it returns the state it last read (busy when it never settled) and whether background agents or
-// shells still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
+// up to stopSettle; it returns the state it last read (busy when it never settled) and whether background tasks
+// still run. It runs after the hook is answered, since Claude Code may draw its finished line only then.
 func (m *Manager) settleStop(ctx context.Context, j state.Job) (seen string, running bool) {
 	seen = tmux.StateBusy
 	every := stopSettleEvery
@@ -517,7 +520,7 @@ func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, 
 				j.Status, j.Waiting, j.WaitKind, j.Asked = askedStatus(j.PR != 0), j.Asked, WaitAnswer, ""
 			case seen == tmux.StateBusy && !busy(j.Status),
 				// the prompt it waited on is gone; a session idle at its own prompt (idle_prompt, or waiting for your
-				// answer) still waits, unless background agents or shells still run there
+				// answer) still waits, unless background tasks still run there
 				seen == tmux.StateIdle && j.Status == state.NeedsYou && j.WaitKind != "idle_prompt" && j.WaitKind != WaitAnswer,
 				seen == tmux.StateIdle && agents && (j.Status == state.NeedsYou || awaitsAnswer(*j)):
 				j.Status, j.Waiting, j.WaitKind = busyStatus(*j), "", ""
@@ -538,7 +541,7 @@ func (m *Manager) checkScreens(ctx context.Context, on func(alias string) bool, 
 const backgroundGrace = 300
 
 // lostStop makes up for a busy job's lost Stop hook: once its screen has read idle (idle: plain idle, no background
-// agents or shells still running) on every check for grace, with the screen and the session's transcripts (its own
+// tasks still running) on every check for grace, with the screen and the session's transcripts (its own
 // and its subagents') unchanged all that time, its turn has ended, with its last line from the transcript, and the
 // flow moves on as after a Stop. A job whose last Stop said background tasks still ran waits backgroundGrace times
 // as long: Claude Code's line saying they run may be in a form the screen check doesn't know. A session with no

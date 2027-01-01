@@ -1,4 +1,4 @@
-// The site docs rule in CLAUDE.md says which page goes with a change, so it names every docs page by its title: a page
+// The site docs rule in CLAUDE.md says which page goes with a change, so it names every docs page by its title, and Pricing, the home for prices: a page
 // added or renamed without it would be one nobody is told to update.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,5 +19,9 @@ function title(id: string): string {
 describe("The site docs rule in CLAUDE.md", () => {
   it.each(sidebarIds(sidebar).map((id) => [title(id)]))("names the %s page", (name) => {
     expect(rule).toContain(`**${name}**`);
+  });
+
+  it("names Pricing, as the one home for prices", () => {
+    expect(rule).toMatch(/^- \*\*Pricing\*\*:.*one home for prices/m);
   });
 });

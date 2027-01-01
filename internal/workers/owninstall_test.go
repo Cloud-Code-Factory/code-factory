@@ -27,6 +27,7 @@ func needing(repo string, tools ...string) workers.RepoTools {
 // The operator's own install commands are planned for the tools that are missing, in place of the built-in ones, after
 // what every worker needs and the packages and before Docker. Repos that give different ones have none run.
 func TestOwnInstallCommandsInThePlan(t *testing.T) {
+	t.Parallel()
 	lacks := func(repo string, tools ...string) workers.Problem {
 		return workers.Problem{Kind: workers.ProblemRepoTools, Repos: []string{repo}, Tools: tools}
 	}
@@ -107,6 +108,7 @@ func TestOwnInstallCommandsInThePlan(t *testing.T) {
 
 // Docker's commands come after the operator's own, and still read the package lists when no package before them did.
 func TestDockerComesAfterOwnInstallCommands(t *testing.T) {
+	t.Parallel()
 	r := workers.Readiness{OS: "linux", Arch: "amd64", Problems: []workers.Problem{{Kind: workers.ProblemRepoTools, Repos: []string{"acme/api"}, Tools: []string{"just"}}}}.
 		On(workers.System{Manager: "apt", Runs: true, Sudo: true}).NeedsGo(needing("acme/api", "just", "get just")).WithDocker(workers.DockerMissing, "on-debian", "systemd")
 	got := lines(workers.Setup{Last: &r}.DockerPlan())
@@ -118,6 +120,7 @@ func TestDockerComesAfterOwnInstallCommands(t *testing.T) {
 // Docker's repository is downloaded with curl: the operator's own command for that runs first, and where repos give different
 // ones, Docker waits for it.
 func TestDockerWithAnOwnCommandForCurl(t *testing.T) {
+	t.Parallel()
 	plan := func(needs ...workers.RepoTools) *workers.InstallPlan {
 		r := workers.Readiness{OS: "linux", Arch: "amd64", Problems: []workers.Problem{{Kind: workers.ProblemRepoTools, Repos: []string{"acme/a"}, Tools: []string{"curl"}}}}.
 			On(workers.System{Manager: "apt", Runs: true, Sudo: true, NoCurl: true}).NeedsGo(needs...).WithDocker(workers.DockerMissing, "on-debian", "systemd")
@@ -135,6 +138,7 @@ func TestDockerWithAnOwnCommandForCurl(t *testing.T) {
 
 // What an install's end says is still missing.
 func TestToolsMissing(t *testing.T) {
+	t.Parallel()
 	r := workers.Readiness{Problems: []workers.Problem{{Kind: workers.ProblemTool, Tools: []string{"tmux", "make"}}, {Kind: workers.ProblemNode}, {Kind: workers.ProblemGitHubSignIn},
 		{Kind: workers.ProblemRepoTools, Tools: []string{"make", "just"}}, {Kind: workers.ProblemRepoGo}}}
 	if got := r.ToolsMissing(); !slices.Equal(got, []string{"tmux", "make", "node", "just", "go"}) {
@@ -144,6 +148,7 @@ func TestToolsMissing(t *testing.T) {
 
 // The plan's ID changes with an own command.
 func TestAnOwnInstallCommandIsInThePlansID(t *testing.T) {
+	t.Parallel()
 	id := func(command string) string {
 		r := workers.Readiness{OS: "linux", Arch: "amd64", Problems: []workers.Problem{{Kind: workers.ProblemRepoTools, Repos: []string{"acme/a"}, Tools: []string{"just"}}}}.
 			NeedsGo(needing("acme/a", "just", command))
@@ -157,6 +162,7 @@ func TestAnOwnInstallCommandIsInThePlansID(t *testing.T) {
 // The check asks whether sudo needs a password when an own command for a missing tool uses it, on macOS too, and not
 // otherwise: a refused sudo is logged on the machine.
 func TestTheCheckTriesSudoForAnOwnInstallCommand(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	for alias, system := range map[string]string{"linux": "Linux", "mac": "Darwin"} {
 		f.worker(alias, system, "x86_64", 4)
@@ -188,6 +194,7 @@ func TestTheCheckTriesSudoForAnOwnInstallCommand(t *testing.T) {
 
 // A repo's install commands reach the check, and a changed one makes the last check stale.
 func TestToolsOfHaveTheInstallCommands(t *testing.T) {
+	t.Parallel()
 	cfg := &config.Config{Repos: []config.Repo{{Name: "acme/api", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"just"}, WorkerToolInstalls: map[string]string{"just": "get just"}}}}
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)

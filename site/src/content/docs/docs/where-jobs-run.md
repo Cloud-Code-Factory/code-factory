@@ -74,6 +74,8 @@ workers](#which-jobs-run-on-a-worker):
   about every half hour. When repos ask for different versions, the highest is installed, and when none can be read,
   a recent one. The step says which, and why. A Go that is already new enough isn't touched. An older one is a warning that
   keeps no job off the worker, and **Install** puts the newer one in `~/.local`, which jobs find first.
+- **`gofmt`** comes with Go. Where a Go that is new enough is there but its `gofmt` isn't found, as when only `go` was
+  linked into `/usr/local/bin`, list `gofmt` too: **Install** then links it into `~/.local/bin`.
 - **Common commands** come from the machine's package manager: `cmake`, `curl`, `g++`, `gcc`, `git-lfs`, `jq`, `make`, `ninja`,
   `pip3`, `pkg-config`, `psql`, `python3`, `rg`, `rsync`, `shellcheck`, `sqlite3`, `tree`, `unzip`, `wget`, `xz`, `zip` and
   `zstd`. On a Mac, `make`, `gcc` and `g++` come with Apple's command line tools (`xcode-select --install`), and `psql`,

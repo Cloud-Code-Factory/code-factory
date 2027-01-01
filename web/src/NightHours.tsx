@@ -3,7 +3,7 @@ import { type NightHours as Hours, saveNightHours } from "./api";
 import { Actions, Field } from "./Field";
 import { errorMessage } from "./Pending";
 
-// NightHours is the wall displays' night hours in Remote access settings: a switch, which applies at once, and while it is
+// NightHours is the wall displays' night hours, in Settings' Wall display: a switch, which applies at once, and while it is
 // on the two times, saved together. hours are the ones saved, none while they are off; reload reads the settings again.
 export function NightHours({ hours, reload }: { hours?: Hours; reload: () => Promise<void> }) {
   const hint = useId();

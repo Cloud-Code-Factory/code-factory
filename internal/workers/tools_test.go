@@ -13,6 +13,7 @@ import (
 
 // A worker without node isn't ready: its missing list names node with the plugin's minimum.
 func TestAWorkerWithoutNodeIsNotReady(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.remove("box", "node")
@@ -24,6 +25,7 @@ func TestAWorkerWithoutNodeIsNotReady(t *testing.T) {
 
 // A node older than the plugin's minimum isn't enough: the missing item gives the version found and the one needed.
 func TestAWorkerWithAnOldNodeIsNotReady(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "node", "echo v20.11.1")
@@ -36,6 +38,7 @@ func TestAWorkerWithAnOldNodeIsNotReady(t *testing.T) {
 
 // A node that is there but doesn't run (Node's arm64 build without libatomic.so.1) is no node.
 func TestANodeThatDoesntRunIsNotReady(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "aarch64", 4)
 	f.tool("box", "node", "echo 'error while loading shared libraries: libatomic.so.1' >&2; exit 127")
@@ -48,6 +51,7 @@ func TestANodeThatDoesntRunIsNotReady(t *testing.T) {
 
 // A newer node than the minimum is ready, as the minimum itself is (TestReadyWorker).
 func TestAWorkerWithANewerNodeIsReady(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "node", "echo v999.1.0")
@@ -59,6 +63,7 @@ func TestAWorkerWithANewerNodeIsReady(t *testing.T) {
 // A repo's tools a worker needs are looked for as the built-in ones are. A worker without one is still ready for the
 // other repos; the repo that needs it is named, with the tool, in a warning, and Lacks gives what it lacks.
 func TestARepoToolTheWorkerLacks(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "make", "exit 0")
@@ -96,6 +101,7 @@ func TestARepoToolTheWorkerLacks(t *testing.T) {
 
 // A tool the check didn't look for isn't counted as lacking: the job's start checks it.
 func TestAToolNotCheckedIsntLacking(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	r := f.ssh().Check(context.Background(), "box", accounts)
@@ -106,6 +112,7 @@ func TestAToolNotCheckedIsntLacking(t *testing.T) {
 
 // A tool name that isn't a plain command name never reaches the worker's shell.
 func TestAToolNameIsNotRunAsShell(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	r := f.ssh().Check(context.Background(), "box", accounts, workers.RepoTools{Repo: "acme/api", Tools: []string{"go; touch pwned"}})
@@ -119,6 +126,7 @@ func TestAToolNameIsNotRunAsShell(t *testing.T) {
 
 // ToolsOf are the tools lists of the repos that may run on workers, those with one.
 func TestToolsOf(t *testing.T) {
+	t.Parallel()
 	cfg := &config.Config{Repos: []config.Repo{
 		{Name: "acme/api", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}, WorkerTools: []string{"go", "make"}},
 		{Name: "acme/web", AutoRunsOn: []config.MachineKind{config.MyWorkers, config.TheMac}},
@@ -133,6 +141,7 @@ func TestToolsOf(t *testing.T) {
 
 // A check is stale once a repo's tools list changed.
 func TestMonitorCheckIsStaleWhenToolsChange(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	tools := []workers.RepoTools{{Repo: "acme/api", Tools: []string{"go"}}}

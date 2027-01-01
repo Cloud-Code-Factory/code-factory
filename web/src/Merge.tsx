@@ -39,23 +39,32 @@ export function PullRequestAnchor({ href, number, draft }: { href: string; numbe
   );
 }
 
-// PullRequestLink links a job's pull request, once it has one, behind a pull request icon, and says what happened to
-// its worktree after the merge. A job with none shows its note alone (it ended with nothing to build, and why).
+// PullRequestNumber is a job's pull request by its number, linked where its address is known, behind a pull request icon;
+// nothing before it has one.
+export function PullRequestNumber({ job }: { job: Job }) {
+  if (!job.pr) return null;
+  if (job.prUrl) return <PullRequestAnchor href={job.prUrl} number={job.pr} draft={job.prDraft} />;
+  return (
+    <span className="pr-link" data-draft={job.prDraft || undefined}>
+      <PullRequestIcon />
+      <span className="visually-hidden">Pull request </span>#{job.pr}
+      {job.prDraft && <span className="visually-hidden"> (draft)</span>}
+    </span>
+  );
+}
+
+// JobNote is what happened to a merged job's worktree, or why one ended with nothing to build.
+export function JobNote({ job }: { job: Job }) {
+  return job.note ? <span> {job.note}</span> : null;
+}
+
+// PullRequestLink is a job's pull request, once it has one, and its note.
 export function PullRequestLink({ job }: { job: Job }) {
-  if (!job.pr) return job.note ? <span> {job.note}</span> : null;
   return (
     <>
-      {" "}
-      {job.prUrl ? (
-        <PullRequestAnchor href={job.prUrl} number={job.pr} draft={job.prDraft} />
-      ) : (
-        <span className="pr-link" data-draft={job.prDraft || undefined}>
-          <PullRequestIcon />
-          <span className="visually-hidden">Pull request </span>#{job.pr}
-          {job.prDraft && <span className="visually-hidden"> (draft)</span>}
-        </span>
-      )}
-      {job.note && <span> {job.note}</span>}
+      {job.pr ? " " : null}
+      <PullRequestNumber job={job} />
+      <JobNote job={job} />
     </>
   );
 }

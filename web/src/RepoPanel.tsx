@@ -4,6 +4,7 @@ import { AutoControls } from "./Auto";
 import { type Account, type BlankTerminal, editRepo, type Job, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
 import { CloningRepos, cloningIn, useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
+import { clock, limitSays } from "./githubLimit";
 import { IssueLink, IssueLinks } from "./IssueLink";
 import { statusWord } from "./statusWords";
 import { MineSwitch, noneShown, underMine, useMine } from "./Mine";
@@ -83,6 +84,7 @@ export function RepoPanel({
 }) {
   const id = `repo-${repo.name.replace(/[^A-Za-z0-9_-]/g, "-")}`;
   const { act } = useConsole();
+  const limit = repo.limitedUntil ? limitSays(repo.limitedUntil) : undefined;
   const switches = accounts.length > 1;
   const [saving, setSaving] = useState<string | null>(null); // the account being saved; Account and Start wait for it
   const [chosen, setChosen] = useState(() => loadOpen(repo.name));
@@ -149,7 +151,8 @@ export function RepoPanel({
           repo={repo}
           id={id}
           starting={saving !== null}
-          startWhy={startWhy}
+          limit={limit}
+          startWhy={limit ?? startWhy}
           terminalWhy={terminalWhy}
           onStart={(name, it) => onStart(name, it, worker)}
           onStartAnyway={(name, it) => onStart(name, it, worker, true)}
@@ -307,13 +310,16 @@ export function MissingLabels({ labels, onCreate }: { labels: MissingLabel[]; on
 // Sections is a repo's queue, held out, skipped, triage and open pull requests, each a collapsible section whose heading
 // counts it. While the queue isn't read (being read, or its read failed) a line says so in place of the first three; the
 // server then lists only the issues whose triage terminal is open, so Open its terminal stays offered, and the open pull
-// requests, which are read on their own. The
+// requests, which are read on their own. While GitHub limits requests a line says until when, above the last queue that was
+// read and when that was (or in place of the queue, with none read yet), and neither Start nor Review works; once that is over,
+// that the queue is being read again. The
 // queue shows its first HEAD items until Show all; past FILTER_FROM items in all, a filter narrows them all at once (and
 // lifts the queue's head, so every match shows). An open section taller than the panel allows scrolls inside itself.
 function Sections({
   repo,
   id,
   starting,
+  limit,
   startWhy,
   terminalWhy,
   onStart,
@@ -328,7 +334,8 @@ function Sections({
   repo: RepoState;
   id: string;
   starting: boolean; // an account is being saved: Start waits for it
-  startWhy?: string; // why the machine picked can't take a job now: Start waits for another pick
+  limit?: string; // GitHub limits requests: what says so
+  startWhy?: string; // why no job starts now: that, or the machine picked can't take one and Start waits for another pick
   terminalWhy?: string; // why no terminal opens on it: Start triage and Review wait too
   onStart: Act;
   onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own
@@ -340,7 +347,7 @@ function Sections({
   onShowJob: (id: string) => void;
 }) {
   const startWords = useStartWords(repo.name, "Starting…");
-  const unread = repo.queueReading || !!repo.error;
+  const unread = repo.queueReading || !!repo.error || (!!limit && !repo.queueReadAt);
   const items = unread ? [] : repo.queue;
   const held = unread ? [] : repo.held;
   const skipped = unread ? [] : repo.skipped;
@@ -386,9 +393,14 @@ function Sections({
     <>
       {filterable && <Filter value={filter} onChange={onFilter} />}
       {unread ? (
-        <p role="status">{repo.queueReading ? "Reading issues from GitHub…" : repo.error}</p>
+        <p role="status">{repo.queueReading ? "Reading issues from GitHub…" : (limit ?? repo.error)}</p>
       ) : (
         <>
+          {repo.queueReadAt && (
+            <p role="status">
+              {limit ?? "Reading issues from GitHub again."} This is the queue as read at {clock(repo.queueReadAt)}.
+            </p>
+          )}
           <SectionHeading id={`${id}-queue`} name="Queue" open={queueOpen} onToggle={() => setQueueOpen(!queueOpen)} shown={queue.length} total={items.length} filtering={m !== null} />
           {queueOpen &&
             (items.length === 0 ? (
@@ -506,7 +518,7 @@ function Sections({
         open={pullsOpen}
         onToggle={() => setPullsOpen(!pullsOpen)}
         filtering={m !== null}
-        terminalWhy={terminalWhy}
+        terminalWhy={limit ?? terminalWhy}
         onReview={onReview}
         onShowTerminal={onShowTerminal}
         mine={pullsMine}

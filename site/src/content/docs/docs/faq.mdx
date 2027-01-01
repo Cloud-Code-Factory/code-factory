@@ -28,6 +28,22 @@ gh auth status
 gh auth login
 ```
 
+## GitHub is limiting requests
+
+A repo's card says **GitHub is limiting requests for now. Trying again at 3:15 PM.** when GitHub has had too many requests
+from your sign-in in a short time. The limit is on your GitHub account, so other tools that use it, and the jobs' own
+sessions, count too.
+
+You don't have to do anything. Code Factory reads no queue or pull request from GitHub, for any repo, until that time, then
+reads every queue again and carries on. **Refresh from GitHub** doesn't make it sooner. Until then:
+
+- The card shows the last queue it read, and when that was. It shows only the message if it hasn't read one since Code
+  Factory started, or since you changed a setting that decides what is in the queue.
+- No job starts, and you can't use **Start**, **Start anyway**, **Review** or **Review & fix**, or **Merge** in a review
+  terminal. **Start triage** and blank terminals still open. Auto isn't paused: it goes on by itself once the queues are
+  read.
+- Running jobs carry on. One whose next step depends on GitHub waits, and takes the step by itself afterwards.
+
 ## A Claude account is not signed in
 
 Auto pauses an account's repos when its login ends, and says so beside the Auto switch. In **Settings › Accounts**, click
@@ -39,6 +55,28 @@ Auto pauses an account's repos when its login ends, and says so beside the Auto 
 The first time an account runs Claude Code in a repo, Claude Code asks whether to trust the folder. Code Factory never
 answers that for you: the job shows in **Needs you**. Click **Show window** to bring its terminal forward and answer
 there, or use **Send**. Trusting it covers the whole repository, so later jobs in that repo on that account won't ask again.
+
+Answer Yes for a repo whose contents you trust. No exits Claude Code, so the job can't run.
+
+Trusting the folder lets the repo's own Claude Code settings, hooks and MCP servers take effect. They can run commands on
+the machine the job runs on, with the sign-ins it holds. For a repo you don't know, look at its `.claude/` folders and
+`.mcp.json` files first. Claude Code's docs say [what waits for your
+trust](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust).
+
+## A job asks whether to use the full-screen renderer
+
+Claude Code may offer to switch to its full-screen renderer when it starts. Click **Show window** and answer in the job's
+terminal. We recommend accepting, but either answer works with Code Factory.
+
+With the full-screen renderer, the terminal flickers less, long sessions use a steady amount of memory, and scrolling in
+the console's terminal scrolls Claude's conversation itself. The downside is that the conversation isn't in tmux's
+scrollback, so tmux's search can't find it. Search it in Claude Code instead: press `Ctrl+O`, then `/`.
+
+To change it later, type `/tui fullscreen` or `/tui default` in a session.
+
+This isn't asked for each repo. Claude Code offers it only while no renderer choice is saved, and stops offering it on that
+machine once you choose **Not now** or it has shown the offer on three launches. See
+[Claude Code's docs](https://code.claude.com/docs/en/fullscreen) for more.
 
 ## A job shows Claude Code's welcome or sign-in screen
 
@@ -153,8 +191,8 @@ See [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job).
 
 ## What do cloud workers cost?
 
-They are billed by use, up to a monthly cap you set (see [Billing, usage and
-the spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
+[Pricing](/pricing/) has what they cost, and what is free. Usage stops at a monthly cap you set (see [Billing, usage and the
+spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
 
 ## A job says "worker unreachable"
 

@@ -59,8 +59,8 @@ account by its name. You also find it:
 2. Open the link and sign in to the claude.ai account it should be. Your browser may still be signed in to claude.ai as
    another one: switch to the right account there first.
    - On this Mac, that's all: the sign-in finishes by itself.
-   - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Paste it into
-     **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is
+   - On another device (through [remote access](/docs/remote-access/)), claude.ai shows a code instead. Copy all of
+     it, including the `#` in the middle, paste it into **Code** and click **Send code**. Another device offers **Sign in** only when the live terminal is
      [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do) for other devices.
 3. The console says **Signed in** (after a moment checking the account), and the account shows its plan and when its
    login ends. A repo Auto paused for the login resumes by itself.
@@ -150,7 +150,7 @@ When the 5-hour or the weekly window reaches the cap:
 
 - Auto starts nothing more in the repos on that account. Each shows an amber **⚠** beside its Auto switch. Hover over
   it, tab to it, or tap it on a phone to read why: **Auto paused**, with the window, its use and when that was read
-  (`as of Dec 19 14:53`), the cap and when the window resets. **Settings › Accounts** says so too.
+  (`as of Dec 19 2:53 PM`), the cap and when the window resets. **Settings › Accounts** says so too.
 - Jobs already running carry on, and **Start** by hand still works: the cap holds back only Auto.
 
 The pause lifts by itself once the window's use drops back under the cap. There's no fallback to another account:
@@ -182,7 +182,9 @@ whatever line you use. [Jobs on a worker](/docs/where-jobs-run/#jobs-on-a-worker
 
 A repo's card shows how fast it's going and when it should be done. While its Auto is on, that's from its Auto rate
 and its work left, such as `1.6 issues/h · ~4:23 PM (in 1h 53m) · +1 held`; while Auto is off, from how long its jobs
-usually take and when its running jobs started ([With Auto off](#with-auto-off)).
+usually take and when its running jobs started ([With Auto off](#with-auto-off)). So is it while Auto is
+[paused](#while-auto-is-paused) and jobs run, or while its [running jobs have all the work
+left](#when-running-jobs-have-all-the-work-left).
 
 - **Auto rate** is the issues the repo merged per hour of busy time, shown as issues/h.
   - Busy time is the time since Auto was last turned on that at least one of the repo's jobs was running. Two jobs
@@ -192,9 +194,17 @@ usually take and when its running jobs started ([With Auto off](#with-auto-off))
     none, but their running time still counts.
 - **Work left** is the issues in the repo's [queue](/docs/concepts/queue/) that aren't skipped (a spec counts as 1), plus
   the issues of its jobs that haven't merged yet. Held issues aren't work left: they show apart, as `+1 held`.
-- The **finish estimate** is now plus the work left divided by the Auto rate. There's none before the repo's first
-  merge since Auto was turned on (`estimate after first merge`), while Auto is paused (`paused`), or with no work left
-  (`queue empty`).
+- The **finish estimate** is now plus the work left divided by the Auto rate, as long as some of that work isn't in a
+  running job yet. There's none before the repo's first merge since Auto was turned on (`estimate after first merge`),
+  or with no work left (`queue empty`).
+
+### When running jobs have all the work left
+
+Once every issue of a repo's work left is in a running job, the repo is done when those jobs are. So its finish estimate
+is worked out as [with Auto off](#with-auto-off), and its card says so, such as
+`0.9 issues/h · running jobs ~10:40 AM (in 41m)`. This needs no Auto rate, so a repo with no merge since Auto was turned
+on gets it too, without the rate; one that has never merged a job still says `estimate after first merge`. When more
+work joins the queue, the estimate is from the Auto rate again or, before there is one, `estimate after first merge`.
 
 ### With Auto off
 
@@ -202,26 +212,42 @@ Turning a repo's Auto off (to start or merge jobs by hand, say) doesn't take its
 its running jobs should finish instead, such as `Auto off · jobs take ~55m · running jobs ~8:15 PM (in 38m)`.
 
 - **Typical job length** is the middle (median) time from start to merge of the repo's last 10 merged jobs, however
-  long ago they ran, and whether Auto or you started them. A job takes about as long whatever its number of issues, so
-  they all count the same.
-- Each running job should finish at its start plus the typical job length, or now if it's already taken longer. The
-  finish estimate is the latest of those. There's none before the repo's first merged job (`no merged job yet`) or
-  with no jobs running (`no jobs running`).
+  long ago they ran, on whichever machine, and whether Auto or you started them. A job takes about as long whatever its
+  number of issues, so they all count the same.
+- Each running job is compared with the repo's merged jobs on its own machine, your Mac or a worker, once at least 5 ran
+  there, as one machine can be slower than another. Until then it is compared with those on all machines. The length on
+  the card is always the one over all machines.
+- It should finish once it has run the median length of the last 10 of the jobs it is compared with. Time between a
+  job's end and its resume doesn't count.
+- A job that has already run that long should take as long as the longer ones did: the median length of those of the last
+  20 of them that ran longer than it has so far. If none did, it should take the median of the last 10 again, from now.
+- The **finish estimate** is the latest of those. There's none before the repo's first merged job (`no merged job yet`)
+  or with no jobs running (`no jobs running`).
+
+### While Auto is paused
+
+A pause stops new jobs, but running ones carry on. So while a repo's Auto is paused, by its own pauses, the global Pause
+or every machine being held back, its finish estimate is for its running jobs only, worked out as
+[with Auto off](#with-auto-off), whatever is in its queue. Its card says so beside the Auto rate, if it has one, such as
+`1.6 issues/h · paused · running jobs ~8:15 PM (in 38m)`. With no jobs running, or before the repo's first merged job, it
+says only `paused`. When the pause lifts, the estimate is as it was before.
 
 ### All repos
 
 Beside the Pause icon at the top of the console (**Pause all starting**), a small chip shows when all repos should
-finish, such as `~11:17 PM`, with the date first when that isn't today. It is the latest finish estimate of every repo
-with Auto on, and every repo with Auto off that has a typical job length. Click or tap it for the details, leaving out
-what doesn't apply:
+finish and the time left, such as `~11:17 PM (in 45m)`, with the date first when that isn't today. It is the latest
+finish estimate of every repo with Auto on, and every repo with Auto off that has a typical job length. Click or tap it
+for the details, leaving out what doesn't apply:
 
-- The time left.
-- The Auto rate, in issues/h: the rates of the repos with Auto on added together, those of paused repos included.
-- How many repos with work left are paused. They aren't counted in the finish time.
+- The Auto rate, in issues/h: the rates of the repos with Auto on and work left added together, those of paused repos
+  included.
+- How many repos have no Auto rate yet but have a finish, as their running jobs have all their work left.
+- How many repos are paused with jobs running. Only those jobs count.
+- How many other repos with work left are paused. They aren't counted in the finish time.
 - How many repos have Auto off. Only their running jobs count; a repo that has never merged a job is left out.
-- How many repos have no estimate yet: no job has merged since Auto was turned on, or the queue hasn't been read or
+- How many repos have no estimate yet: they have no Auto rate and no such finish, or the queue hasn't been read or
   can't be read.
 
-With no finish time there is no chip: nothing is running or queued, everything with work left is paused, or no repo
-has an estimate yet. Each repo's card says which. The global Pause, a memory pause and a slow Mac don't hold back a repo with
+With no finish time there is no chip: nothing is running or queued, everything with work left is paused with no finish of
+its own, or no repo has an estimate yet. Each repo's card says which. The global Pause, a memory pause and a slow Mac don't hold back a repo with
 Auto off: nothing of its own starts anyway, and its running jobs carry on.

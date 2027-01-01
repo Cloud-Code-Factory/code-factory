@@ -90,6 +90,13 @@ type RepoState struct {
 	Held       []tracker.Held `json:"held"`            // issues held out of its groups, and why
 	Skipped    []tracker.Item `json:"skipped"`         // items the operator skipped, for Unskip
 	Error      string         `json:"error,omitempty"` // why its queue couldn't be read
+	// LimitedUntil is set while GitHub limits requests, for every repo at once: when code-factory asks it again. Until then
+	// no queue or pull request is read from GitHub, and nothing that needs one starts. What is shown is then the last queue
+	// that was read, with its open pull requests, and QueueReadAt when that was; none when it never was since code-factory
+	// started. Once the wait is over, QueueReadAt without LimitedUntil says that the queue is being read again. Error is for
+	// any other reason.
+	LimitedUntil string `json:"limitedUntil,omitempty"`
+	QueueReadAt  string `json:"queueReadAt,omitempty"`
 	// QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
 	// and MissingLabels are empty until it lands.
 	QueueReading bool `json:"queueReading"`
@@ -118,7 +125,7 @@ type RepoState struct {
 	// each of the kinds that are on, or that nothing can start with none (scheduler.WaitingForWorker). Empty otherwise.
 	WaitingForWorker string `json:"waitingForWorker,omitempty"`
 	// Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
-	// job length over its running jobs.
+	// job length over its running jobs, as while Auto is paused and jobs run, or while those have all the work left.
 	Estimate *RepoEstimate `json:"estimate,omitempty"`
 	// ToolChecks is what its workers have of the commands its jobs need there, for its settings; nil with no workers.
 	ToolChecks *workers.ToolChecks `json:"toolChecks,omitempty"`
@@ -369,25 +376,30 @@ type Pause struct {
 }
 
 // RepoEstimate is a repo's finish estimate (internal/estimate), as the page shows it: with Auto on, from its Auto rate
-// and work left; with Auto off (AutoOff), from its typical job length and its running jobs.
+// and work left; with Auto off (AutoOff), from its typical job length and its running jobs, as with PausedRunning and
+// RunningOnly.
 type RepoEstimate struct {
-	AutoOff   bool     `json:"autoOff,omitempty"`                                                                      // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
-	Rate      *float64 `json:"rate,omitempty"`                                                                         // Auto on: issues merged per hour of busy time; none before a merge
-	JobLength *int64   `json:"jobLength,omitempty"`                                                                    // Auto off: the typical job length in seconds; none before a merge
-	WorkLeft  int      `json:"workLeft"`                                                                               // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
-	Held      int      `json:"held"`                                                                                   // held issues: shown as +N held, not in the estimate
-	Finish    string   `json:"finish,omitempty"`                                                                       // the finish estimate; none when Why says why not
-	Why       string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused or queue-empty; with Auto off no-history or no-jobs
+	AutoOff       bool     `json:"autoOff,omitempty"`                                                                      // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
+	Rate          *float64 `json:"rate,omitempty"`                                                                         // Auto on: issues merged per hour of busy time; none before a merge
+	JobLength     *int64   `json:"jobLength,omitempty"`                                                                    // Auto off: the typical job length in seconds; none before a merge
+	WorkLeft      int      `json:"workLeft"`                                                                               // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
+	Held          int      `json:"held"`                                                                                   // held issues: shown as +N held, not in the estimate
+	PausedRunning bool     `json:"pausedRunning,omitempty"`                                                                // Auto is on but paused, and Finish is only its running jobs'
+	RunningOnly   bool     `json:"runningOnly,omitempty"`                                                                  // Auto is on, not paused, its running jobs have all the work left, and Finish is theirs, not the rate's
+	Finish        string   `json:"finish,omitempty"`                                                                       // the finish estimate; none when Why says why not
+	Why           string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (with no finish of running jobs) or queue-empty; with Auto off no-history or no-jobs
 }
 
 // GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
 type GlobalEstimate struct {
-	Rate         *float64 `json:"rate,omitempty"`                                                                         // the sum of the Auto-on repos' rates; none when none has one
-	Finish       string   `json:"finish,omitempty"`                                                                       // the latest finish of those not paused
-	NotEstimated int      `json:"notEstimated"`                                                                           // repos with Auto on and no rate yet
-	Paused       int      `json:"paused"`                                                                                 // repos with Auto on, a rate and work left that pauses hold: not in Finish
-	AutoOff      int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
-	Why          string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
+	Rate          *float64 `json:"rate,omitempty"`                                                                         // the sum of the rates of the Auto-on repos with work left; none when none has one
+	Finish        string   `json:"finish,omitempty"`                                                                       // the latest of the repos' finishes
+	NotEstimated  int      `json:"notEstimated"`                                                                           // repos with Auto on, not paused, and no rate or finish yet
+	NoRate        int      `json:"noRate"`                                                                                 // repos with Auto on, not paused, and no rate yet, whose running jobs have all the work left: in Finish, counted apart
+	PausedRunning int      `json:"pausedRunning"`                                                                          // paused repos with Auto on and running jobs: in Finish for those only, counted apart
+	Paused        int      `json:"paused"`                                                                                 // repos with Auto on and work left that pauses hold, with no finish: not in Finish
+	AutoOff       int      `json:"autoOff"`                                                                                // repos with Auto off and a typical job length: in Finish, counted apart
+	Why           string   `json:"why,omitempty" tstype:"'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'"` // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
 
 // Guide is GET /api/guide.
@@ -580,6 +592,8 @@ type RemoteAccess struct {
 	OldDisplays []string `json:"oldDisplays,omitempty"`
 	// NightHours are when the wall displays may be dimmed, none while they are off: the Mac's console only.
 	NightHours *config.NightHours `json:"nightHours,omitempty"`
+	// DisplayTheme is whether the wall displays are light, dark, or each as its device is: the Mac's console only.
+	DisplayTheme string `json:"displayTheme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Relay is the Relay level's status: its State is "" while the level is off.
 	Relay RelayStatus `json:"relay"`
 	// RelayQR is the QR code, as SVG, of the relay link (https://<Relay.Hostname>), while the Relay level has a relay
@@ -592,6 +606,11 @@ type NightHoursEdit struct {
 	On   bool   `json:"on"`
 	From string `json:"from,omitempty"`
 	To   string `json:"to,omitempty"`
+}
+
+// DisplayThemeEdit is POST /api/display-theme: the theme of every wall display.
+type DisplayThemeEdit struct {
+	Theme string `json:"theme" tstype:"'device' | 'light' | 'dark'"`
 }
 
 // The Relay level's states (RelayStatus.State).
@@ -707,9 +726,6 @@ type WorkerView struct {
 	// WallDisplay says a wall display is on its screen: set-up, unfinished when no setup has gone through, or old-link
 	// once the display link was replaced or revoked. The Mac's console only; "" when there is none.
 	WallDisplay string `json:"wallDisplay,omitempty" tstype:"'set-up' | 'unfinished' | 'old-link'"`
-	// WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
-	// is no wall display.
-	WallDisplayTheme string `json:"wallDisplayTheme,omitempty" tstype:"'device' | 'light' | 'dark'"`
 	// Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
 	Setup []workers.SetupStep `json:"setup"`
 }
@@ -860,18 +876,20 @@ type Display struct {
 	AnsweredAt string `json:"answeredAt"`
 	// Dimmed is whether to be dimmed now, the same for every display (nighthours.go).
 	Dimmed bool `json:"dimmed"`
-	// Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
-	// isn't known, or has none set up from Settings: a display then keeps the last one it was given.
-	Theme string `json:"theme,omitempty" tstype:"'device' | 'light' | 'dark'"`
+	// Theme is whether to be light, dark, or as the device is, the same for every display (displaytheme.go).
+	Theme string `json:"theme" tstype:"'device' | 'light' | 'dark'"`
 	// Page names the built display page this Code Factory serves: a display left open loads itself again when it
 	// changes, after an update.
-	Page          string           `json:"page"`
-	NeedsYou      []DisplayWait    `json:"needsYou"` // the longest waiting first
-	NeedsYouCount int              `json:"needsYouCount"`
-	Running       []DisplayJob     `json:"running"` // the running jobs that don't wait on you
-	RunningCount  int              `json:"runningCount"`
-	Failed        []DisplayFailure `json:"failed"` // the failed jobs not in Needs you and not dismissed, the newest first
-	FailedCount   int              `json:"failedCount"`
+	Page          string        `json:"page"`
+	NeedsYou      []DisplayWait `json:"needsYou"` // the longest waiting first
+	NeedsYouCount int           `json:"needsYouCount"`
+	Running       []DisplayJob  `json:"running"` // the running jobs that don't wait on you
+	RunningCount  int           `json:"runningCount"`
+	// Finish is the finish estimate over all repos, the console's own (GlobalEstimate), with the Mac's zone. Left out when
+	// there is none.
+	Finish      string           `json:"finish,omitempty"`
+	Failed      []DisplayFailure `json:"failed"` // the failed jobs not in Needs you and not dismissed, the newest first
+	FailedCount int              `json:"failedCount"`
 	// UpNext is the next item of each repo that has one, those with Auto on first.
 	UpNext      []DisplayNext `json:"upNext"`
 	UpNextCount int           `json:"upNextCount"`

@@ -21,7 +21,7 @@ func needSSH(t *testing.T) {
 }
 
 // code-factory's own SSH config file is in its folder, owner-only, and includes the operator's
-// ~/.ssh/config: their aliases resolve through it, and their file is never written.
+// ~/.ssh/config: their aliases resolve through it, and their file is never written. Not in parallel: it sets HOME.
 func TestOwnSSHConfigIncludesTheOperatorsConfig(t *testing.T) {
 	needSSH(t)
 	home := t.TempDir()
@@ -93,6 +93,7 @@ func TestOwnSSHConfigIncludesTheConfiguredFile(t *testing.T) {
 // A path ssh's Include would read as other than itself is refused, and nothing is written: a quote or line
 // break would end it, and ssh expands glob characters, backslashes, %-tokens and ${ } variables in it.
 func TestOwnSSHConfigRefusesAnIncludeSSHWouldExpand(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{`a"b`, "a\nb", "a*", "a?", "a[1]", `a\b`, "a%h", "a${HOME}"} {
 		dir := t.TempDir()
 		_, err := workers.WriteSSHConfig(dir, filepath.Join(t.TempDir(), name))
@@ -111,6 +112,7 @@ func TestOwnSSHConfigRefusesAnIncludeSSHWouldExpand(t *testing.T) {
 // A cloud worker's Host entry goes in code-factory's own file, ahead of the operator's: their Host * defaults
 // don't change how it is reached, and their own aliases still resolve.
 func TestCloudWorkerEntriesComeBeforeTheOperatorsConfig(t *testing.T) {
+	t.Parallel()
 	testenv.RequireCloudSSH(t)
 	user := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(user, []byte("Host mini\n  HostName mini.example.net\nHost *\n  User op\n  Port 2222\n"), 0o600); err != nil {
@@ -139,6 +141,7 @@ func TestCloudWorkerEntriesComeBeforeTheOperatorsConfig(t *testing.T) {
 
 // The cloud-worker key is made once, owner-only, and its public half is an ed25519 authorized_keys line.
 func TestCloudKeyIsMadeOnce(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pub, err := workers.CloudKey(dir)
 	if err != nil || !strings.HasPrefix(pub, "ssh-ed25519 ") {
@@ -159,6 +162,7 @@ func TestCloudKeyIsMadeOnce(t *testing.T) {
 
 // Two adds at once on a Mac with no cloud-worker key yet make one key, and both get its public half.
 func TestCloudKeyMadeTwiceAtOnceIsOneKey(t *testing.T) {
+	t.Parallel()
 	for range 20 {
 		dir := t.TempDir()
 		const n = 8

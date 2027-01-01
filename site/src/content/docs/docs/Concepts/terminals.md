@@ -99,6 +99,7 @@ Code Factory reads the pull request again when you click either button, and open
 - a running job has it;
 - you clicked **Review & fix** and its branch is checked out in another worktree on that machine. Switch that one to
   another branch or remove it, or pick another machine;
+- [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests), when both buttons are off;
 - that machine has a local branch of the same name, not checked out anywhere, with commits that aren't on GitHub.
 
 When the terminal ends, by **Close** or because Claude exits, its worktree and the local branch are removed, unless they
@@ -133,7 +134,7 @@ Code's own there (such as `/clear` or `/cost`), or the terminal ends.
 
 A plain-text question is read from the screen, so one can be missed. A session that finished its turn any other way isn't
 marked, including one that asked earlier in its message, or without a question mark ("Let me know which you prefer."), nor
-is one whose background agents or shells still run. A **Shell** is never checked. On a worker that can't be reached, a
+is one whose background agents, shells or monitors still run. A **Shell** is never checked. On a worker that can't be reached, a
 terminal stays as it was last seen until the worker is back, and so does one whose session [isn't
 responding](/docs/concepts/jobs/#when-a-session-isnt-responding); a review terminal has no **Merge** meanwhile.
 

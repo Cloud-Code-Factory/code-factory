@@ -79,24 +79,33 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"paused": req.On})
 }
 
-// repoEstimate fills in a repo's estimate, and returns it: with Auto on from its queue as last read (qErr when that
-// failed: then no estimate shows, but the repo still counts in the total as one not estimated); with Auto off from
-// its jobs alone.
-func (s *Server) repoEstimate(rs *RepoState, repo config.Repo, jobs []state.Job, q tracker.Queue, qErr error, paused bool, now time.Time) (estimate.Repo, bool) {
-	if s.Jobs == nil {
-		return estimate.Repo{}, false
+// estimateOf is a repo's estimate, for the console and the wall display alike: with Auto on from its queue as last read, which
+// also says whether its running jobs have all the work left; with Auto off, or paused with
+// jobs running, its finish is from its jobs alone, whatever the queue. queued is false for a
+// queue that isn't known (not read yet, or tracker.Queue.Known), which isn't an empty one: when the estimate would need it,
+// shown is false and the repo still counts in the total, as one not estimated.
+func (s *Server) estimateOf(repo string, jobs []state.Job, q tracker.Queue, queued, paused bool, now time.Time) (e estimate.Repo, shown bool) {
+	a := s.Jobs.Store.AutoOf(repo)
+	if !a.On {
+		return estimate.ForRepoAutoOff(repo, jobs, now), true
 	}
-	var e estimate.Repo
-	switch a := s.Jobs.Store.AutoOf(repo.Name); {
-	case !a.On:
-		e = estimate.ForRepoAutoOff(repo.Name, jobs, now)
-	case qErr != nil:
-		// A queue that couldn't be read (or isn't read yet) isn't an empty one.
-		return estimate.Repo{Why: estimate.NotYet}, true
-	default:
-		e, _ = estimate.ForRepo(a, paused, jobs, q, now)
+	if !queued {
+		q = tracker.Queue{}
 	}
-	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, Finish: timeView(e.Finish), Why: e.Why}
+	e, _ = estimate.ForRepo(a, paused, jobs, q, now)
+	if !queued && !e.PausedRunning {
+		return estimate.Repo{Why: estimate.NotYet}, false
+	}
+	return e, true
+}
+
+// repoEstimate is a repo's estimate (estimateOf), which it fills in on the repo's card if it shows.
+func (s *Server) repoEstimate(rs *RepoState, repo string, jobs []state.Job, q tracker.Queue, queued, paused bool, now time.Time) estimate.Repo {
+	e, shown := s.estimateOf(repo, jobs, q, queued, paused, now)
+	if !shown {
+		return e
+	}
+	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, PausedRunning: e.PausedRunning, RunningOnly: e.RunningOnly, Finish: timeView(e.Finish), Why: e.Why}
 	if e.HasRate {
 		rs.Estimate.Rate = &e.Rate
 	}
@@ -104,22 +113,29 @@ func (s *Server) repoEstimate(rs *RepoState, repo config.Repo, jobs []state.Job,
 		secs := int64(e.JobLength.Round(time.Second) / time.Second)
 		rs.Estimate.JobLength = &secs
 	}
-	return e, true
+	return e
 }
 
-// globalEstimate sums the repos' estimates (those with ok); nil when none counts.
-func globalEstimate(ests []estimate.Repo, ok []bool, paused bool) *GlobalEstimate {
-	var counted []estimate.Repo
-	for i, e := range ests {
-		if ok[i] {
-			counted = append(counted, e)
-		}
+// lastFinish is the finish over all repos, as the console's state has it (globalEstimate), zero when there is none. It goes
+// by the queues as last read, and starts no read.
+func (s *Server) lastFinish(jobs []state.Job, paused bool, now time.Time) time.Time {
+	var ests []estimate.Repo
+	for _, repo := range s.cfg.ReposByName() {
+		q, read, err := s.Jobs.LastQueue(repo.Name)
+		e, _ := s.estimateOf(repo.Name, jobs, q, read && q.Known(err), paused, now)
+		ests = append(ests, e)
 	}
-	g, any := estimate.Global(counted, paused)
+	g, _ := estimate.Global(ests, paused)
+	return g.Finish
+}
+
+// globalEstimate sums the repos' estimates; nil when none counts.
+func globalEstimate(ests []estimate.Repo, paused bool) *GlobalEstimate {
+	g, any := estimate.Global(ests, paused)
 	if !any {
 		return nil
 	}
-	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
+	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, NoRate: g.NoRate, PausedRunning: g.PausedRunning, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
 	if g.HasRate {
 		v.Rate = &g.Rate
 	}

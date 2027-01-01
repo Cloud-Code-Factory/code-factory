@@ -57,6 +57,7 @@ func wantProblems(t *testing.T, r workers.Readiness, want ...workers.Problem) {
 // Each thing wrong on a worker is one problem, as a kind and its parts, beside the text the CLI prints; those that stop
 // jobs come first.
 func TestEachProblemIsAKindAndItsParts(t *testing.T) {
+	t.Parallel()
 	need := plugin.NodeMinimum()
 	for name, c := range map[string]struct {
 		set  func(f *fakeSSH)
@@ -90,6 +91,7 @@ func TestEachProblemIsAKindAndItsParts(t *testing.T) {
 		}, []workers.Problem{{Kind: workers.ProblemKeychain, Blocks: true}}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("box", "Linux", "x86_64", 4)
 			c.set(f)
@@ -100,6 +102,7 @@ func TestEachProblemIsAKindAndItsParts(t *testing.T) {
 
 // A repo's missing tools are one problem that doesn't stop the worker's other jobs, after those that do.
 func TestARepoToolIsAProblemThatNamesTheRepo(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "gh", "exit 1")
@@ -111,6 +114,7 @@ func TestARepoToolIsAProblemThatNamesTheRepo(t *testing.T) {
 
 // Two logins are compared by email and organization, and the problem has only the part that differs.
 func TestAnotherLoginHasOnlyThePartThatDiffers(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		there       string // claude auth status's email, orgId and orgName on the worker
 		mac         workers.Identity
@@ -133,6 +137,7 @@ func TestAnotherLoginHasOnlyThePartThatDiffers(t *testing.T) {
 			workers.Login{Organization: "o1"}, workers.Login{Organization: "Globex (o2)"}},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			f := newFakeSSH(t)
 			f.worker("box", "Linux", "x86_64", 4)
 			f.tool("box", "claude", `echo '{"loggedIn": true, "authMethod": "claude.ai", `+c.there+`}'`)
@@ -148,6 +153,7 @@ func TestAnotherLoginHasOnlyThePartThatDiffers(t *testing.T) {
 // Outdated encryption is a problem that stops no jobs, added to the last check's, and gone with it once the worker
 // can't be reached.
 func TestOutdatedEncryptionIsAProblem(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	f.file("mini", "kex", "debug1: kex: algorithm: diffie-hellman-group14-sha256\ndebug1: kex: host key algorithm: ssh-ed25519\n")
@@ -164,6 +170,7 @@ func TestOutdatedEncryptionIsAProblem(t *testing.T) {
 // Reads of what a worker's jobs do that keep failing are a problem that stops no jobs: not a passing failure, gone with
 // the next read that works or once nothing there is read, and its error is the Mac's console's alone.
 func TestReadsThatKeepFailingAreAProblem(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("mini", "Linux", "x86_64", 4)
 	m := &workers.Monitor{SSH: f.ssh(), Accounts: func() []workers.Account { return accounts }, Reach: &workers.Reach{}}
@@ -207,6 +214,7 @@ func TestReadsThatKeepFailingAreAProblem(t *testing.T) {
 
 // A remote device gets each problem, but no login and no command.
 func TestForRemoteKeepsProblemsWithoutLoginsOrCommands(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.file("box", "home/.claude-work/.claude.json", notOnboarded)

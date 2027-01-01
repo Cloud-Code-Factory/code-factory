@@ -186,7 +186,7 @@ func (m *Manager) Resume(ctx context.Context, id string) (state.Job, error) {
 		return err
 	}
 	if len(claim) > 0 {
-		err = claims.Claim(ctx, repo, claim, j.Name)
+		err = m.claim(ctx, repo, claim, j.Name)
 		m.refreshAfterChange(ctx, repo)
 		if err != nil {
 			err = errors.Join(err, stillClaimed(err))

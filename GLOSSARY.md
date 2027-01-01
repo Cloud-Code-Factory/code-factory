@@ -51,6 +51,10 @@ _Avoid_: gone, dead, stuck; unreachable (a worker's), stalled (a job status)
 The Mac while its tmux keeps answering late, as when jobs' builds keep it busy: from 2 calls in a row that took over 5 seconds, answered or not, until a minute has passed in which every call was in time. The console says so in one banner; running jobs carry on, and Auto starts nothing new there, as in a memory pause. While its calls are late, code-factory checks its jobs and terminals less often, up to 30 seconds apart instead of 2, until the first one in time; those on workers are checked as usual. Only tmux calls on the Mac count, not GitHub or a worker, and it isn't saved: after a restart the Mac isn't slow until it is seen to be.
 _Avoid_: overloaded, stalled (a job status), unreachable (a worker's), not responding (one session's)
 
+**GitHub's rate limit**:
+GitHub refusing reads because the operator's sign-in made too many requests. code-factory then reads no queue or pull request, for any repo, until the time GitHub gives, or one it picks itself. Each repo's card says until when, over the last queue read; no job starts, and a job's next step waits. It pauses no repo's Auto and fails or stalls no job. It isn't saved: after a restart GitHub is asked again.
+_Avoid_: pause (Auto's), stalled (a job status), usage cap (an account's)
+
 **Machine**:
 Somewhere a session or a blank terminal runs: the Mac or a worker. Each machine has its own sessions at once, implementers at once, memory pause and resource use.
 _Avoid_: host, node, target
@@ -103,7 +107,7 @@ _Avoid_: May run on workers (a box it replaced), Workers first, Workers only (ch
 A repo's setting that keeps everything of its own off workers: Auto's jobs, those started by hand and terminals. On for a new repo; while it is on, Where jobs run is the Mac alone. A repo that "may run on workers" has it off, even when the Mac is the only kind on for Auto: a worker is checked for its account and tools.
 
 **Cloud worker**:
-A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by use, against the spend cap (ADR 0013).
+A worker that Code Factory Cloud runs for the operator: a Sprite in a Fly organization Code Factory Cloud runs, added from Settings › Workers on the Mac's console and removed there, which deletes it. It is reached over SSH like any worker, by its name, through a Host entry in code-factory's own ssh config file, a key of code-factory's own and a certificate for it that carries a short-lived token from Code Factory Cloud; the operator sets up no machine, SSH key or `~/.ssh/config` entry. Billed by subscription plus usage, the usage against the spend cap (ADR 0013).
 _Avoid_: managed worker, hosted worker
 
 **Code Factory GitHub App**:
@@ -111,7 +115,7 @@ The GitHub App that gives jobs on cloud workers GitHub access: each job gets sho
 _Avoid_: bot, the GitHub integration
 
 **Spend cap**:
-The monthly limit on cloud worker charges, set on the Code Factory Cloud account page. Once it is reached, no new job starts on a cloud worker; jobs already running finish.
+The monthly limit on cloud workers' usage charges, set on the Code Factory Cloud account page. Once it is reached, no new job starts on a cloud worker; jobs already running finish.
 _Avoid_: budget, quota, limit
 
 **Keep-awake hold**:
@@ -223,7 +227,7 @@ Signing an account in from the console: Claude Code's own sign-in (`claude auth 
 _Avoid_: login flow, auth
 
 **Auto rate**:
-A repo's issues merged since Auto was last turned on, per hour of busy time: the part of that time when at least one of the repo's jobs was running, from a job's start until it ended (merged, failed, stopped or dismissed) or until now while it runs; between a job's end and its resume it wasn't running. Jobs running at once count once. Time with no job running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add none, but their running time still counts.
+A repo's issues merged since Auto was last turned on, per hour of busy time: the part of that time when at least one of the repo's jobs was running, from a job's start until it ended (merged, failed, stopped or dismissed) or until now while it runs; between a job's end and its resume it wasn't running. Jobs running at once count once. Time with no job running doesn't count, whatever the reason: an empty queue, nothing ready, or a pause. Only merged jobs add issues: a spec counts as 1, an issue group as its number of issues. Failed and stopped jobs add none, but their running time still counts. The rate over all repos adds up those of the repos with Auto on and work left, paused ones included.
 _Avoid_: throughput, velocity
 
 **Work left**:
@@ -231,11 +235,11 @@ The issues in a repo's queue that aren't skipped (a spec counts as 1), plus the 
 _Avoid_: backlog, remaining
 
 **Typical job length**:
-The median time from start to merge, less any time between an end and a resume, of a repo's most recently merged jobs: up to the last 10, of any age, however they were started, dismissed or not. It stands in for the Auto rate while the repo's Auto is off; a job's number of issues doesn't change it. A repo that has never merged a job has none.
+The median time from start to merge, less any time between an end and a resume, of a repo's most recently merged jobs: up to the last 10, of any age, on any machine, however they were started, dismissed or not. It, or the same median for one machine's jobs (see **Finish estimate**), stands in for the Auto rate while the repo's Auto is off, or paused with jobs running, or while its running jobs have all its work left; a job's number of issues doesn't change it. A repo that has never merged a job has none.
 _Avoid_: merge rate, average job time
 
 **Finish estimate**:
-When a repo should finish its work. With Auto on: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on, while Auto is paused, or with no work left. With Auto off: when its running jobs should end (nothing starts from the queue), each at its start plus the repo's typical job length, or now if it is already past that; the finish is the latest of those ends. There is none before the repo's first merged job, or with no jobs running. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
+When a repo should finish its work. With Auto on and work left that no running job has: its work left at its Auto rate, now plus work left divided by the rate; there is none before its first merge since Auto was turned on. With Auto on and all its work left in running jobs, or with Auto off or paused (nothing starts from the queue): when its running jobs should end, the latest of their ends, which needs no Auto rate; there is none before the repo's first merged job, or with no jobs running. With Auto on there is none either with no work left, or while its queue hasn't been read or can't be, unless it is paused with jobs running. A running job is compared with the repo's merged jobs on its own machine (the Mac or a worker) when at least 5 ran there, else with those on all machines. It ends once it has run the median length of the last 10 of them (over all machines, the typical job length), not counting any time between an end and a resume. One that has already run that long is expected to run the median length of those of the last 20 of them that ran longer than it has so far or, if none did, that median of the last 10 again from now: never to finish now. The finish over all repos is the latest of theirs; a paused repo with work left and no finish is left out of it, and counted apart from the paused ones whose running jobs are in it. The global Pause, a memory pause and a slow Mac don't hold back a repo with Auto off: its running jobs carry on.
 _Avoid_: ETA, forecast
 
 **Config status**:
@@ -301,7 +305,7 @@ The token a device signs in with at the LAN level, apart from the one the Mac's 
 _Avoid_: remote password, device key
 
 **Wall display**:
-A page that only shows what Code Factory is doing (what needs you, what is running, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from. It also shows what each cloud worker has used this month, in dollars, to anyone who can see the screen; never the account's total or spend cap. One set up from the console is light, dark, or as its device is, as chosen for that worker. While the Mac is slow to answer, its last data stays up, with its age once that is over 15 seconds; after 75 seconds without an answer, a message that the Mac can't be reached takes over. That goes by the answers the display gets, not by whether the Mac counts as a **slow Mac**.
+A page that only shows what Code Factory is doing (what needs you, what is running and when it should finish, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The finish is the **finish estimate** over all repos, worked out by the Mac as the console's is, and shows only while jobs run that don't wait on you. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from. It also shows what each cloud worker has used this month, in dollars, to anyone who can see the screen; never the account's total or spend cap. One choice covers every wall display: light, dark, or each as its device is. While the Mac is slow to answer, its last data stays up, with its age once that is over 15 seconds; after 75 seconds without an answer, a message that the Mac can't be reached takes over. That goes by the answers the display gets, not by whether the Mac counts as a **slow Mac**.
 _Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
 
 **Night hours**:

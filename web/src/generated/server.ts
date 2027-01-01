@@ -131,6 +131,15 @@ export interface RepoState extends RepoConfig {
   skipped: tracker.Item[]; // items the operator skipped, for Unskip
   error?: string; // why its queue couldn't be read
   /**
+   * LimitedUntil is set while GitHub limits requests, for every repo at once: when code-factory asks it again. Until then
+   * no queue or pull request is read from GitHub, and nothing that needs one starts. What is shown is then the last queue
+   * that was read, with its open pull requests, and QueueReadAt when that was; none when it never was since code-factory
+   * started. Once the wait is over, QueueReadAt without LimitedUntil says that the queue is being read again. Error is for
+   * any other reason.
+   */
+  limitedUntil?: string;
+  queueReadAt?: string;
+  /**
    * QueueReading: its queue was never read yet, and is being read from GitHub (a repo just added); Queue, Held
    * and MissingLabels are empty until it lands.
    */
@@ -175,7 +184,7 @@ export interface RepoState extends RepoConfig {
   waitingForWorker?: string;
   /**
    * Estimate is its finish estimate (auto.go): with Auto on, its Auto rate and work left; with Auto off, its typical
-   * job length over its running jobs.
+   * job length over its running jobs, as while Auto is paused and jobs run, or while those have all the work left.
    */
   estimate?: RepoEstimate;
   /**
@@ -493,7 +502,8 @@ export interface Pause {
 }
 /**
  * RepoEstimate is a repo's finish estimate (internal/estimate), as the page shows it: with Auto on, from its Auto rate
- * and work left; with Auto off (AutoOff), from its typical job length and its running jobs.
+ * and work left; with Auto off (AutoOff), from its typical job length and its running jobs, as with PausedRunning and
+ * RunningOnly.
  */
 export interface RepoEstimate {
   autoOff?: boolean; // Auto is off: JobLength, not Rate, and WorkLeft only the live jobs' issues
@@ -501,17 +511,21 @@ export interface RepoEstimate {
   jobLength?: number /* int64 */; // Auto off: the typical job length in seconds; none before a merge
   workLeft: number /* int */; // the queue's unskipped issues and those of jobs not merged yet (Auto off: only the latter)
   held: number /* int */; // held issues: shown as +N held, not in the estimate
+  pausedRunning?: boolean; // Auto is on but paused, and Finish is only its running jobs'
+  runningOnly?: boolean; // Auto is on, not paused, its running jobs have all the work left, and Finish is theirs, not the rate's
   finish?: string; // the finish estimate; none when Why says why not
-  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused or queue-empty; with Auto off no-history or no-jobs
+  why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (with no finish of running jobs) or queue-empty; with Auto off no-history or no-jobs
 }
 /**
  * GlobalEstimate is the estimate over the repos with Auto on and those with Auto off that have a typical job length.
  */
 export interface GlobalEstimate {
-  rate?: number /* float64 */; // the sum of the Auto-on repos' rates; none when none has one
-  finish?: string; // the latest finish of those not paused
-  notEstimated: number /* int */; // repos with Auto on and no rate yet
-  paused: number /* int */; // repos with Auto on, a rate and work left that pauses hold: not in Finish
+  rate?: number /* float64 */; // the sum of the rates of the Auto-on repos with work left; none when none has one
+  finish?: string; // the latest of the repos' finishes
+  notEstimated: number /* int */; // repos with Auto on, not paused, and no rate or finish yet
+  noRate: number /* int */; // repos with Auto on, not paused, and no rate yet, whose running jobs have all the work left: in Finish, counted apart
+  pausedRunning: number /* int */; // paused repos with Auto on and running jobs: in Finish for those only, counted apart
+  paused: number /* int */; // repos with Auto on and work left that pauses hold, with no finish: not in Finish
   autoOff: number /* int */; // repos with Auto off and a typical job length: in Finish, counted apart
   why?: 'not-yet' | 'paused' | 'queue-empty' | 'no-history' | 'no-jobs'; // not-yet, paused (the global Pause, or every machine held back), queue-empty or no-jobs
 }
@@ -766,6 +780,10 @@ export interface RemoteAccess {
    */
   nightHours?: config.NightHours;
   /**
+   * DisplayTheme is whether the wall displays are light, dark, or each as its device is: the Mac's console only.
+   */
+  displayTheme?: 'device' | 'light' | 'dark';
+  /**
    * Relay is the Relay level's status: its State is "" while the level is off.
    */
   relay: RelayStatus;
@@ -782,6 +800,12 @@ export interface NightHoursEdit {
   on: boolean;
   from?: string;
   to?: string;
+}
+/**
+ * DisplayThemeEdit is POST /api/display-theme: the theme of every wall display.
+ */
+export interface DisplayThemeEdit {
+  theme: 'device' | 'light' | 'dark';
 }
 /**
  * The Relay level's states (RelayStatus.State).
@@ -936,11 +960,6 @@ export interface WorkerView {
    * once the display link was replaced or revoked. The Mac's console only; "" when there is none.
    */
   wallDisplay?: 'set-up' | 'unfinished' | 'old-link';
-  /**
-   * WallDisplayTheme is whether that display is light, dark, or as its device is. The Mac's console only; "" when there
-   * is no wall display.
-   */
-  wallDisplayTheme?: 'device' | 'light' | 'dark';
   /**
    * Setup are its setup checklist's steps in order, for a worker being set up and for one to repair.
    */
@@ -1132,10 +1151,9 @@ export interface Display {
    */
   dimmed: boolean;
   /**
-   * Theme is the theme chosen for the wall display of the worker the asking display is on. Left out when that worker
-   * isn't known, or has none set up from Settings: a display then keeps the last one it was given.
+   * Theme is whether to be light, dark, or as the device is, the same for every display (displaytheme.go).
    */
-  theme?: 'device' | 'light' | 'dark';
+  theme: 'device' | 'light' | 'dark';
   /**
    * Page names the built display page this Code Factory serves: a display left open loads itself again when it
    * changes, after an update.
@@ -1145,6 +1163,11 @@ export interface Display {
   needsYouCount: number /* int */;
   running: DisplayJob[]; // the running jobs that don't wait on you
   runningCount: number /* int */;
+  /**
+   * Finish is the finish estimate over all repos, the console's own (GlobalEstimate), with the Mac's zone. Left out when
+   * there is none.
+   */
+  finish?: string;
   failed: DisplayFailure[]; // the failed jobs not in Needs you and not dismissed, the newest first
   failedCount: number /* int */;
   /**

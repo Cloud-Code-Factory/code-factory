@@ -26,6 +26,7 @@ func checks(on map[string]workers.Readiness, tools ...string) *workers.ToolCheck
 // A tool needs a command of the operator's on a worker that lacks it and where the install plan would have none for it: a
 // Mac lacks ways Linux has. One that is only the operator's to run, as sudo asks for a password, needs none.
 func TestWhichToolsNeedACommand(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	needs := workers.RepoTools{Repo: "acme/api", Tools: []string{"go", "gofmt", "make", "jq", "cf-test", "just", "docker"},
 		Installs: map[string]string{"jq": "get jq", "just": "get just"}}
@@ -55,9 +56,26 @@ func TestWhichToolsNeedACommand(t *testing.T) {
 	}
 }
 
+// Nor does gofmt where a good Go is there without it on the PATH, whether or not the repo lists go too.
+func TestGofmtBesideAGoNeedsNoCommand(t *testing.T) {
+	f := newFakeSSH(t)
+	f.worker("box", "Linux", "aarch64", 4)
+	f.tool("box", "go", "echo go version go1.27.0 linux/arm64")
+	for _, tools := range [][]string{{"go", "gofmt"}, {"gofmt"}} {
+		r := f.ssh().Check(t.Context(), "box", accounts, workers.RepoTools{Repo: "acme/api", Go: "1.27.0", Tools: tools})
+		if got := checks(map[string]workers.Readiness{"box": r}, tools...).Tools["gofmt"]; got.NeedsCommand != nil {
+			t.Errorf("listing %q: a command needed on %q", tools, got.NeedsCommand)
+		}
+		if got := lines(workers.Setup{Last: &r}.Plan()); !slices.Equal(got, []string{"gofmt: " + workers.LinkGofmt}) {
+			t.Errorf("listing %q: the plan is %q", tools, got)
+		}
+	}
+}
+
 // Another repo's install command serves a tool here too, so none is asked for; where others give different ones, none runs.
 // The repo's own is left out of it.
 func TestAnotherReposCommandServes(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	needs := func(repo, command string) workers.RepoTools {
@@ -89,6 +107,7 @@ func TestAnotherReposCommandServes(t *testing.T) {
 // Where other repos give different commands for a tool, the plan runs none, not even Code Factory's own: the settings name
 // those repos, and ask for no command, as one more wouldn't run either.
 func TestOtherReposCommandsDiffer(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	r := f.ssh().Check(t.Context(), "box", accounts,
@@ -106,6 +125,7 @@ func TestOtherReposCommandsDiffer(t *testing.T) {
 // Every check looks for Go and the common commands, for the settings alone: one missing that no repo lists changes nothing
 // else. What a worker was never looked at for is not checked, never lacking.
 func TestCommonToolsOnlyInform(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "curl", "exit 0")
@@ -138,6 +158,7 @@ func TestCommonToolsOnlyInform(t *testing.T) {
 
 // Another repo's own tool isn't named among those the workers have, but one typed here has its answer.
 func TestAnotherReposTool(t *testing.T) {
+	t.Parallel()
 	r := workers.Readiness{OS: "linux", Arch: "amd64", Tools: map[string]bool{"just": true, "cargo": false}}
 	got := checks(map[string]workers.Readiness{"box": r})
 	if len(got.Have) != 0 || !reflect.DeepEqual(got.Tools, map[string]workers.ToolCheck{"just": {}, "cargo": {NeedsCommand: []string{"box"}}}) {

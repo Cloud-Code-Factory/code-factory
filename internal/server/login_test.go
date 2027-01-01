@@ -91,18 +91,23 @@ func TestSignInWithACode(t *testing.T) {
 		}
 	}
 
-	if code, _, msg := postLogin(t, s, "/api/login/code", `{"configDir":"`+work+`","code":"abc-123"}`); code != http.StatusOK {
+	for _, bad := range []string{"abc", "#abc", "abc#", "a#b#c", "a b#c"} {
+		if code, _, msg := postLogin(t, s, "/api/login/code", `{"configDir":"`+work+`","code":"`+bad+`"}`); code != http.StatusBadRequest || !strings.Contains(msg, "including the # in the middle") {
+			t.Errorf("the code %q: %d %q, want 400 and to copy all of it", bad, code, msg)
+		}
+	}
+	if code, _, msg := postLogin(t, s, "/api/login/code", `{"configDir":"`+work+`","code":"abc#123"}`); code != http.StatusOK {
 		t.Fatalf("code: %d %q", code, msg)
 	}
 	waitLogin(t, s, work, "done")
-	if got := s.LoginCodes(); len(got) != 1 || got[0] != "abc-123" {
-		t.Errorf("claude read the codes %q, want [abc-123]", got)
+	if got := s.LoginCodes(); len(got) != 1 || got[0] != "abc#123" {
+		t.Errorf("claude read the codes %q, want [abc#123]", got)
 	}
 	a, _ := accountNamed(accountsNow(t, s), "work")
 	if !a.LoggedIn || a.Plan != "pro" || a.LoginEnded != "" {
 		t.Errorf("the work account once signed in: %+v, want signed in on pro at once", a)
 	}
-	if code, _, _ := postLogin(t, s, "/api/login/code", `{"configDir":"`+work+`","code":"again"}`); code != http.StatusConflict {
+	if code, _, _ := postLogin(t, s, "/api/login/code", `{"configDir":"`+work+`","code":"again#code"}`); code != http.StatusConflict {
 		t.Errorf("a code with no login waiting: %d, want 409", code)
 	}
 }
@@ -141,7 +146,7 @@ func TestASignInThatFailsSaysWhy(t *testing.T) {
 	s.SetLoginMode("")
 	postLogin(t, s, "/api/login", `{"configDir":"`+dir+`"}`)
 	waitLogin(t, s, dir, "waiting")
-	postLogin(t, s, "/api/login/code", `{"configDir":"`+dir+`","code":"bad"}`)
+	postLogin(t, s, "/api/login/code", `{"configDir":"`+dir+`","code":"bad#code"}`)
 	if st := waitLogin(t, s, dir, "failed"); !strings.Contains(st.Error, "Invalid code") {
 		t.Errorf("the error %q, want claude's output", st.Error)
 	}

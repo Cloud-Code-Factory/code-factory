@@ -388,6 +388,7 @@ func (s *Server) remoteAccess(w http.ResponseWriter, r *http.Request) {
 		v.TunnelIngress = tunnelIngressTemplate(sw.Listener.Dir)
 		v.OldDisplays = s.oldDisplays()
 		v.NightHours = s.cfg.WallDisplayNightHours()
+		v.DisplayTheme = s.displayTheme()
 	}
 	if !local {
 		// Read-only: the file paths on this machine, why a level didn't start (which names them), and the addresses

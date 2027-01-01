@@ -27,6 +27,7 @@ import (
 
 	"github.com/Cloud-Code-Factory/code-factory/internal/accounts"
 	"github.com/Cloud-Code-Factory/code-factory/internal/config"
+	"github.com/Cloud-Code-Factory/code-factory/internal/github"
 	"github.com/Cloud-Code-Factory/code-factory/internal/jobs"
 	"github.com/Cloud-Code-Factory/code-factory/internal/placement"
 	"github.com/Cloud-Code-Factory/code-factory/internal/resources"
@@ -126,10 +127,12 @@ func (s *Scheduler) Kick() {
 	}
 }
 
-// Run makes a pass now, then every refresh and on every Kick, until ctx ends.
+// Run makes a pass now, then every refresh, on every Kick and once GitHub may be read again after its rate limit, until ctx
+// ends.
 func (s *Scheduler) Run(ctx context.Context, refresh time.Duration) {
 	t := time.NewTicker(refresh)
 	defer t.Stop()
+	defer github.OnRateLimitEnd(s.Kick)() // a pass under way then may have found reads held back: another follows it
 	for {
 		s.Fill(ctx)
 		select {
@@ -222,7 +225,9 @@ func (s *Scheduler) pass(ctx context.Context) {
 		}
 		if err != nil {
 			failed++
-			slog.Warn("reading the queue", "repo", repo.Name, "error", err)
+			if !github.IsRateLimit(err) { // logged once, for every repo
+				slog.Warn("reading the queue", "repo", repo.Name, "error", err)
+			}
 			continue
 		}
 		// Reading the queue takes a while: Auto goes by the settings as they are now, a new Where jobs run too.
@@ -272,6 +277,8 @@ func (s *Scheduler) fillRepo(ctx context.Context, repo config.Repo, q tracker.Qu
 		switch {
 		case err == nil:
 			free--
+		case github.IsRateLimit(err):
+			return nil // no other start would get further: the pass once the wait is over goes on
 		case errors.As(err, &refused):
 			// gone from the queue meanwhile, or started by hand: the next item
 			slog.Info("Auto start refused", "repo", repo.Name, "numbers", fmt.Sprint(it.Numbers()), "why", refused.Msg)
@@ -562,6 +569,9 @@ func (s *Scheduler) noteComments(ctx context.Context, repo string, last state.Jo
 			before = -1
 		}
 		found, err := tracker.TrustedCommentSince(ctx, repo, n, before, last.Since)
+		if github.IsRateLimit(err) {
+			return
+		}
 		if err != nil {
 			slog.Warn("reading who commented on a failed item", "repo", repo, "number", n, "job", last.Name, "error", err)
 			continue

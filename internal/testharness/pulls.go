@@ -38,6 +38,9 @@ type PR struct {
 	Assignees     []string `json:"assignees,omitempty"`
 	Reviewers     []string `json:"reviewers,omitempty"`
 	ReviewerTeams []string `json:"reviewerTeams,omitempty"`
+	// Closes are the issues it closes, and MergedAt is when it merged.
+	Closes   []int     `json:"closes,omitempty"`
+	MergedAt time.Time `json:"mergedAt,omitzero"`
 }
 
 // FailPRs makes every gh pr call about repo, and every query for its pull requests, fail from now on, with msg ("" lets them work again).
@@ -75,6 +78,19 @@ func (s *Server) FailGh(repo, msg string) {
 		}
 		return fails
 	})
+}
+
+// GitHubRateLimit is how GitHub refuses reads for its rate limit (LimitGitHub).
+type GitHubRateLimit = fakegithub.RateLimit
+
+// GitHubRateLimitSays starts what GitHub says to a read it refuses for its rate limit.
+const GitHubRateLimitSays = fakegithub.RateLimitSays
+
+// LimitGitHub has GitHub refuse the server's reads for its rate limit from now on, as l says; nil: no more. gh's calls go on
+// working.
+func (s *Server) LimitGitHub(l *GitHubRateLimit) {
+	s.t.Helper()
+	s.editWorld("limit", func(json.RawMessage) any { return l })
 }
 
 // SetMe changes the login the fake gh is signed in as, as Options.Me sets it from the start; "" makes gh api user fail.
@@ -236,7 +252,7 @@ func (s *Server) CloseIssue(repo string, number int) {
 		_ = json.Unmarshal(raw, &issues)
 		for i, is := range issues[repo] {
 			if is.Number == number {
-				issues[repo][i].State = "CLOSED"
+				issues[repo][i].State, issues[repo][i].Status = "CLOSED", "" // Done
 			}
 		}
 		return issues

@@ -557,7 +557,7 @@ func start(o options) (*started, error) {
 	h.Uses = uses.New(window.InUseIn(store), cfg.Worker)
 	h.Jobs = &jobs.Manager{Cfg: cfg, Store: store, Tmux: tm, Self: self, Dir: o.dir, PluginDir: pluginPath,
 		HookBase: fmt.Sprintf("http://127.0.0.1:%d", port), Env: os.Environ(), Notify: notifier,
-		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}
+		Uses: h.Uses, Workers: ssh, WorkerSocket: o.workerSocket, Reach: &workers.Reach{}, Holds: &workers.HoldRenewals{}, Grants: cloudGrants{cfg: cfg, dir: o.dir, made: &sync.Map{}}}
 	h.Terms = term.New(tm)
 	h.Terms.Ended = func() { h.Jobs.AskMacTmux(time.Second) }
 	h.Resources = &resources.Sampler{Src: resources.System{}, MinTicks: resources.TicksPerSecond * uint64(runtime.NumCPU())}
@@ -582,7 +582,7 @@ func start(o options) (*started, error) {
 	// Workers' readiness is checked on add, on Test and every few minutes.
 	// Its checks and the jobs' own commands share whether each worker can be reached.
 	// A Fly Sprite that nothing uses is asleep: not checked, so it can suspend, until something does.
-	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach,
+	monitor := &workers.Monitor{SSH: *ssh, Reach: h.Jobs.Reach, Holds: h.Jobs.Holds,
 		Busy:             h.Uses.Awake,
 		LocalNetworkHint: runtime.GOOS == "darwin",
 		Accounts:         func() []workers.Account { return withLogins(workers.AccountsOf(cfg), h.Accounts.Last()) },

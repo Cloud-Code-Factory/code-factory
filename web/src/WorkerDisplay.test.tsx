@@ -31,6 +31,15 @@ async function openPi() {
   return screen.getByRole("listitem", { name: "pi" });
 }
 
+// openTab opens Settings at Wall display, with pi chosen to be set up when pick is given.
+async function openTab(pick?: "pick") {
+  window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings/wall-display`);
+  render(<App />);
+  await screen.findByRole("region", { name: "Set up on a worker" });
+  if (pick) fireEvent.change(screen.getByLabelText("Worker"), { target: { value: "pi" } });
+}
+
+const having = () => screen.findByRole("region", { name: "Workers with a wall display" });
 const section = () => screen.findByRole("region", { name: "Wall display on pi" });
 const posts = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
 const gets = (api: FakeApi, path: string) => api.calls.filter((c) => c.method === "GET" && c.path === path).length;
@@ -45,19 +54,32 @@ describe("A worker's wall display", () => {
   it("names what is missing with its fix, and offers nothing to run", async () => {
     const api = fake(pi());
     api.displayChecks.pi = { missing: [{ kind: "token", text: "There is no display link yet.", fix: "Create one." }, { kind: "screen", text: "No screen is connected.", fix: "Connect one." }], warnings: [] };
-    await openPi();
+    await openTab("pick");
     const s = await section();
-    expect(within(s).getByRole("link", { name: "Learn more about the wall display" })).toHaveAttribute("href", "https://codefactory.cloud/docs/wall-display/");
     expect(posts(api, "/api/worker/display/check")).toEqual([]); // only on a click
     fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
     const missing = await within(s).findByRole("list", { name: "Missing" });
-    expect(within(missing).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["There is no display link yet. Create one. Open Remote access", "No screen is connected. Connect one."]);
+    expect(within(missing).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["There is no display link yet. Create one.", "No screen is connected. Connect one."]);
     expect(within(s).queryByRole("button", { name: "Run these commands" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a first setup under way listed, with Cancel, when another worker is picked", async () => {
+    const api = fake(pi());
+    api.workers = { ...api.workers, workers: [pi(), { ...pi(), alias: "shelf" }] };
+    await openTab("pick");
+    const s = await section();
+    fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
+    fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
+    await within(s).findByText("Setting up the wall display on pi…");
+    fireEvent.change(screen.getByLabelText("Worker"), { target: { value: "shelf" } });
+    expect(await screen.findByRole("region", { name: "Wall display on shelf" })).toBeVisible();
+    expect(within(await section()).getByText("Setting up the wall display on pi…")).toBeVisible();
+    expect(within(await section()).getByRole("button", { name: "Cancel" })).toBeVisible();
   });
 
   it("shows the commands and who can read the token, and runs them by their plan on a second click", async () => {
     const api = fake(pi());
-    await openPi();
+    await openTab("pick");
     const s = await section();
     fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
     expect(within(await within(s).findByRole("list", { name: "Commands to run" })).getAllByRole("listitem").map((l) => l.textContent)).toEqual(["Write the page: write page.html", "Open it: open it"]);
@@ -67,89 +89,20 @@ describe("A worker's wall display", () => {
     expect(posts(api, "/api/worker/display")).toEqual([]);
     fireEvent.click(within(s).getByRole("button", { name: "Run these commands" }));
     expect(await within(s).findByText("Setting up the wall display on pi…")).toBeVisible();
-    expect(posts(api, "/api/worker/display")).toEqual([{ alias: "pi", plan: "p1", choice: "set-up", theme: "device" }]);
+    expect(posts(api, "/api/worker/display")).toEqual([{ alias: "pi", plan: "p1", choice: "set-up" }]);
 
     setTo(api, "set-up");
     api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
-    expect(await within(s).findByText(/^Its browser is open\. It last read what it shows at /)).toBeVisible();
-    expect(within(s).getByRole("button", { name: /^Repair/ })).toBeVisible();
-  });
-
-  it("is set up light or dark, as chosen before the commands run", async () => {
-    const api = fake(pi());
-    await openPi();
-    const s = await section();
-    expect(within(s).queryByLabelText("Light or dark")).not.toBeInTheDocument();
-    fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
-    const theme = await within(s).findByLabelText("Light or dark");
-    expect(theme).toHaveDisplayValue("Match the device");
-    expect(within(theme).getAllByRole("option").map((o) => o.textContent)).toEqual(["Match the device", "Light", "Dark"]);
-    fireEvent.change(theme, { target: { value: "dark" } });
-    fireEvent.click(within(s).getByRole("button", { name: "Run these commands" }));
-    await waitFor(() => expect(posts(api, "/api/worker/display")).toEqual([{ alias: "pi", plan: "p1", choice: "set-up", theme: "dark" }]));
-    expect(posts(api, "/api/worker/display/theme")).toEqual([]);
-  });
-
-  it("starts from matching the device again once the display was removed", async () => {
-    const api = fake(pi());
-    await openPi();
-    const s = await section();
-    const setUp = async () => {
-      fireEvent.click(await within(s).findByRole("button", { name: /^Set up/ }));
-      return within(s).findByLabelText("Light or dark");
-    };
-    const run = async (now: Worker["wallDisplay"]) => {
-      fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
-      await within(s).findByRole("button", { name: "Cancel" });
-      setTo(api, now);
-      api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
-    };
-    fireEvent.change(await setUp(), { target: { value: "dark" } });
-    await run("set-up");
-    fireEvent.click(await within(s).findByRole("button", { name: /^Remove/ }));
-    await run(undefined);
-    expect(await setUp()).toHaveDisplayValue("Match the device");
-  });
-
-  it("follows a setup whose theme couldn't be saved, and says so", async () => {
-    const api = fake(pi());
-    api.displayUnsaved = "The choice of light or dark wasn't saved: the disk is full";
-    await openPi();
-    const s = await section();
-    fireEvent.click(within(s).getByRole("button", { name: /^Set up/ }));
-    fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
-    expect(await within(s).findByText(/the disk is full/)).toBeVisible();
-    expect(within(s).getByText("Setting up the wall display on pi…")).toBeVisible();
-    expect(within(s).getByRole("button", { name: "Cancel" })).toBeEnabled();
-  });
-
-  it("changes a set-up display's theme at once, running nothing, says when it can't, and leaves it out of a Repair", async () => {
-    const api = fake(pi({ wallDisplay: "set-up", wallDisplayTheme: "light" }));
-    await openPi();
-    const s = await section();
-    const theme = within(s).getByLabelText("Light or dark");
-    expect(theme).toHaveDisplayValue("Light");
-    fireEvent.change(theme, { target: { value: "dark" } });
-    await waitFor(() => expect(theme).toBeEnabled());
-    expect(theme).toHaveDisplayValue("Dark");
-    expect(posts(api, "/api/worker/display/theme")).toEqual([{ alias: "pi", theme: "dark" }]);
-    expect(posts(api, "/api/worker/display")).toEqual([]);
-
-    api.fail = { status: 500, error: "the config can't be written" };
-    fireEvent.change(theme, { target: { value: "device" } });
-    expect(await within(s).findByText("the config can't be written")).toBeVisible();
-    expect(theme).toHaveDisplayValue("Dark");
-    api.fail = undefined;
-
-    fireEvent.click(within(s).getByRole("button", { name: /^Repair/ }));
-    fireEvent.click(await within(s).findByRole("button", { name: "Run these commands" }));
-    await waitFor(() => expect(posts(api, "/api/worker/display")).toEqual([{ alias: "pi", plan: "p1", choice: "set-up" }]));
+    // It is listed with the workers that have one now, and no longer offered.
+    expect(await within(await having()).findByText(/^Its browser is open\. It last read what it shows at /)).toBeVisible();
+    expect(within(await section()).getByRole("button", { name: /^Repair/ })).toBeVisible();
+    expect(screen.queryByLabelText("Worker")).not.toBeInTheDocument();
   });
 
   it("reads the workers once when a run ends, however slow that is, and shows the end after it", async () => {
     const api = fake(pi());
     api.displayRuns.pi = { choice: "set-up", phase: "running", runs: [] };
-    await openPi();
+    await openTab();
     const s = await section();
     expect(await within(s).findByText("Setting up the wall display on pi…")).toBeVisible();
     const before = gets(api, "/api/workers");
@@ -162,14 +115,14 @@ describe("A worker's wall display", () => {
     expect(gets(api, "/api/workers")).toBe(before + 1);
     expect(within(s).getByText("Setting up the wall display on pi…")).toBeVisible();
     answer();
-    expect(await within(s).findByText(/^Its browser is open\./)).toBeVisible();
+    expect(await within(await having()).findByText(/^Its browser is open\./)).toBeVisible();
     expect(gets(api, "/api/workers")).toBe(before + 1);
   });
 
   it("keeps saying why a Cancel was refused until the operator acts again, but a failed read only until one works", async () => {
     const api = fake(pi());
     api.displayRuns.pi = { choice: "set-up", phase: "running", runs: [] };
-    await openPi();
+    await openTab();
     const s = await section();
     await within(s).findByText("Setting up the wall display on pi…");
     api.fail = { status: 502, error: "the connection dropped" };
@@ -189,13 +142,13 @@ describe("A worker's wall display", () => {
     expect(await within(s).findByRole("alert")).toHaveTextContent("the change to the wall display was canceled");
     // Still said when Settings opens again.
     cleanup();
-    await openPi();
+    await openTab();
     expect(await within(await section()).findByRole("alert")).toHaveTextContent("the change to the wall display was canceled");
   });
 
   it("is removed on a second click, after its commands were shown", async () => {
     const api = fake(pi({ wallDisplay: "set-up" }));
-    await openPi();
+    await openTab();
     const s = await section();
     fireEvent.click(within(s).getByRole("button", { name: /^Remove/ }));
     const ask = await within(s).findByRole("group", { name: "Remove the wall display from pi" });
@@ -204,7 +157,8 @@ describe("A worker's wall display", () => {
     await waitFor(() => expect(posts(api, "/api/worker/display")).toEqual([{ alias: "pi", plan: "remove", choice: "remove" }]));
     setTo(api, undefined);
     api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
-    expect(await within(s).findByRole("button", { name: /^Set up/ })).toBeVisible();
+    expect(await screen.findByRole("option", { name: "pi" })).toBeInTheDocument(); // to be set up again
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Wall display on pi" })).not.toBeInTheDocument());
   });
 
   it("is offered to go first when its worker is removed, which works without it too", async () => {
@@ -214,13 +168,24 @@ describe("A worker's wall display", () => {
     press();
     expect(within(row).queryByRole("alertdialog")).not.toBeInTheDocument(); // this question is the only one
     fireEvent.click(within(row).getByRole("button", { name: "Remove the wall display first" }));
+    expect(window.location.hash).toBe("#/settings/wall-display");
     expect(await within(await section()).findByRole("group", { name: "Remove the wall display from pi" })).toBeVisible();
+    expect(within(await section()).getByRole("heading", { name: "pi" })).toHaveFocus();
     expect(posts(api, "/api/worker/remove")).toEqual([]);
-    // Asked for once: the section shown again after the setup checklist doesn't open it again.
-    fireEvent.click(within(row).getByRole("button", { name: "Open the setup checklist" }));
-    fireEvent.click(within(row).getByRole("button", { name: "Close the setup checklist" }));
+    // Asked for once: with those commands put aside, another look at the tab doesn't open them again.
+    fireEvent.click(within(await section()).getByRole("button", { name: /^Repair/ }));
+    await within(await section()).findByRole("group", { name: "A wall display on pi" });
+    fireEvent.click(screen.getByRole("tab", { name: "Workers" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Wall display" }));
     await within(await section()).findByText(/^Its browser is open/);
     expect(within(await section()).queryByRole("group", { name: "Remove the wall display from pi" })).not.toBeInTheDocument();
+    // Asked again, on a tab that is there already.
+    fireEvent.click(screen.getByRole("tab", { name: "Workers" }));
+    press();
+    fireEvent.click(within(row).getByRole("button", { name: "Remove the wall display first" }));
+    expect(await within(await section()).findByRole("group", { name: "Remove the wall display from pi" })).toBeVisible();
+    expect(within(await section()).getByRole("heading", { name: "pi" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("tab", { name: "Workers" }));
     press();
     fireEvent.click(within(row).getByRole("button", { name: "Remove only the worker" }));
     expect(await screen.findByText("Removed pi.")).toBeVisible();
@@ -241,12 +206,21 @@ describe("A worker's wall display", () => {
     expect(within(row).getByRole("alertdialog", { name: "Remove pi?" })).toBeVisible();
   });
 
-  it("is on no Mac, no cloud worker, and no remote device's page", async () => {
+  it("is in its worker's details as a line and a link, on no Mac, no cloud worker, and no remote device's page", async () => {
+    for (const [wallDisplay, line] of [["old-link", "It has a wall display. Open Wall display"], [undefined, "It has no wall display. Open Wall display"]] as const) {
+      fake(pi({ wallDisplay }));
+      const link = within(await openPi()).getByRole("link", { name: "Open Wall display" });
+      expect(link.parentElement).toHaveTextContent(line);
+      expect(screen.queryByRole("button", { name: /wall display|Check the display/ })).not.toBeInTheDocument();
+      fireEvent.click(link);
+      expect(await screen.findByRole("region", { name: "Wall display" })).toBeVisible();
+      cleanup();
+    }
     for (const [w, canEdit] of [[pi({ readiness: { ...readiness, os: "darwin" } }), true], [pi({ cloud: true }), true], [pi(), false]] as const) {
       const api = fake(w);
       api.workers = { ...api.workers, canEdit };
       await openPi();
-      expect(screen.queryByRole("region", { name: "Wall display on pi" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "Open Wall display" })).not.toBeInTheDocument();
       cleanup();
     }
   });
