@@ -1,5 +1,4 @@
 import type { State } from "../api";
-import { IssueLinks } from "../IssueLink";
 import { AUTO_WORDS } from "../sharedWords";
 import type { OverviewActions } from "./Overview";
 import { OverviewRow } from "./OverviewRow";
@@ -20,9 +19,9 @@ export function UpNextSection({ state, onRepo }: { state: State } & Pick<Overvie
             <OverviewRow
               key={n.repo}
               title={n.title}
-              where={n.repo}
+              repo={n.repo}
               status={AUTO_WORDS[n.auto]}
-              links={<IssueLinks repo={n.repo} numbers={n.numbers} />}
+              issues={n.numbers}
               onOpen={() => onRepo(n.repo)}
             />
           ))}

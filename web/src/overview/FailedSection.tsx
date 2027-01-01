@@ -1,5 +1,7 @@
 import type { Job } from "../api";
-import { JobDetails } from "../JobWindow";
+import { BaseNotice } from "../BaseNotice";
+import { JobNote, PullRequestNumber } from "../Merge";
+import { NotResponding } from "../NotResponding";
 import { DismissButton, ResumeButton } from "../Stop";
 import { OverviewRow } from "./OverviewRow";
 
@@ -14,8 +16,17 @@ export function FailedSection({ jobs }: { jobs: Job[] }) {
           <OverviewRow
             key={j.id}
             title={j.title}
-            where={j.repo}
-            links={<JobDetails job={j} />}
+            repo={j.repo}
+            issues={j.numbers}
+            pullRequest={j.pr && <PullRequestNumber job={j} />}
+            details={
+              <>
+                <NotResponding of={j} />
+                <JobNote job={j} />
+                {j.error && <span className="win-row-error">{j.error}</span>}
+                <BaseNotice of={j} />
+              </>
+            }
             actions={
               <>
                 <ResumeButton job={j} />
