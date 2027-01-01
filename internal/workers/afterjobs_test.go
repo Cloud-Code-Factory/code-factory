@@ -103,6 +103,7 @@ func (j *jobsWorld) want(when string, implementers int) {
 }
 
 func TestAfterJobsSuggestsOneMoreOrOneFewer(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		implementers int
 		used         float64
@@ -123,6 +124,7 @@ func TestAfterJobsSuggestsOneMoreOrOneFewer(t *testing.T) {
 		"not read":                   {2, 0, false, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: c.implementers})
 			w.run(3, c.used, c.paused)
 			got := workers.AfterJobs(w.store, w.worker())
@@ -134,6 +136,7 @@ func TestAfterJobsSuggestsOneMoreOrOneFewer(t *testing.T) {
 }
 
 func TestAfterJobsWaitsForThreeJobs(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2})
 	w.run(2, 0.3, false)
 	w.read(0.99, true) // with no job there, it says nothing of the numbers
@@ -151,6 +154,7 @@ func TestAfterJobsWaitsForThreeJobs(t *testing.T) {
 }
 
 func TestAChangeOfEitherNumberStartsTheCountAgain(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2})
 	w.run(3, 0.3, false)
 	w.want("three jobs", 3)
@@ -169,6 +173,7 @@ func TestAChangeOfEitherNumberStartsTheCountAgain(t *testing.T) {
 
 // A job that started before the change runs with the old numbers: neither it nor a reading while it works counts.
 func TestAJobThatSpansAChangeIsntCounted(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 2, ImplementersAtOnce: 5})
 	old := w.start()
 	w.read(0.95, true)
@@ -186,6 +191,7 @@ func TestAJobThatSpansAChangeIsntCounted(t *testing.T) {
 
 // The CLI's change is dated when it is made, and a job may start before the running code-factory has taken it in.
 func TestAJobStartedWithTheOldNumberAfterAChangeIsntCounted(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 2, ImplementersAtOnce: 5})
 	w.set(2, 4)
 	old := w.start()
@@ -198,6 +204,7 @@ func TestAJobStartedWithTheOldNumberAfterAChangeIsntCounted(t *testing.T) {
 }
 
 func TestADismissedSuggestionStaysHiddenUntilTheNumbersChange(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2})
 	w.run(3, 0.3, false)
 	dismiss := func(n int) {
@@ -218,6 +225,7 @@ func TestADismissedSuggestionStaysHiddenUntilTheNumbersChange(t *testing.T) {
 }
 
 func TestAWorkerAddedAgainStartsWithNothingKept(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2})
 	w.run(3, 0.3, false)
 	if err := w.cfg.RemoveWorker("mini", nil); err != nil {
@@ -232,6 +240,7 @@ func TestAWorkerAddedAgainStartsWithNothingKept(t *testing.T) {
 }
 
 func TestACloudWorkerHasNoSuggestion(t *testing.T) {
+	t.Parallel()
 	w := newJobsWorld(t, config.Worker{SessionsAtOnce: 1, ImplementersAtOnce: 2, Cloud: &config.CloudWorker{ID: "w", Host: "h", User: "u"}})
 	w.run(3, 0.3, false)
 	w.want("a cloud worker", 0)

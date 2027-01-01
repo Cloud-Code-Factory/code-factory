@@ -28,6 +28,7 @@ func states(steps []workers.SetupStep) string {
 // Each step's state follows from the last check alone: done when nothing in it needs the operator, waiting while an
 // earlier step must come first.
 func TestSetupStepsComeFromTheReadinessCheck(t *testing.T) {
+	t.Parallel()
 	ok := []workers.AccountCheck{{Name: "", SignedIn: true}, {Name: "work", SignedIn: true}}
 	found := func(status workers.Status, accounts []workers.AccountCheck, problems ...workers.Problem) *workers.Readiness {
 		return &workers.Readiness{Status: status, OS: "linux", Arch: "amd64", Accounts: accounts, Problems: problems}
@@ -84,6 +85,7 @@ func TestSetupStepsComeFromTheReadinessCheck(t *testing.T) {
 
 // Every problem is in one step, and each account of the repos on workers has a row that says what it needs next.
 func TestSetupAccountsAndProblems(t *testing.T) {
+	t.Parallel()
 	accounts := []workers.Account{{Name: "", Repos: []string{"o/a"}}, {Name: "out"}, {Name: "new"}, {Name: "other"}, {Name: "later"}}
 	problems := []workers.Problem{{Kind: workers.ProblemSignIn, Account: "out"}, {Kind: workers.ProblemFirstRun, Account: "new"},
 		{Kind: workers.ProblemFirstRun, Account: "other"}, {Kind: workers.ProblemOtherLogin, Account: "other"},

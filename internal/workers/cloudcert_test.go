@@ -286,6 +286,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 // The first command to a cloud worker gets a certificate, and connects with it: the host is never offered the key by
 // itself. The certificate is as the contract has it, its file the owner's alone, and its token in no log.
+// Not in parallel: it reads the log every test shares.
 func TestACloudWorkerIsReachedWithACertificate(t *testing.T) {
 	var log bytes.Buffer
 	was := slog.Default()
@@ -338,6 +339,7 @@ func TestACloudWorkerIsReachedWithACertificate(t *testing.T) {
 // Halfway through its life the certificate is renewed. What runs on the old connection carries on until the token it was
 // opened with ends; new commands go to a new one, before that and after.
 func TestARenewedCertificateMovesToANewConnection(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	r.fake.SSHTokenLife(12 * time.Second) // its spare is 5 s; halfway is 6 s
 	r.watch(t)
@@ -386,6 +388,7 @@ func TestARenewedCertificateMovesToANewConnection(t *testing.T) {
 
 // After a sleep longer than the token's life, the next command gets a new certificate first; so does the watch by itself.
 func TestACertificateIsRenewedAfterALongSleep(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -402,6 +405,7 @@ func TestACertificateIsRenewedAfterALongSleep(t *testing.T) {
 
 // A renewal that fails keeps the certificate there is, and is tried again later, not at once.
 func TestAFailedRenewalKeepsTheCertificate(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -428,6 +432,7 @@ func TestAFailedRenewalKeepsTheCertificate(t *testing.T) {
 // Refused because the Mac is signed out or the account has no cloud workers, the certificate goes, nothing connects, and
 // it says why; put right, the workers are reached again.
 func TestARefusedCertificateStopsCloudWorkers(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -464,6 +469,7 @@ func TestARefusedCertificateStopsCloudWorkers(t *testing.T) {
 
 // A host with no post-quantum key exchange isn't connected to.
 func TestACloudWorkerTakesOnlyThePostQuantumKeyExchange(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t, "curve25519-sha256")
 	err := r.run(t)
 	if _, conns := r.host.seen(); !workers.IsUnreachable(err) || !strings.Contains(err.Error(), "no matching key exchange method") || conns != 0 {
@@ -474,9 +480,10 @@ func TestACloudWorkerTakesOnlyThePostQuantumKeyExchange(t *testing.T) {
 // With an ssh that lacks the key exchange, cloud workers' entries are left out of the ssh config, which it would refuse
 // whole, and nothing connects to one: it says that ssh is too old. The other workers are reached as before.
 func TestAnOldSSHLeavesCloudWorkersOut(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	old := filepath.Join(t.TempDir(), "ssh")
-	if err := os.WriteFile(old, []byte("#!/bin/sh\nif [ \"$1\" = -Q ]; then echo curve25519-sha256; exit 0; fi\necho \"$*\" >> \"$0.log\"\n"), 0o700); err != nil {
+	if err := writeScript(old, []byte("#!/bin/sh\nif [ \"$1\" = -Q ]; then echo curve25519-sha256; exit 0; fi\necho \"$*\" >> \"$0.log\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(filepath.Join(r.dir, "config.json"))
@@ -510,6 +517,7 @@ func TestAnOldSSHLeavesCloudWorkersOut(t *testing.T) {
 // config is written again before the worker is connected to: its name would go to the operator's own ssh config. Left with
 // one this ssh can't read, it is written again without.
 func TestACloudWorkersEntryIsPutRight(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -523,7 +531,7 @@ func TestACloudWorkersEntryIsPutRight(t *testing.T) {
 	}
 
 	old := filepath.Join(t.TempDir(), "ssh")
-	if err := os.WriteFile(old, []byte("#!/bin/sh\necho curve25519-sha256\n"), 0o700); err != nil {
+	if err := writeScript(old, []byte("#!/bin/sh\necho curve25519-sha256\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.Load(filepath.Join(r.dir, "config.json"))
@@ -541,6 +549,7 @@ func TestACloudWorkersEntryIsPutRight(t *testing.T) {
 
 // A Code Factory Cloud that doesn't answer holds up neither a command past its own time nor the end of the watch.
 func TestACertificateIsWaitedForNoLongerThanAsked(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0") // takes connections and says nothing
 	if err != nil {
@@ -578,6 +587,7 @@ func TestACertificateIsWaitedForNoLongerThanAsked(t *testing.T) {
 
 // With no cloud worker left, the certificate goes: signed out after that, this Mac would otherwise keep a live token.
 func TestTheCertificateGoesWithTheLastCloudWorker(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -597,6 +607,7 @@ func TestTheCertificateGoesWithTheLastCloudWorker(t *testing.T) {
 // Signed in again while a certificate was being got, the answer that the old sign-in is dead isn't held against the new one:
 // its workers are reached at once.
 func TestARefusedSignInSaysNothingOfANewerOne(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	path := filepath.Join(r.dir, cloud.TokenFile)
 	older, err := os.ReadFile(path)
@@ -635,6 +646,7 @@ func TestARefusedSignInSaysNothingOfANewerOne(t *testing.T) {
 // Once the account is seen to be good again, a refusal is asked about again at once: no wait, though the last try failed a
 // moment ago. While it still holds, it is what Why says.
 func TestARefusalIsAskedAboutAgain(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	r.fake.RefuseSSHTokens(cloud.CodeWorkersNotIncluded)
 	if err := r.run(t); !workers.IsUnreachable(err) {
@@ -655,10 +667,11 @@ func TestARefusalIsAskedAboutAgain(t *testing.T) {
 // An ssh that couldn't be asked which key exchanges it has isn't called too old: it is asked again, and the workers' entries
 // left out meanwhile are put back.
 func TestAnSSHThatCouldntBeAskedIsAskedAgain(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	dir := t.TempDir()
 	flaky := filepath.Join(dir, "ssh")
-	if err := os.WriteFile(flaky, []byte("#!/bin/sh\nif [ \"$1\" = -Q ] && [ -e \"$0.busy\" ]; then exit 1; fi\nexec ssh \"$@\"\n"), 0o700); err != nil {
+	if err := writeScript(flaky, []byte("#!/bin/sh\nif [ \"$1\" = -Q ] && [ -e \"$0.busy\" ]; then exit 1; fi\nexec ssh \"$@\"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(flaky+".busy", nil, 0o600); err != nil {
@@ -697,6 +710,7 @@ func TestAnSSHThatCouldntBeAskedIsAskedAgain(t *testing.T) {
 
 // Wait returns once a renewal has ended the shared connection it moved the workers off.
 func TestWaitEndsTheOldConnection(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)

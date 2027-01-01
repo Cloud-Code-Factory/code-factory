@@ -11,6 +11,7 @@ import (
 // A worker is down from the first command that didn't get through until one does; a command that ran and failed
 // doesn't put it down. While it is down it is tried again only after its backoff.
 func TestReachKeepsWhetherAWorkerAnswers(t *testing.T) {
+	t.Parallel()
 	var r workers.Reach
 	if _, _, down := r.Down("mini"); down || !r.Due("mini") {
 		t.Fatal("a worker never tried is down, or not due")
@@ -50,6 +51,7 @@ func TestReachKeepsWhetherAWorkerAnswers(t *testing.T) {
 // A worker that stopped answering the jobs' commands reads Unreachable in its last check, so Settings shows it and
 // Auto places nothing on it, until it answers again.
 func TestMonitorShowsAWorkerThatDroppedOffUnreachable(t *testing.T) {
+	t.Parallel()
 	m := &workers.Monitor{Reach: &workers.Reach{}}
 	if _, ok := m.Last("mini"); ok {
 		t.Fatal("a check before any ran")
@@ -67,6 +69,7 @@ func TestMonitorShowsAWorkerThatDroppedOffUnreachable(t *testing.T) {
 
 // Commands under way that fail together make the next try wait once, not longer for each.
 func TestABurstOfRefusalsIsOneTry(t *testing.T) {
+	t.Parallel()
 	var r workers.Reach
 	for range 20 {
 		r.Note("mini", workers.UnreachableError{Msg: "ssh mini: SSH session rejected: rate_limited"})

@@ -23,6 +23,7 @@ func addressEntry(dir string) workers.HostEntry {
 // The entry of a worker added by its address comes before the operator's config, whose Host * can't change where it
 // connects or how its host key is checked, but still says which keys of theirs are offered.
 func TestAnAddressedWorkersEntryHoldsAgainstTheOperatorsDefaults(t *testing.T) {
+	t.Parallel()
 	needSSH(t)
 	user := filepath.Join(t.TempDir(), "config")
 	if err := os.WriteFile(user, []byte("Host *\n  HostName elsewhere\n  User op\n  Port 1\n  ProxyJump bastion\n  StrictHostKeyChecking no\n"+
@@ -54,6 +55,7 @@ func TestAnAddressedWorkersEntryHoldsAgainstTheOperatorsDefaults(t *testing.T) {
 
 // Writing the ssh config without a worker removes the host key kept for it, and no other file.
 func TestARemovedWorkersHostKeyGoes(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	user := filepath.Join(t.TempDir(), "config")
 	for _, f := range []string{"cloud_known_hosts", "cloud_known_hosts.gone", "worker_known_hosts.pi.123", "config.json"} {
@@ -84,7 +86,7 @@ func TestARemovedWorkersHostKeyGoes(t *testing.T) {
 }
 
 // The commands that put the operator's key on a machine copy the key ssh will offer, and make one first only when they
-// have none.
+// have none. Not in parallel: it sets PATH and HOME.
 func TestTheCommandsForARefusedKeyFollowTheKeysThereAre(t *testing.T) {
 	bin := t.TempDir()
 	write := func(path, text string, mode os.FileMode) {
@@ -138,6 +140,7 @@ exit 255
 
 // A worker added by its address is only in code-factory's own ssh config, so its commands name that file.
 func TestAnAddressedWorkersCommandsNameTheSSHConfig(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("pi", "Linux", "aarch64", 4)
 	f.tool("pi", "claude", `echo '{"loggedIn": false}'`)
@@ -153,6 +156,7 @@ func TestAnAddressedWorkersCommandsNameTheSSHConfig(t *testing.T) {
 // The app and the CLI each write the ssh config: one that read the config file before the other added a worker keeps its
 // entry and host key.
 func TestAWriteFromAnOlderReadKeepsAWorkerAddedSince(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")
 	if err := os.WriteFile(path, []byte(`{"repos": []}`), 0o600); err != nil {

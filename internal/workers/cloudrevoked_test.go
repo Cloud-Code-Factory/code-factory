@@ -30,6 +30,7 @@ func (r *certRig) wantTokens(t *testing.T, when string, want int) {
 // A certificate whose token was revoked, as when the account's access to cloud workers ended, still signs in, and the host
 // then closes the connection. The next command, Run's or any other, gets another certificate and goes through.
 func TestARevokedCertificateIsReplaced(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -49,6 +50,7 @@ func TestARevokedCertificateIsReplaced(t *testing.T) {
 
 // So it is with no folder to keep a shared connection in, where each command makes its own.
 func TestARevokedCertificateIsReplacedWithNoSharedConnection(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := os.Chmod(r.ssh.ControlDir, 0o777); err != nil {
 		t.Fatal(err)
@@ -66,6 +68,7 @@ func TestARevokedCertificateIsReplacedWithNoSharedConnection(t *testing.T) {
 // So it is when the host takes the session before it closes the connection: ssh then says nothing at all. A command that
 // comes while the connection is still being tried waits for that, rather than be sent on one about to close.
 func TestARevokedCertificateIsReplacedWhenTheHostClosesLate(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -91,6 +94,7 @@ func TestARevokedCertificateIsReplacedWhenTheHostClosesLate(t *testing.T) {
 
 // So it is on the first connection to a worker, when all ssh says is that it took the host's key.
 func TestARevokedCertificateIsReplacedOnAFirstConnection(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -115,6 +119,7 @@ func TestARevokedCertificateIsReplacedOnAFirstConnection(t *testing.T) {
 
 // So it is when the host has a banner, which ssh prints beside the closure it says nothing of.
 func TestARevokedCertificateIsReplacedWhenTheHostHasABanner(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	r.host.set(func(h *cloudHost) { h.banner = "Welcome to this host.\n" })
 	if err := r.run(t); err != nil {
@@ -130,6 +135,7 @@ func TestARevokedCertificateIsReplacedWhenTheHostHasABanner(t *testing.T) {
 
 // Commands that find the token revoked at once share one new certificate, to one cloud worker or to several.
 func TestConnectionsThatFailTogetherShareOneNewCertificate(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.cfg.AddWorker(config.Worker{Alias: "anvil", SessionsAtOnce: 1,
 		Cloud: &config.CloudWorker{ID: "cw_2", Host: "127.0.0.1", User: "me", Port: r.host.port}}); err != nil {
@@ -166,6 +172,7 @@ func TestConnectionsThatFailTogetherShareOneNewCertificate(t *testing.T) {
 // A host that closes every connection, whatever the token, can't be reached, and gets one new certificate per wait, each
 // wait longer than the last, however often it is tried.
 func TestAWorkerThatKeepsClosingCostsOneCertificatePerWait(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	r.host.set(func(h *cloudHost) { h.closes = true })
 	tries := func(when string, want int) {
@@ -197,6 +204,7 @@ func TestAWorkerThatKeepsClosingCostsOneCertificatePerWait(t *testing.T) {
 // While the account has no access, the revoked certificate goes, and the refusal is what a command and Why say. Access given
 // back, the next command goes through.
 func TestARevokedCertificateWithNoAccess(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -220,6 +228,7 @@ func TestARevokedCertificateWithNoAccess(t *testing.T) {
 
 // While Code Factory Cloud gives none, it isn't asked at every command, but soon again.
 func TestARevokedCertificateWhileNoneIsGiven(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -244,6 +253,7 @@ func TestARevokedCertificateWhileNoneIsGiven(t *testing.T) {
 
 // A command that ran, and whose connection then closed as a revoked token's does, isn't run again.
 func TestACommandThatMayHaveRunIsntRunAgain(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	r.host.set(func(h *cloudHost) { h.drops = "ran.log" })
 	for _, shared := range []bool{false, true} { // whether there is a connection already
@@ -266,6 +276,7 @@ func TestACommandThatMayHaveRunIsntRunAgain(t *testing.T) {
 
 // A worker that is down asks for no other certificate: only a connection that closed once signed in does.
 func TestAWorkerThatIsDownGetsNoNewCertificate(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
@@ -280,6 +291,7 @@ func TestAWorkerThatIsDownGetsNoNewCertificate(t *testing.T) {
 
 // So it is when the operator's ssh config has ssh say nothing (LogLevel QUIET): that isn't taken for a host that closed one.
 func TestAQuietWorkerThatIsDownGetsNoNewCertificate(t *testing.T) {
+	t.Parallel()
 	r := startCerts(t)
 	if err := r.run(t); err != nil {
 		t.Fatal(err)
