@@ -1,14 +1,14 @@
 name: Go cache
 
-# Keeps the Test workflow's Go job's build cache fresh (.github/workflows/test.yml). Caches a pull request saves reach
+# Keeps the Test workflow's three Go jobs' build cache fresh (.github/workflows/test.yml). Caches a pull request saves reach
 # only that pull request, so the cache every pull request restores has to be saved on main. Test no longer runs on each
 # push to main (a merged pull request was tested on its own run), and setup-go's own cache is keyed on go.sum alone, so
-# without this the Go job compiled against a build cache from the last go.sum change. This compiles what the Go job
-# compiles, without running a test: go vet, the -race test binaries, and the binaries internal/testharness and
+# without this the Go jobs compiled against a build cache from the last go.sum change. This compiles what the Go jobs
+# compile between them, without running a test: go vet, the -race test binaries, and the binaries internal/testharness and
 # internal/testworker build (code-factory, and the fakes and the worker's Linux build, which are CGO_ENABLED=0). Then it
-# saves the caches under a key of this commit's, which the Go job finds by its prefix, and deletes the older ones. The
+# saves the caches under a key of this commit's, which the Go jobs find by its prefix, and deletes the older ones. The
 # build cache doesn't grow without end: go removes what it hasn't used in five days.
-# Test's Newer tmux job restores this cache too, by the same key: a change to the key goes in both jobs.
+# Test's Newer tmux job restores this cache too, by the same key: a change to the key goes in the Go jobs and in that one.
 # Trust: runs only on pushes to main and by hand, so only people with write access start it; it reads no secret, only
 # the run's own token, to delete old caches. Caches saved here, on main, are the only ones every pull request restores.
 on:
