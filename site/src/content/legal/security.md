@@ -24,7 +24,8 @@ A cloud worker is a virtual machine for you alone, that we run at Fly.io.
   A Mac that has signed out can't be revoked any more, and its jobs go on: to end their access, disconnect GitHub on your account page.
 - **We keep GitHub tokens only if you connect GitHub,** encrypted with a key that isn't in our database. They let us act as you on the repositories where our GitHub App is
   installed, and nowhere else. Disconnect on your account page, and we end them at GitHub. If you use only the Relay, we keep none.
-- **You can delete a worker** at any time, and its disk goes with it.
+- **You can delete a worker** on your account page, and its disk goes with it. If we have switched your workers off for abuse, you can't delete one until they
+  are on again, but closing your account still deletes them all.
 
 ## What could still go wrong
 
@@ -45,7 +46,7 @@ you want, leave the Relay off. You can also keep the live terminal off for remot
 We do an **internal security review every month**. We do these reviews ourselves: they are not independent audits or a
 certification, and they can miss things.
 
-Last review: December 26, 2026. It didn't cover cloud workers.
+Last review: January 1, 2027.
 
 ## Report a vulnerability
 
