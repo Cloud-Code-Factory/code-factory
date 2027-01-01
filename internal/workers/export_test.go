@@ -17,7 +17,7 @@ type System struct {
 // ParseGoMod, GoRelease, GoModVersion and DefaultGo are how a repo's Go version is read, and the one without.
 var ParseGoMod, GoRelease, GoModVersion = parseGoMod, goRelease, goModVersion
 
-const DefaultGo = defaultGo
+const DefaultGo, LinkGofmt = defaultGo, linkGofmt
 
 // NeedsGo is r as found when its repos need this Go.
 func (r Readiness) NeedsGo(needs ...RepoTools) Readiness {

@@ -67,6 +67,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		golang = nil
 	}
 	goByHand := ownGo && s.Last.leftToOperator("go")
+	// A Go that will do, but without its gofmt on the PATH: that is linked from it.
+	hasGo := !ownGo && !oldGo && (s.Last.Tools["go"] || s.Last.Common["go"])
+	var gofmt []string
 	// What another part of the plan installs: the tools every worker needs, which a repo may list too, and what comes with
 	// Node and Go. installOwn sees to those with a command of the operator's own.
 	repo = slices.DeleteFunc(repo, func(t repoTool) bool {
@@ -79,6 +82,10 @@ func (s Setup) plan(docker bool) *InstallPlan {
 		case "npm", "npx":
 			return node != nil
 		case "go", "gofmt":
+			if t.name == "gofmt" && hasGo {
+				gofmt = t.repos
+				return true
+			}
 			return golang != nil || ownGo && !goByHand
 		}
 		return false
@@ -141,6 +148,9 @@ func (s Setup) plan(docker bool) *InstallPlan {
 	if golang != nil {
 		plan.Go = golang
 		plan.Commands = append(plan.Commands, installGo(golang.Version, s.Last.OS, s.Last.Arch)...)
+	}
+	if gofmt != nil {
+		plan.Commands = append(plan.Commands, InstallCommand{Tools: []string{"gofmt"}, Repos: gofmt, Command: linkGofmt})
 	}
 	// Last: a distro may lack one of these packages, which holds back nothing else then.
 	tools := s.Last.system.installRepoTools(s.Last.OS, repo, len(system) > 0)

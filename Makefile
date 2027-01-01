@@ -53,7 +53,12 @@ endif
 # fails the test run (in CI they also run). The dependency licence check's code, the issue templates' labels and the tap's
 # download log (scripts/download-stats.mjs) are tested with the packaging.
 # Not :=, so only make test-go runs go here: make release-sign needs no Go.
-RACE = $(shell test "$$(go env CGO_ENABLED 2>/dev/null)" = 1 && echo -race)
+# The race detector needs cgo, and a kernel with the address space it is built for, which a Raspberry Pi 5's isn't: there
+# every test binary built with it stops at once. So a standard library package's is started first, running none of its
+# tests. Only that refusal turns -race off: whatever else is wrong with it fails the tests, rather than go unseen in CI.
+RACE = $(shell [ "$$(go env CGO_ENABLED 2>/dev/null)" = 1 ] || exit 0; \
+	if go test -race -run '^$$' errors 2>&1 | grep -q 'ThreadSanitizer: unsupported VMA range'; \
+	then echo "the race detector doesn't support this machine's kernel: testing without -race" >&2; else echo -race; fi)
 test: test-go test-web test-plugin test-packaging test-site
 
 # The Go tests run tmux, and a test run from inside a tmux pane (a job's session, yours) inherits TMUX, so a tmux
@@ -94,10 +99,11 @@ test-go:
 	[ $$# != 0 ] || set -- ./...; \
 	d=$$(mktemp -d /tmp/cft.XXXXXX) && trap 'tmux -S "$$d/tmux-$$(id -u)/default" kill-server 2>/dev/null; find "$$d" -mindepth 1 -maxdepth 1 ! -name run -exec rm -rf {} + && rm -rf "$$d"; ! command -v docker >/dev/null || go run ./cmd/testworker-sweep' EXIT && \
 	{ go run ./cmd/testrun-sweep "$$d" $$$$ || true; } && \
-	echo "go vet $$* && go test -count=1 $(GO_TEST_LOAD) $(RACE) $$* (TMPDIR and TMUX_TMPDIR=$$d)" && \
+	race="$(RACE)" && \
+	echo "go vet $$* && go test -count=1 $(GO_TEST_LOAD) $$race $$* (TMPDIR and TMUX_TMPDIR=$$d)" && \
 	path=$$PATH && \
 	if [ -n "$$CODE_FACTORY_GRANT" ]; then path=$$(printf '%s\n' "$$PATH" | tr : '\n' | grep -vxF -e "$${CODE_FACTORY_GRANT%/*}/bin" | paste -s -d : -); fi && \
-	env -u TMUX -u TMUX_PANE -u CODE_FACTORY_GRANT -u GIT_CONFIG_COUNT PATH="$$path" TMUX_TMPDIR="$$d" TMPDIR="$$d" sh -c 'go vet "$$@" && go test -count=1 $(GO_TEST_LOAD) $(RACE) "$$@"' sh "$$@"
+	env -u TMUX -u TMUX_PANE -u CODE_FACTORY_GRANT -u GIT_CONFIG_COUNT PATH="$$path" TMUX_TMPDIR="$$d" TMPDIR="$$d" race="$$race" sh -c 'go vet "$$@" && go test -count=1 $(GO_TEST_LOAD) $$race "$$@"' sh "$$@"
 
 # The console's API types (ADR 0011): web/src/generated/, generated from the Go types the server sends and decodes
 # (each package's api.go) by tygo, a tool in go.mod, as tygo.yaml says. Committed: web's TestGeneratedTypes, in
