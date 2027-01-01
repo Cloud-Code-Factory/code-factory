@@ -17,6 +17,7 @@ import (
 // A go.mod gives the Go release to download: its toolchain line when that is newer than its go line. Whatever isn't
 // plainly a version is none.
 func TestGoModVersion(t *testing.T) {
+	t.Parallel()
 	for mod, want := range map[string]string{
 		"module acme\n\ngo 1.25.3\n":                      "1.25.3",
 		"module acme\ngo 1.25 // the oldest we support\n": "1.25.0",
@@ -64,6 +65,7 @@ func TestGoModVersion(t *testing.T) {
 // which. The repos' other tools are packages where Code Factory knows one, and the operator's, named with their repos,
 // where it doesn't.
 func TestInstallPlanForReposTools(t *testing.T) {
+	t.Parallel()
 	repo := func(name, golang string, tools ...string) workers.RepoTools {
 		return workers.RepoTools{Repo: name, Go: golang, Tools: tools}
 	}
@@ -152,6 +154,7 @@ func TestInstallPlanForReposTools(t *testing.T) {
 // The check reads which Go is there. One older than a repo's go.mod asks for is a warning that keeps no job off the
 // worker, and its plan installs the newer one; one that is new enough, or whose version can't be told, is left alone.
 func TestTheGoAWorkerHas(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "curl", "exit 0")
@@ -195,6 +198,7 @@ func TestTheGoAWorkerHas(t *testing.T) {
 
 // Only repos that may run on workers count, each with the Go of its checkout's go.mod as it is now.
 func TestToolsOfReadTheGoVersion(t *testing.T) {
+	t.Parallel()
 	folder := func(mod string) string {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o600); err != nil {

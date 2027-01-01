@@ -43,6 +43,7 @@ func lines(p *workers.InstallPlan) []string {
 // needs and only once its checksum was right, and Claude Code are installed without root, and the packages with the machine's
 // own package manager; the rest is the operator's.
 func TestInstallPlan(t *testing.T) {
+	t.Parallel()
 	tool := func(name string) workers.Problem {
 		return workers.Problem{Kind: workers.ProblemTool, Tools: []string{name}}
 	}
@@ -160,6 +161,7 @@ func TestInstallPlan(t *testing.T) {
 
 // A plan's ID is the same for the same plan, and another once anything in it is.
 func TestInstallPlanID(t *testing.T) {
+	t.Parallel()
 	claude := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"claude"}}
 	tmux := workers.Problem{Kind: workers.ProblemTool, Tools: []string{"tmux"}}
 	id := planOf("linux", "amd64", claude, tmux).ID
@@ -177,6 +179,7 @@ func TestInstallPlanID(t *testing.T) {
 // something it would install is missing. Without curl nothing can be downloaded: when the operator has to install it, that
 // comes first, and the plan says why.
 func TestInstallPlanFollowsTheMachine(t *testing.T) {
+	t.Parallel()
 	const nopasswd, password = `[ "$1" = -n ] && echo "$*" >>~/sudo && [ "$2" = true ]`, `echo "$*" >>~/sudo; exit 1`
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)

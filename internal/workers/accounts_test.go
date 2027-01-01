@@ -28,6 +28,7 @@ func on(repo, account string, tools ...string) config.Repo {
 // With one account usable and another signed out or not set up, the worker is ready: the other is a problem that names
 // the repos it holds back, and only their jobs are held back. A cloud worker is judged the same way.
 func TestAnAccountThatIsntReadyHoldsBackOnlyItsRepos(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		set  func(f *fakeSSH)
 		kind workers.ProblemKind
@@ -41,6 +42,7 @@ func TestAnAccountThatIsntReadyHoldsBackOnlyItsRepos(t *testing.T) {
 	} {
 		for _, cloud := range []bool{false, true} {
 			t.Run(name, func(t *testing.T) {
+				t.Parallel()
 				f := newFakeSSH(t)
 				f.worker("box", "Linux", "x86_64", 4)
 				c.set(f)
@@ -72,6 +74,7 @@ func TestAnAccountThatIsntReadyHoldsBackOnlyItsRepos(t *testing.T) {
 
 // With no usable account among those it needs, the worker isn't ready, yet nothing of the machine's own is missing.
 func TestNoUsableAccountIsNotReady(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "claude", workSignedOut)
@@ -88,6 +91,7 @@ func TestNoUsableAccountIsNotReady(t *testing.T) {
 // What the machine itself lacks stops every repo's jobs, whatever its accounts; an account that isn't usable is still
 // said to hold back only its own.
 func TestTheMachinesOwnProblemsStopEveryJob(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.remove("box", "tmux")
@@ -115,6 +119,7 @@ func TestTheMachinesOwnProblemsStopEveryJob(t *testing.T) {
 
 // With no repo allowed on workers, a worker needs no account, and says so.
 func TestNoRepoOnWorkersNeedsNoAccount(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "claude", `echo '{"loggedIn": false}'`)
@@ -128,6 +133,7 @@ func TestNoRepoOnWorkersNeedsNoAccount(t *testing.T) {
 // Sprite, which nothing checks, says what it needs now. An account no check has looked at is neither fine nor a problem,
 // and holds nothing back: the start's own check decides. One no longer needed is still known, for a job that runs on it.
 func TestTheLastCheckFollowsTheReposWithoutWakingASprite(t *testing.T) {
+	t.Parallel()
 	busy := false
 	f, m := sprite(t, &busy)
 	f.tool("sprite", "claude", workSignedOut)
@@ -175,6 +181,7 @@ func TestTheLastCheckFollowsTheReposWithoutWakingASprite(t *testing.T) {
 
 // A check that no longer reads an account keeps what an earlier one found, until the worker is forgotten.
 func TestAnAccountNoLongerNeededIsKeptAsLastFound(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	accs := needed()
@@ -197,6 +204,7 @@ func TestAnAccountNoLongerNeededIsKeptAsLastFound(t *testing.T) {
 // An account no repo on workers uses any more is still read while a job there runs on it, so a login that changes on either
 // side shows; one whose config folder changed is known only as last read.
 func TestAnAccountAJobStillRunsOnIsRead(t *testing.T) {
+	t.Parallel()
 	f := newFakeSSH(t)
 	f.worker("box", "Linux", "x86_64", 4)
 	f.tool("box", "claude", `echo '{"loggedIn": true, "authMethod": "claude.ai", "apiProvider": "firstParty", "email": "me@acme.com", "orgId": "org-1", "orgName": "Acme"}'`)
@@ -231,6 +239,7 @@ func TestAnAccountAJobStillRunsOnIsRead(t *testing.T) {
 // The accounts a worker needs are those of the repos that may run on workers, once each with those repos, with their
 // config folders under the worker's home when they are under the Mac's.
 func TestAccountsOf(t *testing.T) {
+	t.Parallel()
 	home, _ := os.UserHomeDir()
 	cfg := &config.Config{
 		Accounts: []config.Account{{Name: "work", ConfigDir: filepath.Join(home, ".claude-work")}, {Name: "ci", ConfigDir: "/srv/claude"}, {Name: "off", ConfigDir: "/u"}},
