@@ -106,7 +106,7 @@ func TestInstallPlanForReposTools(t *testing.T) {
 		"an old Go": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")}, []workers.Problem{{Kind: workers.ProblemRepoGo}},
 			goFor("1.25.3", "linux-amd64", "sha256sum"), &workers.InstallGo{Version: "1.25.3", Repos: []string{"acme/a"}}},
 		"a Go that will do, without its gofmt": {apt, "linux", "arm64", []workers.RepoTools{repo("acme/a", "1.25.3", "go", "gofmt")}, []workers.Problem{lacks("acme/a", "gofmt", "make")},
-			[]string{"gofmt: " + workers.LinkGofmt, "sudo make: sudo -n apt-get update", "sudo make: " + aptInstall + "make"}, nil},
+			[]string{"sudo make: sudo -n apt-get update", "sudo make: " + aptInstall + "make", "gofmt: " + workers.LinkGofmt}, nil},
 		"an old Go, without its gofmt": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go", "gofmt")}, []workers.Problem{{Kind: workers.ProblemRepoGo}, lacks("acme/a", "gofmt")},
 			goFor("1.25.3", "linux-amd64", "sha256sum"), &workers.InstallGo{Version: "1.25.3", Repos: []string{"acme/a"}}},
 		"a Go that will do": {apt, "linux", "amd64", []workers.RepoTools{repo("acme/a", "1.25.3", "go")}, nil, nil, nil},

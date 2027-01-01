@@ -22,7 +22,7 @@ name=${0##*/}
 case "$name $1" in
 "go list") exec "$REAL_GO" "$@" ;;
 "go env") echo "${STUB_CGO-0}"; exit ;;
-"go test") case "$*" in *" errors") echo "$STUB_RACE"; [ -z "$STUB_RACE" ]; exit ;; esac ;;
+"go test") case "$*" in *" -count=1 "*" errors") echo "$STUB_RACE"; [ -z "$STUB_RACE" ]; exit ;; esac ;;
 esac
 echo "$(basename "$PWD"): $name $*" >>"$STUB_LOG"
 if [ "$name $1" = "go test" ]; then

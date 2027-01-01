@@ -55,9 +55,10 @@ endif
 # Not :=, so only make test-go runs go here: make release-sign needs no Go.
 # The race detector needs cgo, and a kernel with the address space it is built for, which a Raspberry Pi 5's isn't: there
 # every test binary built with it stops at once. So a standard library package's is started first, running none of its
-# tests. Only that refusal turns -race off: whatever else is wrong with it fails the tests, rather than go unseen in CI.
+# tests (-count=1: a cached pass may be another kernel's). Only that refusal turns -race off: whatever else is wrong with
+# it fails the tests, rather than go unseen in CI.
 RACE = $(shell [ "$$(go env CGO_ENABLED 2>/dev/null)" = 1 ] || exit 0; \
-	if go test -race -run '^$$' errors 2>&1 | grep -q 'ThreadSanitizer: unsupported VMA range'; \
+	if go test -race -count=1 -run '^$$' errors 2>&1 | grep -q 'ThreadSanitizer: unsupported VMA range'; \
 	then echo "the race detector doesn't support this machine's kernel: testing without -race" >&2; else echo -race; fi)
 test: test-go test-web test-plugin test-packaging test-site
 
