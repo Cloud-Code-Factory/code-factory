@@ -1,13 +1,7 @@
 ---
 title: Code Factory Cloud
-description: What Code Factory Cloud will offer once it opens, the Relay level and cloud workers, with signing in, billing and the GitHub App. It isn't available yet.
+description: What Code Factory Cloud adds, the Relay level and cloud workers, with signing in, billing and the GitHub App.
 ---
-
-:::note[Not available yet]
-Code Factory Cloud isn't open yet, so there is no account to sign in to, the Relay level can't be turned on and there is
-no cloud worker to add. Until it opens, the console and the menu bar app show none of it, and `code-factory cloud` and
-`code-factory remote relay on` say that it isn't available yet. This page describes how it works once it is.
-:::
 
 **Code Factory Cloud** is Code Factory's hosted service. Code Factory itself is free and needs no account; an account
 with Code Factory Cloud adds what is paid ([Pricing](/pricing/) has the prices):
@@ -54,6 +48,12 @@ code-factory cloud status     # the account, and whether it includes the relay
 code-factory cloud sign-out   # turns the Relay level off, and revokes and removes this Mac's token
 ```
 
+### Subscribing
+
+Sign in, then open **Your account** in **Settings › Cloud** and subscribe there, to the relay or to cloud workers, which
+include it. The page shows the price and what a month includes. For either, you have to be 18 or over, and in the United
+States with a US billing address.
+
 ### Before you uninstall
 
 [Uninstalling](/docs/updating/#uninstalling) with `--zap` removes this Mac's Code Factory Cloud token and the relay key, but
@@ -76,8 +76,9 @@ Internet level and the Relay level are alternatives: only one of them is on at a
 
 ### What it needs
 
-A Code Factory Cloud account that includes the relay, and nothing on your router. The account gets a relay hostname from
-your GitHub login when it first includes the relay, and keeps it if you rename yourself on GitHub.
+A Code Factory Cloud account that [includes the relay](#subscribing), and nothing on your router. The account
+gets a relay hostname from your GitHub login when it first includes the relay, and keeps it if you rename yourself on
+GitHub.
 
 ### Turning it on
 

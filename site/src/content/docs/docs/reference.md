@@ -56,7 +56,7 @@ seconds. `code-factory remote` or `code-factory workers` alone prints its usage.
 | `code-factory remote approve <id>` | Let a waiting passkey sign in. Check first that its ID is the one the device shows. |
 | `code-factory remote deny <id>` | Discard a waiting passkey. |
 | `code-factory remote revoke <id>` | Remove a passkey and end its sessions. |
-| `code-factory remote relay on\|off` | Turn the [Relay level](/docs/code-factory-cloud/#the-relay-level) on or off. It isn't available yet. |
+| `code-factory remote relay on\|off` | Turn the [Relay level](/docs/code-factory-cloud/#the-relay-level) on or off. |
 
 `remote setup` takes these flags:
 
@@ -96,8 +96,7 @@ Give only one of `--auto-cert`, `--lets-encrypt`, or `--cert` with `--key`.
 
 ### code-factory cloud
 
-This Mac's sign-in to [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet: until it is, each command
-only says so.
+This Mac's sign-in to [Code Factory Cloud](/docs/code-factory-cloud/).
 
 | Command | What it does |
 | --- | --- |
@@ -179,7 +178,7 @@ Code Factory keeps these for itself. Leave them as they are:
 | `workers[].added` | When it was added. |
 | `workers[].numbersChanged` | When its numbers last changed. |
 | `workers[].wallDisplay.link` | When the display link was made that its [wall display](/docs/wall-display/#on-a-worker-from-settings) last got. |
-| `workers[].cloud` | How a [cloud worker](/docs/code-factory-cloud/#cloud-workers) is reached. They aren't available yet. |
+| `workers[].cloud` | How a [cloud worker](/docs/code-factory-cloud/#cloud-workers) is reached. |
 
 ### Remote access
 
@@ -198,8 +197,8 @@ level's port.
 | `remote.internet.keyFile` | **Advanced › Key file** | None | The certificate's key. |
 | `remote.internet.trustForwardedFor` | **Reaches the Mac through** | Off, **Router** | On is **Tunnel**: a [tunnel on this Mac](/docs/cloudflare-tunnel/) brings the traffic. |
 | `remote.allowTerminal` | **Allow the live terminal from other devices** | Off | Whether other devices can use the live terminal, and [what goes with it](/docs/remote-access/#what-a-remote-device-can-and-cant-do): signing an account in and adding a repo. |
-| `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level), which isn't available yet. |
-| `remote.relay.cloudAddress` | Not there | None | The address of [Code Factory Cloud](/docs/code-factory-cloud/), which isn't available yet. It is for Code Factory's own development: leave it out. |
+| `remote.relay.enabled` | **Relay** | Off | The [Relay level](/docs/code-factory-cloud/#the-relay-level). |
+| `remote.relay.cloudAddress` | Not there | `https://app.codefactory.cloud` | The address of [Code Factory Cloud](/docs/code-factory-cloud/). It is for Code Factory's own development: leave it out. |
 
 ## A repo's settings
 
@@ -214,7 +213,7 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].issuesPerGroup` | **Issues per group** | `5` | How many of the oldest ready issues an [issue group](/docs/concepts/queue/#issue-groups) starts from, 1 to 10. |
 | `repos[].account` | **Account**, once you have more than one | Empty: the default account | The [account](/docs/concepts/accounts-and-usage/#which-account-a-job-runs-on) its jobs run on. |
 | `repos[].onlyAssignedToMe` | **Only assigned to me** | Off | Pick only issues and specs assigned to the GitHub user signed in to `gh`. **Start triage** [assigns that user](/docs/concepts/terminals/#triage-terminals) an issue that has no assignee. |
-| `repos[].autoRunsOn` | **Where jobs run**, once you have a worker | `["mac"]` | [The kinds of machine Auto starts its jobs on](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the order it tries them: a list of `mac` (**The Mac**), `my-workers` (**My workers**) and `cloud-workers` (**Cloud workers**, which [aren't available yet](/docs/code-factory-cloud/#cloud-workers)), such as `["my-workers", "mac"]`. A kind left out is off. At least one, and none twice. It replaces `whereJobsRun`, which is read only when this is missing. |
+| `repos[].autoRunsOn` | **Where jobs run**, once you have a worker | `["mac"]` | [The kinds of machine Auto starts its jobs on](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the order it tries them: a list of `mac` (**The Mac**), `my-workers` (**My workers**) and `cloud-workers` ([**Cloud workers**](/docs/code-factory-cloud/#cloud-workers)), such as `["my-workers", "mac"]`. A kind left out is off. At least one, and none twice. It replaces `whereJobsRun`, which is read only when this is missing. |
 | `repos[].neverUseWorkers` | **Never use workers**, once you have a worker | `true`, or `false` when `autoRunsOn` has workers | [Keep everything of the repo's off workers](/docs/where-jobs-run/#never-use-workers), what you start by hand too. It can't be on unless `autoRunsOn` is `["mac"]`. |
 | `repos[].workerTools` | **Commands its jobs need on a worker**, once you have a worker | None | [Commands a worker must have](/docs/where-jobs-run/#tools-a-repo-needs) to run its jobs, such as `["go", "make"]`. |
 | `repos[].workerToolInstalls` | **Install commands**, under that list | None | [Your own command](/docs/where-jobs-run/#your-own-install-commands) that installs one of `workerTools` on a worker, by its name, such as `{"just": "brew install just"}`. Plain text, shown on devices with remote access: put no secret in it. |

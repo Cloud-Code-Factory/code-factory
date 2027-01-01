@@ -1,19 +1,15 @@
 ---
 title: Set up a cloud worker
-description: From an account that includes cloud workers to a first job on one, step by step, with a picture of each step. Code Factory Cloud isn't available yet.
+description: From an account that includes cloud workers to a first job on one, step by step, with a picture of each step.
 ---
-
-:::note[Not available yet]
-Code Factory Cloud isn't open yet, so there is no account to sign in to and no cloud worker to add. Until it opens, the
-console shows none of what is on this page, which describes how it works once it is.
-:::
 
 Follow this page from top to bottom to go from an account that includes cloud workers to a first job on one. What a cloud
 worker is, and how it is billed, is on the [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) page.
 
 You need:
 
-- a Code Factory Cloud account that includes cloud workers
+- a Code Factory Cloud account that includes cloud workers: [Subscribing](/docs/code-factory-cloud/#subscribing) says how to
+  get one
 - a repo in Code Factory with something in its **Queue**, for the first job
 - OpenSSH 9.9 or later on this Mac: `ssh -V` in a terminal says which it has, and updating macOS updates it
 
@@ -27,7 +23,8 @@ Do all of it in the console on this Mac: a remote device can't sign in, or add a
 ![The Cloud tab during a sign-in: the code WDJB-MJHT to enter at github.com/login/device, Waiting for GitHub, and the name the account will list this Mac as](../../../assets/shots/cloud-worker-sign-in.png)
 
 **It worked when** the tab shows your GitHub login and, beside **Cloud workers**, how many you may have, such as **Up to 3 at
-once**. If it says **Not included**, your account doesn't have them: change your plan on **Your account**.
+once**. If it says **Not included**, your account doesn't have them: subscribe to them, or change
+your plan, on **Your account**.
 
 ![The Cloud tab once signed in as sam: Your account and Sign out, the relay hostname, Cloud workers up to 3 at once, and No repos yet with Select repos beside it](../../../assets/shots/cloud-worker-signed-in.png)
 

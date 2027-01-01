@@ -1,7 +1,6 @@
 // What the pricing page (/pricing/) says: the one home for prices. The page (src/pages/pricing/index.astro), its Markdown
 // copy (/pricing/index.md) and its line in /llms.txt all read it from here. The rule behind it is ADR 0023: everything that
-// runs on the user's machines is free for good, and only what we host is paid. The prices are final. When Code Factory
-// Cloud opens (#9), the "Not available yet" labels go.
+// runs on the user's machines is free for good, and only what we host is paid. The prices are final.
 import { installGuide, pricingPage } from "./home";
 import { licence, sourcePublic, sourceRepo } from "./licence.mjs";
 
@@ -10,7 +9,7 @@ export { pricingPage };
 export const title = "Pricing";
 
 export const summary =
-  "Code Factory is free, at work too, and always will be. You pay only for what we host: the Relay and cloud workers, which aren’t available yet.";
+  "Code Factory is free, at work too, and always will be. You pay only for what we host: the Relay and cloud workers.";
 
 export const headline = "Free, and always will be.";
 
@@ -35,7 +34,6 @@ export const plansHeading = "What we host is all you pay for.";
 export interface Plan {
   name: string;
   price: string;
-  available: string;
   what: string;
   details: { text: string; link?: Link }[];
   link: Link;
@@ -45,7 +43,6 @@ export const plans: Plan[] = [
   {
     name: "Code Factory",
     price: "Free",
-    available: "Available now",
     what: "The whole app: the queue, jobs, merging, your own workers, wall displays, and remote access at the LAN and Internet levels.",
     details: [{ text: "For any size of team, with no account." }, { text: "Features added to the app later are free too." }],
     link: { text: "Install Code Factory", href: installGuide },
@@ -53,7 +50,6 @@ export const plans: Plan[] = [
   {
     name: "Relay",
     price: "$5 a month",
-    available: "Not available yet",
     what: "The console from anywhere, with no port opened on your router.",
     details: [],
     link: { text: "Read about the Relay", href: "/docs/code-factory-cloud/#the-relay-level" },
@@ -61,7 +57,6 @@ export const plans: Plan[] = [
   {
     name: "Cloud workers",
     price: "$10 a month, plus usage",
-    available: "Not available yet",
     what: "Machines we run for your jobs, with none of your own to set up.",
     details: [
       { text: "Includes the Relay." },
@@ -89,7 +84,7 @@ export function pricingMarkdown(site: string): string {
   const link = ({ text, href }: Link) => `[${text}](${new URL(href, site).href})`;
   const plan = (p: Plan) => `### ${p.name}: ${p.price}
 
-${p.available}. ${p.what}
+${p.what}
 
 ${[...p.details.map((d) => (d.link ? `${d.text} ${link(d.link)}` : d.text)), link(p.link)].map((line) => `- ${line}`).join("\n")}`;
   return `# ${title}

@@ -161,7 +161,7 @@ An account whose login ended pauses Auto the same way, and the pause lifts once 
 finished](#finishing-a-new-accounts-setup), until it is.
 
 The usage cap watches Claude usage only. What [cloud workers](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)
-cost, which aren't available yet, has a cap of its own.
+cost has a cap of its own.
 
 ### A job's status line
 

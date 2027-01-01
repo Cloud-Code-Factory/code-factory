@@ -418,7 +418,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", internet: true, cloudAvailable: false }),
+    remote: remote({ level: "LAN and Internet", internet: true }),
   }),
   api: {
     "/api/passkeys": {
@@ -452,7 +452,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true, cloudAvailable: false }),
+    remote: remote({ level: "LAN and Internet", remote: true, terminal: false, push: true }),
   }),
   api: {
     "/api/workers": workers({ canEdit: false }),
@@ -481,7 +481,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "LAN", cloudAvailable: false }),
+    remote: remote({ level: "LAN" }),
   }),
   api: {
     "/api/workers": workers(),
@@ -495,6 +495,7 @@ scenes.push({
       internet: false,
       relay: { state: "" },
     } satisfies RemoteAccess,
+    "/api/cloud": { signedIn: false, accountPage: "https://cloud.example.net/account" } satisfies CloudStatus,
   },
   then: async (page) => {
     await page.getByRole("radio", { name: /^Your own hostname/ }).click();
@@ -512,7 +513,7 @@ scenes.push({
   state: state({
     repos: [repo("storefront", { queue: [spec(205, "Saved carts")] })],
     accounts: [account("", 38, 52)],
-    remote: remote({ level: "Internet", internet: true, cloudAvailable: false }),
+    remote: remote({ level: "Internet", internet: true }),
   }),
   api: {
     ...scenes.at(-1)!.api,

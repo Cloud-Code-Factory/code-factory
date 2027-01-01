@@ -13,7 +13,7 @@ machine for what you start yourself.
 
 - **The Mac**: this Mac.
 - **My workers**: every worker you set up, a Fly Sprite of your own included.
-- **Cloud workers**: those Code Factory Cloud runs, [not available yet](/docs/code-factory-cloud/#cloud-workers).
+- **Cloud workers**: those [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) runs.
 
 Tick the kinds Auto may use, and move them up or down with the arrows beside them. Auto takes the first kind that has a
 machine able to take the job, and in it the machine with the most free slots. When no machine of the kinds that are on can
@@ -25,7 +25,7 @@ list there: each change is saved at once, and Auto's next job goes by it. The sa
 by its name), saved with the rest of them, and in a worker's [setup
 checklist](/docs/add-a-worker/#the-setup-checklist).
 
-Two orders to start from, once there are cloud workers ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)):
+Two orders to start from, if you use [cloud workers](/docs/code-factory-cloud/#in-a-repos-order):
 **Free first** is **My workers**, **Cloud workers**, **The Mac**, and **Fast first** is **Cloud workers**, **My workers**, **The Mac**.
 
 The setting shows once you have a worker. A kind you have no machine of is hidden unless it is on, so a kind that is on still
@@ -33,8 +33,8 @@ shows once its last machine is removed. A worker you add later joins its kind by
 
 A repo set before there was an order goes on running where it did: **The Mac only** is now **The Mac**, **Workers first,
 then the Mac** (or the older **May run on workers** box) is **My workers** then **The Mac**, and **Workers only** is **My
-workers**. If you had a cloud worker at the update, the last two also have **Cloud workers** on, right after **My
-workers** ([not available yet](/docs/code-factory-cloud/#in-a-repos-order)).
+workers**. If you had a cloud worker at the update, the last two also have [**Cloud workers**](/docs/code-factory-cloud/#in-a-repos-order) on,
+right after **My workers**.
 
 **Where jobs run** is for Auto alone. What you [start by hand](#start-by-hand) may use any machine, unless the repo never
 uses workers.

@@ -48,12 +48,12 @@ describe("Pricing", () => {
   });
 
   // Each column is one list item, so a screen reader reads a plan whole before the next.
-  it("has three columns, each a list item that gives its name, its price, then whether it's available", () => {
+  it("has three columns, each a list item that gives its name, its price, then what it is", () => {
     const columns = [...main.querySelectorAll("li")];
     expect(columns.map((li) => [...li.children].slice(0, 3).map(text))).toEqual([
-      ["Code Factory", "Free", "Available now"],
-      ["Relay", "$5 a month", "Not available yet"],
-      ["Cloud workers", "$10 a month, plus usage", "Not available yet"],
+      ["Code Factory", "Free", "The whole app: the queue, jobs, merging, your own workers, wall displays, and remote access at the LAN and Internet levels."],
+      ["Relay", "$5 a month", "The console from anywhere, with no port opened on your router."],
+      ["Cloud workers", "$10 a month, plus usage", "Machines we run for your jobs, with none of your own to set up."],
     ]);
     expect(columns.map(hrefs)).toEqual([
       ["/docs/install/"],

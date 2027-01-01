@@ -265,12 +265,9 @@ describe("Set up a cloud worker", () => {
     expect(headings("h3")).toEqual(["Connect", "Repos", "Tools", "Claude accounts", "Capacity"]);
   });
 
-  it("says once, above everything else, that it isn't available yet", () => {
-    const text = content();
-    const notes = text.querySelectorAll(".starlight-aside");
-    expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toContain("Not available yet");
-    expect(text.firstElementChild).toBe(notes[0]);
+  it("sends a reader without an account to how to subscribe", () => {
+    expect(content().querySelector('a[href="/docs/code-factory-cloud/#subscribing"]')).not.toBeNull();
+    expect(page("docs/code-factory-cloud/index.html").querySelector("#subscribing")).not.toBeNull();
   });
 
   it("shows each step on a screen of Code Factory's, each picture with alt text", () => {
@@ -438,12 +435,11 @@ describe("Code Factory Cloud", () => {
     }
   });
 
-  it("says once, above everything else, that it isn't available yet", () => {
-    const content = main().querySelector(".sl-markdown-content")!;
-    const notes = content.querySelectorAll(".starlight-aside");
-    expect(notes).toHaveLength(1);
-    expect(notes[0].textContent).toContain("Not available yet");
-    expect(content.firstElementChild).toBe(notes[0]);
+  it("no longer says that anything isn't available yet", () => {
+    for (const url of ORDER.filter((url) => url !== "/docs/release-notes/")) {
+      const text = page(join(url, "index.html")).querySelector("main")!.textContent!.replace(/\s+/g, " ");
+      expect(text, url).not.toMatch(/available yet/i);
+    }
   });
 
   it("shows the relay's settings, the cloud workers and the Cloud settings", () => {
@@ -451,16 +447,15 @@ describe("Code Factory Cloud", () => {
     expect(shots).toEqual(["cloud-settings", "remote-relay", "workers-cloud"]);
   });
 
-  // This page and its guide are the places to change when it opens, so elsewhere it is only named, linked and said to be unavailable.
+  // This page and its guide are the places that explain it, so elsewhere it is only named and linked.
   // Release notes describe their own version and stay as written.
-  it("is linked, and said not to be available yet, wherever another page names it", () => {
+  it("is linked wherever another page names it", () => {
     let mentions = 0;
     for (const url of ORDER.filter((url) => ![CLOUD, GUIDE, "/docs/release-notes/"].includes(url))) {
       for (const block of page(join(url, "index.html")).querySelectorAll(".sl-markdown-content :is(p, li:not(:has(p, li)), tr)")) {
         const text = block.textContent!.replace(/\s+/g, " ");
         if (!/Code Factory Cloud|Relay|cloud worker|Code Factory GitHub App|spend cap/i.test(text)) continue;
         mentions++;
-        expect(text, url).toMatch(/available yet/);
         expect(block.querySelector(`a[href^="${CLOUD}"]`), `${url}: ${text}`).not.toBeNull();
       }
     }

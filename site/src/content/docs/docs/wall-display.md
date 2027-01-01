@@ -26,8 +26,7 @@ TV. It shows what Code Factory is doing, and can't change anything: there is not
 - **Up next** is the next item in the queue of up to three repos, those with Auto on first.
 - At the foot are how much is left of each account's usage limits, the workers and the Mac, with the CPU and memory each
   machine uses now, where that is known. The figures turn amber or red when the console's do. A
-  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
-  this month.
+  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap) also has its usage this month.
 - **The dot** by a machine's name says how it is, and the icon after it
   [which kind](/docs/using-the-console/#which-machine-a-window-is-on) of machine it is. By a worker, green is OK, red is a problem, and grey is one being checked or
   set up, with a word for anything but OK. By **The Mac**, green means it answers the display, and grey that it is slow to.

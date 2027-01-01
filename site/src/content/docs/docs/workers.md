@@ -29,5 +29,4 @@ or a terminal, and installs a tool only when you click **Install**.
 - **[Worker troubleshooting](/docs/worker-troubleshooting/)**: what each state in the [list of machines](/docs/worker-troubleshooting/#the-list-of-machines) means, and how to
   fix a worker that needs you, has a warning or [can't be reached](/docs/worker-troubleshooting/#unreachable).
 - **[Fly Sprites](/docs/fly-sprites/)**: setting up a hosted sandbox that sleeps when it has no jobs.
-- **[Cloud workers](/docs/code-factory-cloud/#cloud-workers)**, which Code Factory Cloud will run for you, aren't available
-  yet.
+- **[Cloud workers](/docs/code-factory-cloud/#cloud-workers)**, which Code Factory Cloud runs for you.

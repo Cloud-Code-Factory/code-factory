@@ -58,8 +58,7 @@ An icon before the name, in the title bar and on the taskbar button, says which 
 
 - **An Apple logo**: this Mac.
 - **A server**: a [worker](/docs/workers/) of your own, a [Fly Sprite](/docs/fly-sprites/) you set up included.
-- **A cloud**: a cloud worker, one that [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) runs. These aren't
-  available yet.
+- **A cloud**: a cloud worker, one that [Code Factory Cloud](/docs/code-factory-cloud/#cloud-workers) runs.
 
 That goes for a job, a terminal and a tmux window Code Factory doesn't own, and for their rows in the side panel's
 **Terminals** view. For a window on a worker, the taskbar button also has the worker's name in a tag after the window's.
@@ -250,8 +249,7 @@ and leaves out a section with nothing in it. From top to bottom:
   header. The dot by a name says how the machine is, and the icon [which kind](#which-machine-a-window-is-on) it is. By a
   worker, green is OK, red is a **problem**, and grey is one **checking** or **being set up**, in words too for all but OK.
   By **The Mac**, the dot is green, or grey while the Mac is slow. A worker whose figures can't be read, such as one that's asleep, shows `–` in their place. A line for a
-  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap), which isn't available yet, also has its usage
-  this month.
+  [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap) also has its usage this month.
 
 With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
 points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no

@@ -27,7 +27,6 @@ import { currency, headline, intro, others, plans, plansHeading, pricingPage, so
           <li>
             <h3>{plan.name}</h3>
             <p class="price">{plan.price}</p>
-            <p class="available">{plan.available}</p>
             <p>{plan.what}</p>
             {plan.details.map((d) => <p>{d.text}{d.link && <>{" "}<a href={d.link.href}>{d.link.text}</a></>}</p>)}
             <p class="more"><a href={plan.link.href}>{plan.link.text}</a></p>
@@ -94,17 +93,6 @@ import { currency, headline, intro, others, plans, plansHeading, pricingPage, so
     font-stretch: 80%;
     font-weight: 750;
     line-height: 1.1;
-  }
-  .available {
-    align-self: flex-start;
-    padding: 2px 10px;
-    border-radius: 4px;
-    background: var(--tag);
-    color: var(--ink);
-    font-size: 15px;
-  }
-  li:first-child .available {
-    background: var(--amber);
   }
   .more {
     margin-top: auto;
