@@ -204,7 +204,7 @@ Once every issue of a repo's work left is in a running job, the repo is done whe
 is worked out as [with Auto off](#with-auto-off), and its card says so, such as
 `0.9 issues/h · running jobs ~10:40 AM (in 41m)`. This needs no Auto rate, so a repo with no merge since Auto was turned
 on gets it too, without the rate; one that has never merged a job still says `estimate after first merge`. When more
-work joins the queue, the estimate from the Auto rate is back.
+work joins the queue, the estimate is from the Auto rate again or, before there is one, `estimate after first merge`.
 
 ### With Auto off
 
