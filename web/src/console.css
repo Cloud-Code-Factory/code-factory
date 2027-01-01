@@ -1906,6 +1906,14 @@ body:has(.win-full) main {
 .overview .win-item:has(> .win-row[data-attention="true"]) {
   box-shadow: inset 3px 0 0 var(--warn-border);
 }
+/* the focus ring goes round the whole card, which is the tap area, not its title and repo alone; inside it, as the list clips */
+.overview .win-item > button.win-row:focus-visible {
+  outline: none;
+}
+.overview .win-item > button.win-row:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
 .overview-quiet {
   margin: 0;
   padding: var(--s4);
