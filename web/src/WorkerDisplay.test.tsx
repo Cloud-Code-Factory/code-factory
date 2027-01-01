@@ -158,7 +158,7 @@ describe("A worker's wall display", () => {
     setTo(api, undefined);
     api.displayRuns.pi = { ...api.displayRuns.pi!, phase: "done" };
     expect(await screen.findByRole("option", { name: "pi" })).toBeInTheDocument(); // to be set up again
-    expect(screen.queryByRole("region", { name: "Wall display on pi" })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Wall display on pi" })).not.toBeInTheDocument());
   });
 
   it("is offered to go first when its worker is removed, which works without it too", async () => {
