@@ -214,14 +214,13 @@ its running jobs should finish instead, such as `Auto off · jobs take ~55m · r
 - **Typical job length** is the middle (median) time from start to merge of the repo's last 10 merged jobs, however
   long ago they ran, on whichever machine, and whether Auto or you started them. A job takes about as long whatever its
   number of issues, so they all count the same.
-- Each running job should finish once it has run the typical job length. Time between a job's end and its resume doesn't
-  count.
-- One machine can be slower than another. So once at least 5 of the repo's merged jobs ran on the running job's own
-  machine, your Mac or a worker, its finish is worked out from the jobs merged there alone. The length on the card stays
-  the one over all machines.
-- A job that has already run that long should take as long as the longer jobs did: the median length of those of the last
-  20 merged jobs that ran longer than this one has so far. If none did, it should finish one more typical job length from
-  now.
+- Each running job is compared with the repo's merged jobs on its own machine, your Mac or a worker, once at least 5 ran
+  there, as one machine can be slower than another. Until then it is compared with those on all machines. The length on
+  the card is always the one over all machines.
+- It should finish once it has run the median length of the last 10 of the jobs it is compared with. Time between a
+  job's end and its resume doesn't count.
+- A job that has already run that long should take as long as the longer ones did: the median length of those of the last
+  20 of them that ran longer than it has so far. If none did, it should take the median of the last 10 again, from now.
 - The **finish estimate** is the latest of those. There's none before the repo's first merged job (`no merged job yet`)
   or with no jobs running (`no jobs running`).
 
