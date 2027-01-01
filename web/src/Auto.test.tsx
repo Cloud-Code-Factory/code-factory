@@ -382,6 +382,17 @@ describe("the estimate", () => {
     );
   });
 
+  it("says a finish is its running jobs' when they have all the work left, beside its rate if it has one", async () => {
+    const est = { workLeft: 2, held: 0, runningOnly: true, finish: at(17, 14, 11) };
+    expect(await line({ ...est, rate: 0.94 })).toHaveTextContent(
+      /^0\.9 issues\/h · running jobs ~2:11 PM \(in 41m\)$/,
+    );
+    cleanup();
+    expect(await line(est)).toHaveTextContent(
+      /^running jobs ~2:11 PM \(in 41m\)$/,
+    );
+  });
+
   it("shows nothing with Auto off when the server sends no estimate", async () => {
     installFakeApi({ repos: [repo] });
     openLink();
@@ -459,7 +470,7 @@ describe("the finish estimate over all repos", () => {
     vi.unstubAllGlobals();
   });
 
-  const none = { pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 };
+  const none = { noRate: 0, pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 };
   const chipName = /^All repos should finish around /;
 
   async function chip(estimate: GlobalEstimate) {
@@ -487,6 +498,7 @@ describe("the finish estimate over all repos", () => {
       const c = await chip({
         rate: 7.7,
         finish: at(17, 23, 17),
+        noRate: 1,
         pausedRunning: 1,
         paused: 2,
         autoOff: 3,
@@ -519,6 +531,7 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 7.7,
         finish: at(17, 14, 4),
+        noRate: 2,
         pausedRunning: 4,
         paused: 2,
         autoOff: 3,
@@ -526,6 +539,7 @@ describe("the finish estimate over all repos", () => {
       }),
     ).toEqual([
       "7.7 issues/h",
+      "2 repos with no rate yet, running jobs only",
       "4 repos paused, running jobs only",
       "2 repos paused, not counted",
       "3 repos with Auto off, running jobs only",
@@ -538,6 +552,7 @@ describe("the finish estimate over all repos", () => {
       await lines({
         rate: 6,
         finish: at(17, 16, 30),
+        noRate: 1,
         pausedRunning: 1,
         paused: 1,
         autoOff: 1,
@@ -545,6 +560,7 @@ describe("the finish estimate over all repos", () => {
       }),
     ).toEqual([
       "6.0 issues/h",
+      "1 repo with no rate yet, running jobs only",
       "1 repo paused, running jobs only",
       "1 repo paused, not counted",
       "1 repo with Auto off, running jobs only",
@@ -560,6 +576,10 @@ describe("the finish estimate over all repos", () => {
     expect(
       await lines({ ...none, autoOff: 1, finish: at(17, 16, 30) }),
     ).toEqual(["1 repo with Auto off, running jobs only"]);
+    cleanup();
+    expect(
+      await lines({ ...none, noRate: 1, finish: at(17, 16, 30) }),
+    ).toEqual(["1 repo with no rate yet, running jobs only"]);
   });
 
   it("doesn't call the work done when the finish has come but a job still runs", async () => {

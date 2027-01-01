@@ -183,7 +183,8 @@ whatever line you use. [Jobs on a worker](/docs/where-jobs-run/#jobs-on-a-worker
 A repo's card shows how fast it's going and when it should be done. While its Auto is on, that's from its Auto rate
 and its work left, such as `1.6 issues/h · ~4:23 PM (in 1h 53m) · +1 held`; while Auto is off, from how long its jobs
 usually take and when its running jobs started ([With Auto off](#with-auto-off)). So is it while Auto is
-[paused](#while-auto-is-paused) and jobs run.
+[paused](#while-auto-is-paused) and jobs run, or while its [running jobs have all the work
+left](#when-running-jobs-have-all-the-work-left).
 
 - **Auto rate** is the issues the repo merged per hour of busy time, shown as issues/h.
   - Busy time is the time since Auto was last turned on that at least one of the repo's jobs was running. Two jobs
@@ -193,8 +194,17 @@ usually take and when its running jobs started ([With Auto off](#with-auto-off))
     none, but their running time still counts.
 - **Work left** is the issues in the repo's [queue](/docs/concepts/queue/) that aren't skipped (a spec counts as 1), plus
   the issues of its jobs that haven't merged yet. Held issues aren't work left: they show apart, as `+1 held`.
-- The **finish estimate** is now plus the work left divided by the Auto rate. There's none before the repo's first
-  merge since Auto was turned on (`estimate after first merge`), or with no work left (`queue empty`).
+- The **finish estimate** is now plus the work left divided by the Auto rate, as long as some of that work isn't in a
+  running job yet. There's none before the repo's first merge since Auto was turned on (`estimate after first merge`),
+  or with no work left (`queue empty`).
+
+### When running jobs have all the work left
+
+Once every issue of a repo's work left is in a running job, the repo is done when those jobs are. So its finish estimate
+is worked out as [with Auto off](#with-auto-off), and its card says so, such as
+`0.9 issues/h · running jobs ~10:40 AM (in 41m)`. This needs no Auto rate, so a repo with no merge since Auto was turned
+on gets it too, without the rate; one that has never merged a job still says `estimate after first merge`. When more
+work joins the queue, the estimate from the Auto rate is back.
 
 ### With Auto off
 
@@ -218,7 +228,7 @@ A pause stops new jobs, but running ones carry on. So while a repo's Auto is pau
 or every machine being held back, its finish estimate is for its running jobs only, worked out as
 [with Auto off](#with-auto-off), whatever is in its queue. Its card says so beside the Auto rate, if it has one, such as
 `1.6 issues/h · paused · running jobs ~8:15 PM (in 38m)`. With no jobs running, or before the repo's first merged job, it
-says only `paused`. When the pause lifts, the estimate from the Auto rate and work left is back.
+says only `paused`. When the pause lifts, the estimate is as it was before.
 
 ### All repos
 
@@ -227,11 +237,13 @@ finish and the time left, such as `~11:17 PM (in 45m)`, with the date first when
 finish estimate of every repo with Auto on, and every repo with Auto off that has a typical job length. Click or tap it
 for the details, leaving out what doesn't apply:
 
-- The Auto rate, in issues/h: the rates of the repos with Auto on added together, those of paused repos included.
+- The Auto rate, in issues/h: the rates of the repos with Auto on and work left added together, those of paused repos
+  included.
+- How many repos have no Auto rate yet but have a finish, as their running jobs have all their work left.
 - How many repos are paused with jobs running. Only those jobs count.
 - How many other repos with work left are paused. They aren't counted in the finish time.
 - How many repos have Auto off. Only their running jobs count; a repo that has never merged a job is left out.
-- How many repos have no estimate yet: no job has merged since Auto was turned on, or the queue hasn't been read or
+- How many repos have no estimate yet: they have no Auto rate and no such finish, or the queue hasn't been read or
   can't be read.
 
 With no finish time there is no chip: nothing is running or queued, everything with work left is paused with no finish of

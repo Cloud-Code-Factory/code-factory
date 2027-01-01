@@ -79,8 +79,9 @@ func (s *Server) pause(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"paused": req.On})
 }
 
-// estimateOf is a repo's estimate, for the console and the wall display alike: with Auto on from its queue as last read; with
-// Auto off, or paused with jobs running, its finish is from its jobs alone, whatever the queue. queued is false for a
+// estimateOf is a repo's estimate, for the console and the wall display alike: with Auto on from its queue as last read, which
+// also says whether its running jobs have all the work left; with Auto off, or paused with
+// jobs running, its finish is from its jobs alone, whatever the queue. queued is false for a
 // queue that isn't known (not read yet, or tracker.Queue.Known), which isn't an empty one: when the estimate would need it,
 // shown is false and the repo still counts in the total, as one not estimated.
 func (s *Server) estimateOf(repo string, jobs []state.Job, q tracker.Queue, queued, paused bool, now time.Time) (e estimate.Repo, shown bool) {
@@ -104,7 +105,7 @@ func (s *Server) repoEstimate(rs *RepoState, repo string, jobs []state.Job, q tr
 	if !shown {
 		return e
 	}
-	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, PausedRunning: e.PausedRunning, Finish: timeView(e.Finish), Why: e.Why}
+	rs.Estimate = &RepoEstimate{AutoOff: e.AutoOff, WorkLeft: e.WorkLeft, Held: e.Held, PausedRunning: e.PausedRunning, RunningOnly: e.RunningOnly, Finish: timeView(e.Finish), Why: e.Why}
 	if e.HasRate {
 		rs.Estimate.Rate = &e.Rate
 	}
@@ -134,7 +135,7 @@ func globalEstimate(ests []estimate.Repo, paused bool) *GlobalEstimate {
 	if !any {
 		return nil
 	}
-	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, PausedRunning: g.PausedRunning, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
+	v := &GlobalEstimate{Finish: timeView(g.Finish), NotEstimated: g.NotEstimated, NoRate: g.NoRate, PausedRunning: g.PausedRunning, Paused: g.Paused, AutoOff: g.AutoOff, Why: g.Why}
 	if g.HasRate {
 		v.Rate = &g.Rate
 	}

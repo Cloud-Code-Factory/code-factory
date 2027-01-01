@@ -110,6 +110,58 @@ func TestTheFinishIsCapped(t *testing.T) {
 	}
 }
 
+// With every issue of the work left in a live job, the finish is the running jobs', whatever the rate: a job of 2 issues
+// that has run 5 of a typical 47 minutes ends in 42. The queue as last read may still list the job's issues, and held
+// ones are not work left.
+func TestAllWorkLeftInRunningJobsFinishesWithThem(t *testing.T) {
+	live := span(tracker.Issues, state.Working, now.Add(-5*time.Minute), time.Time{}, 21, 22)
+	old := span(tracker.Spec, state.Merged, on.Add(-2*time.Hour), on.Add(-73*time.Minute), 1)
+	recent := span(tracker.Spec, state.Merged, on, on.Add(47*time.Minute), 3)
+	held := []tracker.Held{{Number: 30}}
+	for name, q := range map[string]tracker.Queue{
+		"nothing queued":              {},
+		"its issues still listed":     {Items: []tracker.Item{group(21, 22)}},
+		"one of its issues, and held": {Items: []tracker.Item{group(22)}, Held: held},
+	} {
+		for _, merged := range []state.Job{recent, old} {
+			e, _ := estimate.ForRepo(autoOn(), false, []state.Job{merged, live}, q, now)
+			if !e.RunningOnly || e.PausedRunning || e.Why != "" || e.WorkLeft != 2 || !e.Finish.Equal(now.Add(42*time.Minute)) {
+				t.Errorf("%s: %+v, want its running job's finish in 42m", name, e)
+			}
+			if e.HasRate != (merged.Numbers[0] == 3) {
+				t.Errorf("%s: %+v, want a rate only from a merge since Auto was turned on", name, e)
+			}
+		}
+	}
+	// 1 issue in 52 busy minutes, 3 left: one that no live job has brings back the rate's finish.
+	e, _ := estimate.ForRepo(autoOn(), false, []state.Job{recent, live}, tracker.Queue{Items: []tracker.Item{group(21, 22, 23)}}, now)
+	if e.RunningOnly || e.WorkLeft != 3 || !e.Finish.Equal(now.Add(156*time.Minute)) {
+		t.Errorf("one more queued: %+v, want a finish in 156m", e)
+	}
+	e, _ = estimate.ForRepo(autoOn(), false, []state.Job{old, live}, tracker.Queue{Items: []tracker.Item{spec(23)}}, now)
+	if e.RunningOnly || e.Why != estimate.NotYet || !e.Finish.IsZero() {
+		t.Errorf("one more queued, no rate: %+v, want not yet", e)
+	}
+	e, _ = estimate.ForRepo(autoOn(), false, []state.Job{live}, tracker.Queue{}, now)
+	if e.RunningOnly || e.Why != estimate.NotYet || !e.Finish.IsZero() {
+		t.Errorf("no merged job ever: %+v, want not yet", e)
+	}
+}
+
+// An overdue job and a resumed one finish as they do with Auto off.
+func TestRunningJobsFinishAlikeWithAutoOnAndOff(t *testing.T) {
+	overdue := running(30*time.Minute, 2)
+	resumed := running(5*time.Minute, 4)
+	resumed.EarlierRuns = []state.Run{{From: now.Add(-3 * time.Hour), To: now.Add(-170 * time.Minute)}}
+	for name, live := range map[string]state.Job{"overdue": overdue, "resumed": resumed} {
+		jobs := append(mergedJobs(80, 10, 20, 60, 20), live)
+		e, _ := estimate.ForRepo(autoOn(), false, jobs, tracker.Queue{}, now)
+		if off := estimate.ForRepoAutoOff(repo, jobs, now); !e.RunningOnly || !e.Finish.Equal(off.Finish) {
+			t.Errorf("%s: %+v, want Auto off's finish %v", name, e, off.Finish)
+		}
+	}
+}
+
 func TestNoRateBeforeTheFirstMerge(t *testing.T) {
 	jobs := []state.Job{job(tracker.Spec, state.Working, on, 1)}
 	e, ok := estimate.ForRepo(autoOn(), false, jobs, tracker.Queue{Items: []tracker.Item{spec(2)}}, now)
@@ -195,17 +247,37 @@ func TestNoEstimateWithAutoOff(t *testing.T) {
 	}
 }
 
-// The global line sums the rates of the repos that have one, finishes with the last of them, and counts the
+// The total takes in a finish of running jobs with Auto on. Its rate is only that of repos with work left, and a repo
+// with a finish but no rate is counted as that, not as having no estimate.
+func TestGlobalTakesRunningJobsWithAutoOn(t *testing.T) {
+	rated := estimate.Repo{HasRate: true, Rate: 0.9, WorkLeft: 2, RunningOnly: true, Finish: now.Add(42 * time.Minute)}
+	unrated := estimate.Repo{WorkLeft: 1, RunningOnly: true, Finish: now.Add(time.Hour)}
+	idle := estimate.Repo{HasRate: true, Rate: 7.8, Why: estimate.QueueEmpty}
+	g, _ := estimate.Global([]estimate.Repo{rated, idle}, false)
+	if !g.HasRate || g.Rate != 0.9 || g.NoRate != 0 || g.Why != "" || !g.Finish.Equal(rated.Finish) {
+		t.Errorf("beside a repo with no work left: %+v", g)
+	}
+	g, _ = estimate.Global([]estimate.Repo{rated, unrated}, false)
+	if g.Rate != 0.9 || g.NoRate != 1 || g.NotEstimated != 0 || !g.Finish.Equal(unrated.Finish) {
+		t.Errorf("beside one with no rate: %+v", g)
+	}
+	g, ok := estimate.Global([]estimate.Repo{unrated, idle}, false)
+	if !ok || g.HasRate || g.NoRate != 1 || g.NotEstimated != 0 || g.Why != "" || !g.Finish.Equal(unrated.Finish) {
+		t.Errorf("the only finish from one with no rate: %+v", g)
+	}
+}
+
+// The global line sums the rates of the repos with work left that have one, finishes with the last of them, and counts the
 // rest as not yet estimated.
 func TestGlobal(t *testing.T) {
 	repos := []estimate.Repo{
-		{HasRate: true, Rate: 3, Finish: now.Add(time.Hour)},
-		{HasRate: true, Rate: 1.5, Finish: now.Add(3 * time.Hour)},
+		{HasRate: true, Rate: 3, WorkLeft: 3, Finish: now.Add(time.Hour)},
+		{HasRate: true, Rate: 1.5, WorkLeft: 4, Finish: now.Add(3 * time.Hour)},
 		{HasRate: true, Rate: 0.5, Why: estimate.QueueEmpty},
 		{Why: estimate.NotYet},
 	}
 	g, ok := estimate.Global(repos, false)
-	if !ok || g.Rate != 5 || !g.Finish.Equal(now.Add(3*time.Hour)) || g.NotEstimated != 1 || g.Why != "" {
+	if !ok || g.Rate != 4.5 || !g.Finish.Equal(now.Add(3*time.Hour)) || g.NotEstimated != 1 || g.Why != "" {
 		t.Errorf("global: %+v", g)
 	}
 	paused := []estimate.Repo{
@@ -213,10 +285,10 @@ func TestGlobal(t *testing.T) {
 		{HasRate: true, Rate: 2, Why: estimate.Paused},
 		{WorkLeft: 1, Why: estimate.Paused},
 	}
-	if g, _ := estimate.Global(paused, true); g.Why != estimate.Paused || !g.Finish.IsZero() || g.Rate != 5 {
+	if g, _ := estimate.Global(paused, true); g.Why != estimate.Paused || !g.Finish.IsZero() || g.Rate != 3 {
 		t.Errorf("globally paused: %+v", g)
 	}
-	if g, _ := estimate.Global(repos[2:], false); g.Why != estimate.QueueEmpty || g.NotEstimated != 1 {
+	if g, _ := estimate.Global(repos[2:], false); g.Why != estimate.QueueEmpty || g.HasRate || g.NotEstimated != 1 {
 		t.Errorf("every estimated queue empty: %+v", g)
 	}
 	if g, _ := estimate.Global(repos[3:], false); g.Why != estimate.NotYet || g.NotEstimated != 1 {
@@ -234,11 +306,11 @@ func TestGlobalCountsPausedRepos(t *testing.T) {
 	paused := estimate.Repo{HasRate: true, Rate: 1, WorkLeft: 50, Why: estimate.Paused}
 	idle := estimate.Repo{HasRate: true, Rate: 1, Why: estimate.Paused}
 	g, _ := estimate.Global([]estimate.Repo{running, paused, idle}, false)
-	if g.Paused != 1 || g.Why != "" || !g.Finish.Equal(running.Finish) || g.Rate != 5 {
+	if g.Paused != 1 || g.Why != "" || !g.Finish.Equal(running.Finish) || g.Rate != 4 {
 		t.Errorf("one paused: %+v", g)
 	}
 	g, _ = estimate.Global([]estimate.Repo{paused, paused, idle}, false)
-	if g.Paused != 2 || g.Why != "" || !g.Finish.IsZero() || g.Rate != 3 {
+	if g.Paused != 2 || g.Why != "" || !g.Finish.IsZero() || g.Rate != 2 {
 		t.Errorf("every one with work left paused: %+v", g)
 	}
 	g, _ = estimate.Global([]estimate.Repo{idle}, false)
@@ -548,7 +620,7 @@ func TestTheGlobalPauseCountsEveryAutoOnRepoWithWorkLeft(t *testing.T) {
 		{AutoOff: true, HasLength: true, JobLength: time.Hour, WorkLeft: 2, Finish: now.Add(4 * time.Hour)},
 	}
 	g, _ := estimate.Global(repos, true)
-	if g.Why != "" || !g.Finish.Equal(now.Add(4*time.Hour)) || g.Paused != 2 || g.AutoOff != 1 || g.NotEstimated != 1 || g.Rate != 4 {
+	if g.Why != "" || !g.Finish.Equal(now.Add(4*time.Hour)) || g.Paused != 2 || g.AutoOff != 1 || g.NotEstimated != 1 || g.Rate != 3 {
 		t.Errorf("globally paused, several Auto-on repos and an Auto-off finish: %+v", g)
 	}
 }

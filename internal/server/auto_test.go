@@ -309,6 +309,7 @@ func TestAStalledFlowWaitsOnYouWithoutItsSlot(t *testing.T) {
 type estimateView struct {
 	AutoOff       bool     `json:"autoOff"`
 	PausedRunning bool     `json:"pausedRunning"`
+	RunningOnly   bool     `json:"runningOnly"`
 	Rate          *float64 `json:"rate"`
 	JobLength     *int64   `json:"jobLength"`
 	WorkLeft      int      `json:"workLeft"`
@@ -325,6 +326,7 @@ type estimateState struct {
 		Rate          *float64 `json:"rate"`
 		Finish        string   `json:"finish"`
 		NotEstimated  int      `json:"notEstimated"`
+		NoRate        int      `json:"noRate"`
 		PausedRunning int      `json:"pausedRunning"`
 		Paused        int      `json:"paused"`
 		AutoOff       int      `json:"autoOff"`
@@ -362,8 +364,8 @@ func sameFinish(t *testing.T, s *testharness.Server, when string) {
 	}
 }
 
-// With Auto on, a repo's estimate waits for its first merge, then gives a rate and a finish; the global line sums
-// it. Under the global Pause, the finish is the running job's. With Auto off and no merged job the repo says so, and the global line leaves it out; with Auto off after a
+// With Auto on, a repo's estimate waits for its first merge, then gives a rate and a finish, its running job's as no other work is left; the
+// global line sums it. Under the global Pause, the finish is the running job's. With Auto off and no merged job the repo says so, and the global line leaves it out; with Auto off after a
 // merge, the repo's running jobs finish at its typical job length, whatever the global Pause, and the global line
 // has no rate.
 func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
@@ -402,10 +404,10 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 		return len(jobsWith(autoNow(t, s), "working")) == 1 && st.Repos[0].Estimate.WorkLeft == 1
 	})
 	e := st.Repos[0].Estimate
-	if e == nil || e.Why != "" || e.Rate == nil || *e.Rate <= 0 || e.WorkLeft != 1 || e.Finish == "" {
+	if e == nil || e.Why != "" || e.Rate == nil || *e.Rate <= 0 || !e.RunningOnly || e.WorkLeft != 1 || e.Finish == "" {
 		t.Fatalf("after the first merge: %+v", e)
 	}
-	if g := st.Estimate; g == nil || g.Rate == nil || *g.Rate != *e.Rate || g.Finish != e.Finish || g.NotEstimated != 0 {
+	if g := st.Estimate; g == nil || g.Rate == nil || *g.Rate != *e.Rate || g.Finish != e.Finish || g.NotEstimated != 0 || g.NoRate != 0 {
 		t.Errorf("global after the first merge: %+v", g)
 	}
 	sameFinish(t, s, "Auto on")
@@ -414,7 +416,7 @@ func TestTheEstimateAfterTheFirstMerge(t *testing.T) {
 		t.Fatalf("pause: %d %s", code, b)
 	}
 	st = estimateNow(s)
-	if e := st.Repos[0].Estimate; e.Why != "" || !e.PausedRunning || e.Rate == nil || e.Finish == "" {
+	if e := st.Repos[0].Estimate; e.Why != "" || !e.PausedRunning || e.RunningOnly || e.Rate == nil || e.Finish == "" {
 		t.Errorf("paused: %+v", e)
 	}
 	if g := st.Estimate; g.Why != "" || g.Finish != st.Repos[0].Estimate.Finish || g.PausedRunning != 1 || g.Paused != 0 {

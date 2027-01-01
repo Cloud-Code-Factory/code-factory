@@ -1,6 +1,7 @@
 // Package estimate is a repo's finish estimate, and its sum over every repo (GLOSSARY.md): with Auto on, from its
 // Auto rate (issues merged per hour of busy time) and its work left; with Auto off, from its typical job length and
-// its running jobs' start times, as while Auto is paused and jobs run. It only reads: the state and the queue as last read.
+// its running jobs' start times, as while Auto is paused and jobs run, or while its running jobs have all its
+// work left. It only reads: the state and the queue as last read.
 package estimate
 
 import (
@@ -39,21 +40,25 @@ type Repo struct {
 	// PausedRunning: Auto is on but paused, and Finish is only its running jobs', from the typical job length. Paused with
 	// no such finish is Why.
 	PausedRunning bool
-	Finish        time.Time // when the work left should be done; zero when Why says why not
-	Why           string    // NotYet, Paused or QueueEmpty (Auto off: NoHistory or NoJobs); "" when there is a finish
+	// RunningOnly: Auto is on and not paused, its live jobs have all the work left, and Finish is theirs, from the typical
+	// job length, not the rate's.
+	RunningOnly bool
+	Finish      time.Time // when the work left should be done; zero when Why says why not
+	Why         string    // NotYet, Paused or QueueEmpty (Auto off: NoHistory or NoJobs); "" when there is a finish
 }
 
 // ForRepo is a's repo's estimate as of now, from its jobs (all jobs will do: only its own count) and its queue; false
 // when its Auto is off. The rate is the issues merged since Auto was turned on per hour of busy time: the time since
 // then that at least one of the repo's jobs was running, whatever else held it. While Auto is paused nothing starts from
-// the queue, so the finish is its running jobs' (runningFinish), which needs no rate.
+// the queue, so the finish is its running jobs' (runningFinish), which needs no rate. So it is while they have all
+// the work left.
 func ForRepo(a state.Auto, globalPaused bool, jobs []state.Job, q tracker.Queue, now time.Time) (Repo, bool) {
 	if !a.On {
 		return Repo{}, false
 	}
 	e := Repo{Held: len(q.Held)}
 	// Each issue counts once: the queue as last read can still list an issue a live job has since claimed.
-	left := map[int]bool{}
+	left, running := map[int]bool{}, map[int]bool{} // running: those of live jobs
 	for _, it := range q.Items {
 		countIn(left, it.Kind, it.Numbers())
 	}
@@ -63,6 +68,7 @@ func ForRepo(a state.Auto, globalPaused bool, jobs []state.Job, q tracker.Queue,
 		case j.Repo != a.Repo:
 		case j.Status.Live():
 			countIn(left, j.Kind, j.Numbers)
+			countIn(running, j.Kind, j.Numbers)
 		case j.Status == state.Merged && j.EndedAt().After(a.Since):
 			merged += issues(j.Kind, len(j.Numbers))
 		}
@@ -71,12 +77,15 @@ func ForRepo(a state.Auto, globalPaused bool, jobs []state.Job, q tracker.Queue,
 	if t := busyTime(a.Repo, jobs, a.Since, now); merged > 0 && t > 0 {
 		e.HasRate, e.Rate = true, float64(merged)/t.Hours()
 	}
-	switch {
-	case a.PausedNow(globalPaused):
+	paused := a.PausedNow(globalPaused)
+	if paused || len(running) == len(left) {
 		e.Finish = runningFinish(a.Repo, jobs, now)
-		if e.PausedRunning = !e.Finish.IsZero(); !e.PausedRunning {
-			e.Why = Paused
-		}
+	}
+	switch {
+	case !e.Finish.IsZero():
+		e.PausedRunning, e.RunningOnly = paused, !paused
+	case paused:
+		e.Why = Paused
 	case !e.HasRate:
 		e.Why = NotYet
 	case e.WorkLeft == 0:
@@ -255,10 +264,11 @@ func countIn(left map[int]bool, kind string, numbers []int) {
 
 // All is the estimate over every repo with Auto on, and every repo with Auto off that has a typical job length.
 type All struct {
-	Rate          float64   // the sum of the Auto-on repos' rates; only with HasRate
-	HasRate       bool      // an Auto-on repo has a rate (Auto-off repos have none)
+	Rate          float64   // the sum of the rates of the Auto-on repos with work left, paused or not; only with HasRate
+	HasRate       bool      // an Auto-on repo with work left has a rate (Auto-off repos have none)
 	Finish        time.Time // the latest of the repos' finishes; zero when Why says why not, or when every one with work left is paused
-	NotEstimated  int       // repos with Auto on, not paused, and no rate yet
+	NotEstimated  int       // repos with Auto on, not paused, and no rate or finish yet
+	NoRate        int       // repos with Auto on, not paused, and no rate yet, whose running jobs have all the work left: in Finish, counted apart
 	PausedRunning int       // repos with Auto on that pauses hold, with running jobs: in Finish for those only, counted apart
 	Paused        int       // repos with Auto on and work left that pauses hold, with no finish: left out of Finish
 	AutoOff       int       // repos with Auto off and a typical job length: in Finish, counted apart
@@ -266,12 +276,12 @@ type All struct {
 }
 
 // Global sums repos: each with Auto on, or with Auto off (an Auto-off one counts only with a typical job length);
-// false when none count. Only the Auto-on repos add to the rate. A paused repo with running jobs adds their finish; one
-// with none has no finish, so it is counted in Paused rather than silently left out of the finish. globalPaused is the
+// false when none count. Only the Auto-on repos with work left add to the rate. A paused repo with running
+// jobs adds their finish; one with none has no finish, so it is counted in Paused rather than silently left out of the finish. globalPaused is the
 // global Pause, which each Auto-on repo's own estimate already takes in: here it only says why there is no finish.
 func Global(repos []Repo, globalPaused bool) (All, bool) {
 	var g All
-	// estimated is the repos with Auto on that have a rate or are paused; empty, those of them with no work left.
+	// estimated is the repos with Auto on that have a rate or a finish, or are paused; empty, those of them with no work left.
 	estimated, empty, offUnratedLive := 0, 0, 0
 	for _, r := range repos {
 		switch {
@@ -287,13 +297,15 @@ func Global(repos []Repo, globalPaused bool) (All, bool) {
 			g.NotEstimated++
 		default:
 			estimated++
-			if r.HasRate {
+			if r.HasRate && r.WorkLeft > 0 {
 				g.HasRate = true
 				g.Rate += r.Rate
 			}
 			switch {
 			case r.PausedRunning:
 				g.PausedRunning++
+			case r.RunningOnly && !r.HasRate:
+				g.NoRate++
 			case r.Why == QueueEmpty || r.WorkLeft == 0 && r.Why == Paused:
 				empty++
 			case r.Why == Paused:
