@@ -123,7 +123,7 @@ A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-aw
 _Avoid_: keepalive, wake lock
 
 **Blank terminal**:
-A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage or review terminal's. It opens on the machine the repo panel's By hand on menu picks (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from origin's default branch, fetched first; on the Mac from the checkout's HEAD instead when that is the default branch with all of origin's commits), removed when it ends with nothing unsaved and no commits of its own (a review terminal's, unless for a fork's pull request, is on its pull request's branch instead, and goes when nothing is unsaved or unpushed). Not a job: no claim, no slot, on any machine. A Claude session's screen is still checked, never a shell's: while a permission prompt, a question in a dialog, the folder-trust check or the first-run setup waits there, or its finished turn's last message ends in a question mark, it is in Needs you, with one notification a wait.
+A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage, explain or review terminal's. It opens on the machine the repo panel's By hand on menu picks (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from origin's default branch, fetched first; on the Mac from the checkout's HEAD instead when that is the default branch with all of origin's commits), removed when it ends with nothing unsaved and no commits of its own (a review terminal's, unless for a fork's pull request, is on its pull request's branch instead, and goes when nothing is unsaved or unpushed). Not a job: no claim, no slot, on any machine. A Claude session's screen is still checked, never a shell's: while a permission prompt, a question in a dialog, the folder-trust check or the first-run setup waits there, or its finished turn's last message ends in a question mark, it is in Needs you, with one notification a wait.
 _Avoid_: scratch session, ad-hoc job
 
 **Live terminal**:
@@ -143,8 +143,12 @@ A repo's open issues that carry its triage label (`needs-triage` by default), wh
 _Avoid_: inbox, backlog
 
 **Triage terminal**:
-A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one triage or explain terminal open, on any machine: the two share one place, and asking for either brings forward the one that is open. It stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
+
+**Explain terminal**:
+A blank terminal opened by hand for one human or waiting issue, whose Claude Code session starts with `/code-factory:explain-issue <n>`, a skill of Code Factory's own plugin, and whether the issue is a human or a waiting one. It says what the person has to do, or what the issue waits for and whether that has happened, then stops, and changes nothing until asked. It is named `<repo>-explain-<n>`, such as `code-factory-explain-9`. It never assigns the issue. It shares the issue's one place with a triage terminal, and stays open after the issue loses its label, until you close it. While the queue can't be read, its issue is still listed in the section it was opened from. While it waits on you it is in Needs you, and its issue's rows say so.
+_Avoid_: explain session, explain job
 
 **Human issue**:
 An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out. A repo's are listed in its card's Human section, oldest first; none is work left.
@@ -182,7 +186,7 @@ One of a repo's "sessions at once", which caps its jobs across every machine; a 
 _Avoid_: concurrency, capacity
 
 **Default model**:
-The model, Opus or Sonnet, that the sessions of every repo with no model of its own start on: jobs, blank Claude terminals and triage terminals, on any machine. Opus unless set, always the latest version. A repo's own model, Opus or Sonnet, pins it: a change of the default model doesn't move it.
+The model, Opus or Sonnet, that the sessions of every repo with no model of its own start on: jobs, blank, triage and explain Claude terminals, on any machine. Opus unless set, always the latest version. A repo's own model, Opus or Sonnet, pins it: a change of the default model doesn't move it.
 _Avoid_: global model, preferred model
 
 **Implementers at once**:

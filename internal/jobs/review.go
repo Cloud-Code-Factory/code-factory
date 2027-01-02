@@ -21,7 +21,7 @@ import (
 // that only reviews, whose branch another worktree on the machine has, works at its newest commit instead (Apart).
 
 // BadReview is a review terminal asked for wrongly: a negative pull request number, a shell (a review terminal is
-// claude), an issue too (a triage terminal's), or a fix with no pull request.
+// claude), an issue too (a triage or explain terminal's), or a fix with no pull request.
 type BadReview struct {
 	PullRequest, Issue int
 	Kind               string
@@ -107,12 +107,14 @@ func HasPull(j state.Job, n int, branch string, fork bool) bool {
 	return j.Status.Live() && !fork && (j.PR == n || j.Branch != "" && j.Branch == branch)
 }
 
-// firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, /code-review on a review
-// terminal's pull request, with its Fix (Review & fix) also fixing what it finds and pushing that to the pull request's
-// branch, and nothing for any other. It names the pull request by its number alone: its title, author
-// and branch are untrusted text.
+// firstPrompt is what t's Claude Code session starts with: /triage on a triage terminal's issue, code-factory's own
+// explain-issue on an explain terminal's, with the list it was opened from, /code-review on a review terminal's pull request, with its Fix (Review & fix) also fixing what it finds and pushing that to the pull request's
+// branch, and nothing for any other. It names the issue or pull request by its number alone: its title,
+// text, author and branch are untrusted.
 func firstPrompt(t state.Terminal) string {
 	switch {
+	case t.Issue > 0 && t.Explain != "":
+		return fmt.Sprintf("/code-factory:explain-issue %d %s", t.Issue, t.Explain)
 	case t.Issue > 0:
 		return fmt.Sprintf("/triage %d", t.Issue)
 	case t.PullRequest > 0 && t.Fix:

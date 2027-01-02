@@ -148,7 +148,7 @@ function followedLabel(repo: RepoState): string {
 // AUTOS is the By hand on menu's value for following Auto's pick: no alias is a "?".
 const AUTOS = "?";
 
-// ByHandOn is where Start starts a job, and Shell, Claude, Start triage, Review and Review & fix open: Auto's pick first,
+// ByHandOn is where Start starts a job, and Shell, Claude, Start triage, Explain, Review and Review & fix open: Auto's pick first,
 // then the machines, each a fixed choice, grouped by kind so that the ones billed by use show. One that can't take a job now says why, and the server says which
 // are disabled. Its ? icon says what it picks beyond the buttons beside it, and whose sign-in a job uses.
 export function ByHandOn({ repo, byHand }: { repo: RepoState; byHand: ByHand }) {
@@ -179,7 +179,7 @@ export function ByHandOn({ repo, byHand }: { repo: RepoState; byHand: ByHand }) 
         label="About By hand on"
         popover={
           <>
-            The machine for what you start yourself: Shell, Claude, Start, Start triage, Review and Review &amp; fix. Auto doesn't follow it. A job
+            The machine for what you start yourself: Shell, Claude, Start, Start triage, Explain, Review and Review &amp; fix. Auto doesn't follow it. A job
             uses the account's own sign-in on that machine: its config folder there, signed in on its own.
           </>
         }

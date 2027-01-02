@@ -22,12 +22,12 @@ type Act = (repo: string, it: QueueItem) => Promise<void>;
 type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) => Promise<void>;
 
 // A repo's panel: its queue (specs, then issue groups) with Start and Skip, the issues held out and why, and what
-// the operator skipped, with Unskip, its triage queue, with Start triage, its human and waiting issues, and
+// the operator skipped, with Unskip, its triage queue, with Start triage, its human and waiting issues, with Explain, and
 // its open pull requests, each a collapsible section (see Sections). With more than one account, its
 // Account shows the repo's, and picking another saves it (as its settings' Account does), so Auto and Start by hand both
 // start jobs on it; jobs already running keep theirs. Its controls are grouped by who starts the work. Beside Auto, with
 // workers, is where it runs and where its next job would go (RunsOn, nextJob). By hand on (ByHandOn) picks the machine for
-// Shell and Claude beside it, which open a blank terminal in its checkout, Start, Start triage and Review: Auto's pick
+// Shell and Claude beside it, which open a blank terminal in its checkout, Start, Start triage, Explain and Review: Auto's pick
 // until you pick another. The server says, for each machine, why Start can't start a job there, why no terminal opens
 // there, and whether the menu disables it: Start and the terminal buttons are disabled with that reason, so one kept from
 // jobs (at its sessions at once, say) still opens terminals. The side panel's Terminals view lists the open ones.
@@ -51,6 +51,7 @@ export function RepoPanel({
   onCreateLabel = async () => {},
   onOpenTerminal = async () => {},
   onTriage = async () => {},
+  onExplain = async () => {},
   onReview = async () => {},
   onShowTerminal = () => {},
   onShowJob = () => {},
@@ -71,12 +72,13 @@ export function RepoPanel({
   onAuto: (repo: string, on: boolean) => Promise<void>;
   onSave?: (repo: string, edit: RepoEdit) => Promise<void>;
   onCreateLabel?: (repo: string, name: string) => Promise<void>;
-  // Shell and Claude, Start triage (the issue's triage terminal) and Review (the pull request's review terminal), on the machine By hand on shows (worker
+  // Shell and Claude, Start triage (the issue's triage terminal), Explain (its explain terminal, from the section list) and Review (the pull request's review terminal), on the machine By hand on shows (worker
   // "" this machine; left out when there is no such menu).
   onOpenTerminal?: (repo: string, kind: BlankTerminal["kind"], worker?: string) => Promise<void>;
   onTriage?: (repo: string, issue: number, worker?: string) => Promise<void>;
+  onExplain?: (repo: string, issue: number, list: "human" | "waiting", worker?: string) => Promise<void>;
   onReview?: (repo: string, pullRequest: number, fix: boolean, worker?: string) => Promise<void>;
-  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage or review terminal, in front
+  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage, explain or review terminal, in front
   onShowJob?: (id: string) => void; // Open its job: the window of the running job that has an open pull request, in front
   onRemove?: (repo: string) => Promise<void>; // with it, its Settings modal has Remove repo
 }) {
@@ -157,6 +159,7 @@ export function RepoPanel({
           onSkip={onSkip}
           onUnskip={onUnskip}
           onTriage={triage}
+          onExplain={(name, issue, list) => onExplain(name, issue, list, worker)}
           onReview={(name, pullRequest, fix) => onReview(name, pullRequest, fix, worker)}
           onShowTerminal={onShowTerminal}
           onShowJob={onShowJob}
@@ -307,7 +310,7 @@ export function MissingLabels({ labels, onCreate }: { labels: MissingLabel[]; on
 
 // Sections is a repo's queue, held out, skipped, triage, human, waiting and open pull requests, each a collapsible
 // section whose heading counts it. While the queue isn't read (being read, or its read failed) a line says so in place of the first three; the
-// server then lists only the issues whose triage terminal is open, so Open its terminal stays offered, and the open pull
+// server then lists only the issues whose triage or explain terminal is open, so Open its terminal stays offered, and the open pull
 // requests, which are read on their own. While GitHub limits requests a line says until when, above the last queue that was
 // read and when that was (or in place of the queue, with none read yet), and neither Start nor Review works; once that is over,
 // that the queue is being read again. The
@@ -325,6 +328,7 @@ function Sections({
   onSkip,
   onUnskip,
   onTriage,
+  onExplain,
   onReview,
   onShowTerminal,
   onShowJob,
@@ -334,12 +338,13 @@ function Sections({
   starting: boolean; // an account is being saved: Start waits for it
   limit?: string; // GitHub limits requests: what says so
   startWhy?: string; // why no job starts now: that, or the machine picked can't take one and Start waits for another pick
-  terminalWhy?: string; // why no terminal opens on it: Start triage and Review wait too
+  terminalWhy?: string; // why no terminal opens on it: Start triage, Explain and Review wait too
   onStart: Act;
   onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own
   onSkip: Act;
   onUnskip: Act;
   onTriage: (repo: string, issue: number) => Promise<void>;
+  onExplain: (repo: string, issue: number, list: "human" | "waiting") => Promise<void>;
   onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
@@ -382,6 +387,7 @@ function Sections({
   };
   const queue = m ? items.filter((it) => itemMatches(it, m)) : items;
   const heldShown = m ? held.filter((is) => m(is.number, is.title)) : held;
+  const explain = (list: "human" | "waiting") => ({ label: "Explain", why: terminalWhy, onStart: (name: string, issue: number) => onExplain(name, issue, list) });
   const skippedShown = m ? skipped.filter((it) => itemMatches(it, m)) : skipped;
   const pullsShown = m ? pullsListed.filter((pr) => m(pr.number, pr.title)) : pullsListed;
   const rows = !m && !all ? queue.slice(0, HEAD) : queue;
@@ -492,8 +498,8 @@ function Sections({
         </>
       )}
       <IssueSection repo={repo.name} id={id} of={triage} filter={m} start={{ label: "Start triage", why: terminalWhy, onStart: onTriage }} onShowTerminal={onShowTerminal} />
-      <IssueSection repo={repo.name} id={id} of={human} filter={m} onShowTerminal={onShowTerminal} />
-      <IssueSection repo={repo.name} id={id} of={waiting} filter={m} onShowTerminal={onShowTerminal} />
+      <IssueSection repo={repo.name} id={id} of={human} filter={m} start={explain("human")} onShowTerminal={onShowTerminal} />
+      <IssueSection repo={repo.name} id={id} of={waiting} filter={m} start={explain("waiting")} onShowTerminal={onShowTerminal} />
       <OpenPullRequestsSection
         repo={repo.name}
         id={id}

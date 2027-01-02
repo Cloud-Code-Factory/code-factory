@@ -811,8 +811,8 @@ export async function openTerminal(
 }
 
 // startTriage is Start triage: the issue's triage terminal, a Claude Code session whose first prompt is /triage <n>.
-// The server answers the one already open for the issue, on any machine, rather than open a second; a new one opens on
-// the worker picked (left out: the Mac).
+// The server answers the one already open for the issue, an explain terminal too, on any machine, rather than open a
+// second; a new one opens on the worker picked (left out: the Mac).
 export async function startTriage(
   repo: string,
   issue: number,
@@ -821,6 +821,16 @@ export async function startTriage(
   const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
     method: "POST",
     body: JSON.stringify({ repo, kind: "claude", issue, worker }),
+  });
+  return r.terminal;
+}
+
+// startExplain is Explain: the issue's explain terminal, a Claude Code session that starts by explaining it. list is the
+// section its row is in, which the server keeps with the terminal. As with startTriage, and either answers the other's.
+export async function startExplain(repo: string, issue: number, list: "human" | "waiting", worker?: string): Promise<BlankTerminal> {
+  const r = await call<{ terminal: BlankTerminal }>("/api/terminal", {
+    method: "POST",
+    body: JSON.stringify({ repo, kind: "claude", issue, explain: list, worker }),
   });
   return r.terminal;
 }

@@ -589,9 +589,9 @@ describe("Terminals", () => {
     expect(main().querySelector("h1")?.textContent).toBe("Terminals");
   });
 
-  it("covers blank, triage and review terminals, when one needs you, and a worker's", () => {
+  it("covers blank, triage, explain and review terminals, when one needs you, and a worker's", () => {
     const text = main().textContent!.replace(/\s+/g, " ");
-    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Review & fix", "/code-review --fix", "fork",
+    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Explain", "/code-factory:explain-issue", "Review & fix", "/code-review --fix", "fork",
       "Needs you", "question mark", "By hand on", "worker unreachable", "Other windows"]) {
       expect(text).toContain(term);
     }

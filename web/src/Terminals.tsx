@@ -22,7 +22,7 @@ import { JobTerminal, TerminalAllowed } from "./Terminal";
 import { MachineIcon } from "./MachineIcon";
 
 // Blank terminals: a shell (in a repo's checkout) or a Claude Code session (in a worktree of its own) opened by hand, in a tmux window of their own:
-// the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>, and a review terminal's
+// the session has no prompt, but a triage terminal's (Start triage) starts with /triage <n>, an explain terminal's (Explain) by explaining its issue, and a review terminal's
 // (Review) by reviewing its pull request. Not jobs: no claim, no slot. Each is on the desktop while it runs, and its Close kills its window.
 // The side panel's Terminals view lists them with the jobs, by repo.
 
@@ -32,7 +32,7 @@ export const blankKey = (t: BlankTerminal) => `term:${t.id}`;
 const KIND: Record<BlankTerminal["kind"], string> = { shell: "shell", claude: "Claude" };
 
 // OpenTerminal is a repo panel's Open terminal control: a shell in the repo's checkout, or Claude with no prompt in a worktree of its own (a
-// triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, and a review
+// triage terminal, whose first prompt is /triage <n>, opens from the Triage section's Start triage instead, an explain terminal from a human or waiting issue's Explain, and a review
 // terminal from an open pull request's Review).
 // Both are disabled with why, when no terminal opens on the machine picked. Not on a device that may not open the live terminal.
 // children is the menu that picks the machine, which leads the row, and shows on such a device too. The two buttons are one
@@ -301,7 +301,7 @@ function MergedMark({ terminal }: { terminal: BlankTerminal }) {
 }
 
 // TerminalDetails is what a phone's Windows row shows of a blank terminal beyond its name, repo, status and worker: that
-// it isn't responding, a triage terminal's issue link, a review terminal's pull request link, its use figures, and its notice.
+// it isn't responding, a triage or explain terminal's issue link, a review terminal's pull request link, its use figures, and its notice.
 export function TerminalDetails({ terminal: t }: { terminal: BlankTerminal }) {
   return (
     <>

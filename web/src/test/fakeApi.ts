@@ -732,21 +732,22 @@ async function chooseFolder(api: FakeApi): Promise<Response> {
 }
 
 // openTerminal opens a blank terminal as the server does: listed in the state's terminals, apart from the jobs. With
-// an issue it is that issue's triage terminal: the one open already, if any, and its rows name it;
+// an issue it is that issue's triage terminal, or with explain its explain terminal: the one open already, of either
+// kind, if any, and its rows name it;
 // with a pull request, that pull request's review terminal in the same way.
-function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string }): Response {
+function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; explain?: "human" | "waiting"; pullRequest?: number; worker?: string }): Response {
   if (api.terminalRefusal) return refused(api.terminalRefusal);
   const terminals = api.state.terminals;
   const open = terminals.find((t) => t.repo === req.repo && ((req.issue && t.issue === req.issue) || (req.pullRequest && t.pullRequest === req.pullRequest)));
   if (open) return json(200, { terminal: open });
   const id = `t${terminals.length + 100}`;
-  const terminal = terminalOf({ id, repo: req.repo, kind: req.kind, ...(req.issue && { issue: req.issue }), ...(req.pullRequest && { pullRequest: req.pullRequest }), ...(req.worker && { worker: req.worker }) });
+  const terminal = terminalOf({ id, repo: req.repo, kind: req.kind, ...(req.issue && { issue: req.issue }), ...(req.explain && { name: `${req.repo.split("/")[1]}-explain-${req.issue}` }), ...(req.pullRequest && { pullRequest: req.pullRequest }), ...(req.worker && { worker: req.worker }) });
   api.state = { ...api.state, terminals: [...terminals, terminal] };
   setRowTerminal(api, terminal, id);
   return json(200, { terminal });
 }
 
-// setRowTerminal names a triage or review terminal on its issue's or pull request's rows (id undefined: none open), as the
+// setRowTerminal names a triage, explain or review terminal on its issue's or pull request's rows (id undefined: none open), as the
 // server's state does.
 function setRowTerminal(api: FakeApi, t: BlankTerminal, id: string | undefined) {
   const named = <R extends { number: number; terminal?: string }>(rows: R[], n?: number) => rows.map((r) => (r.number === n ? { ...r, terminal: id } : r));

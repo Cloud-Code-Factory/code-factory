@@ -135,7 +135,7 @@ describe("Start by hand's machine", () => {
 
 describe("the By hand on menu's ? icon", () => {
   const one =
-    "The machine for what you start yourself: Shell, Claude, Start, Start triage, Review and Review & fix. Auto doesn't follow it. " +
+    "The machine for what you start yourself: Shell, Claude, Start, Start triage, Explain, Review and Review & fix. Auto doesn't follow it. " +
     "A job uses the account's own sign-in on that machine: its config folder there, signed in on its own.";
 
   async function icon() {
@@ -698,6 +698,8 @@ describe("the buttons of a repo's card on the machine picked", () => {
           autoRunsOn: ["my-workers"],
           machines: [{ worker: "", kind: "mac", sessionsAtOnce: 0, slotsHeld: 0, why: "Auto doesn't start this repo's jobs on the Mac" }, m],
           triage: [{ number: 9, title: "Newer bug" }],
+          human: [{ number: 10, title: "Sign up for mail" }],
+          waiting: [{ number: 11, title: "Announce it" }],
           pullRequests: [{ number: 52, title: "Fix gears", author: "dana", branch: "gears" }],
           ...more,
         },
@@ -706,13 +708,12 @@ describe("the buttons of a repo's card on the machine picked", () => {
     openLink();
     render(<App />);
     const p = within(await panel());
-    fireEvent.click(p.getByRole("button", { name: "Triage (1)" }));
-    fireEvent.click(p.getByRole("button", { name: "Open pull requests (1)" }));
+    for (const name of ["Triage (1)", "Human (1)", "Waiting (1)", "Open pull requests (1)"]) fireEvent.click(p.getByRole("button", { name }));
     const named = (name: string) => p.getByRole("button", { name });
     return {
       machine: p.getByRole("combobox", { name: "By hand on" }),
       start: named("Start #3"),
-      terminals: ["Open a shell in acme/widgets", "Open Claude in acme/widgets", "Start triage #9", "Review #52", "Review & fix #52"].map(named),
+      terminals: ["Open a shell in acme/widgets", "Open Claude in acme/widgets", "Start triage #9", "Explain #10", "Explain #11", "Review #52", "Review & fix #52"].map(named),
     };
   }
 
