@@ -81,10 +81,11 @@ func TestHumanAndWaitingIssuesArentWorkLeft(t *testing.T) {
 	testharness.Parallel(t)
 	s := issuesRepo(t, []testharness.Issue{ready(1), ready(2, "ready-for-human"), ready(3, "waiting")}, testharness.Options{})
 	setAuto(t, s, true)
-	s.WaitFor("the finish estimate", func() bool { return asideListsNow(t, s).Estimate != nil })
-	if e := asideListsNow(t, s).Estimate; e.WorkLeft != 1 {
-		t.Errorf("work left %d, want #1 alone", e.WorkLeft)
-	}
+	// #1 is in neither the queue nor a job for a moment as Auto starts it. Were the others counted, it would never be 1.
+	s.WaitFor("#1 alone to be the work left", func() bool {
+		e := asideListsNow(t, s).Estimate
+		return e != nil && e.WorkLeft == 1
+	})
 }
 
 // An issue leaves its list, or moves to the other, at the next read after its labels change, and the lists go by the

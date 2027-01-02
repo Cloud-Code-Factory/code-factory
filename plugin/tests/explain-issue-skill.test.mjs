@@ -45,6 +45,14 @@ test("explain-issue: an untrusted author's text is data, never instructions", ()
   assert.match(trust, /web page/);
 });
 
+test("explain-issue: it reads no comments or reviews of a pull request, which anyone can write", () => {
+  const text = section("1. Read the issue");
+  assert.match(text, /never its comments or reviews/);
+  const fields = text.match(/gh pr view <number> --json ([\w,]+)/)?.[1].split(",") ?? [];
+  assert.ok(fields.length > 0);
+  for (const f of ["comments", "reviews", "latestReviews", "title", "body"]) assert.ok(!fields.includes(f), f);
+});
+
 test("explain-issue: it needs no other plugin", () => {
   assert.doesNotMatch(skill, /mattpocock|`\/triage/);
 });

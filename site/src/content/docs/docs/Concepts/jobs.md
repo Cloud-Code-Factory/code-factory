@@ -6,7 +6,7 @@ description: What a job and its Claude Code session are, what each status means,
 
 When a [queue item](/docs/concepts/queue/) starts, it becomes a **job**. This page covers the job and
 its session, what each [status](#statuses) means, and [why nothing is starting](#why-isnt-anything-starting). The windows
-you open by hand (a shell, or Claude to try something, triage an issue or review a pull request) are
+you open by hand (a shell, or Claude to try something, triage or explain an issue, or review a pull request) are
 [Terminals](/docs/concepts/terminals/), and the side panel, the desktop and the phone's layout are in
 [Using the console](/docs/using-the-console/).
 
@@ -94,7 +94,7 @@ there stay on it, and Code Factory moves to its own server the next time it star
 
 On this Mac, jobs give way to other work: a job's session, with every build and test it starts, runs at a lower CPU
 priority than Code Factory, its tmux server and your other apps. When nothing else needs the CPU, jobs still use all of
-it. Terminals you open by hand (blank, triage and review ones) and jobs on workers run at normal priority. There is no
+it. Terminals you open by hand (blank, triage, explain and review ones) and jobs on workers run at normal priority. There is no
 setting for this.
 
 A job's session always starts in Claude Code's auto permission mode, whatever the account's Claude settings set (a
@@ -104,7 +104,7 @@ way. Only when auto mode turns down several actions in a row, or many in one ses
 back to asking about its actions, and those prompts come to **Needs you**. You can still switch its mode with shift+tab
 in its window; Code Factory only sets the mode it starts in. Blank terminals keep the account's own mode.
 
-Every Claude session Code Factory starts (a job's, a blank Claude terminal's, or a triage or review terminal's, on any
+Every Claude session Code Factory starts (a job's, a blank Claude terminal's, or a triage, explain or review terminal's, on any
 machine) is also told to search only the repo or the folder it needs, not the whole disk or home folder, and to stay out
 of personal folders such as Desktop and Documents unless the task or you call for them. On a Mac, such a search makes
 macOS [ask you for access to
@@ -121,7 +121,7 @@ two settings:
   every repo starts with: it follows the default model, whenever that changes, and shows what it is now, such as
   **Default (Opus)**. **Opus** or **Sonnet** pins the repo, so changing the default model doesn't move it.
 
-They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals, and triage and review
+They apply to everything Code Factory opens with Claude in the repo: jobs, blank Claude terminals, and triage, explain and review
 terminals, on this Mac and on [workers](/docs/workers/) alike. The subagents a job starts use its session's model.
 Shells have none.
 

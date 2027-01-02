@@ -85,9 +85,9 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
   ticket: build it only when it has the ready label. The dispatcher picks a spec by its tickets, so
   being picked doesn't make the spec ready. Without the label there is nothing left to build.
 - **A human or waiting ticket is never built**, even with the ready label: leave out a ticket that has
-  the human or the waiting label, in any letter case, and leave it open. The same goes for the spec
-  itself when it is the one ticket; on a spec with tickets, go by the tickets. A human or waiting label that is the same as the ready label
-  doesn't count. The dispatcher's queue goes by this same rule.
+  the human or the waiting label, in any letter case, and leave it open. A spec that has
+  either label is held back whole: build none of its tickets, and there is nothing left to build. A human or waiting label that
+  is the same as the ready label doesn't count. The dispatcher's queue goes by this same rule.
 - **Only tickets with a trusted brief are built.** A ticket the script says has no brief to build
   from is left out too, and left open, like one that isn't ready; the plan says why.
 - **Build the graph** from each ticket's blockers: GitHub's native dependencies
@@ -96,7 +96,7 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
   `Blocked by` line in the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
   outside the spec**, or blocked by a ticket left out (not ready, human or waiting, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.
-- **Nothing left to build** (no ready ticket, every ready one left out, or no tickets and a spec
+- **Nothing left to build** (a human or waiting spec, no ready ticket, every ready one left out, or no tickets and a spec
   without the ready label): say so and stop, with no pull request, ending as "Nothing to build"
   below says. The same when every ticket that could be built is already built on the default branch.
 - **Show the plan** in a few lines: the tickets, which waits on which, the first frontier, and what

@@ -169,6 +169,7 @@ test("implement-spec: leaves out human and waiting tickets, with what waits on t
   assert.match(flat, /The dispatcher always passes both/);
   assert.match(flat, /Without one, it is the label `docs\/agents\/triage-labels\.md` gives for it/);
   assert.match(flat, /\*\*A human or waiting ticket is never built\*\*, even with the ready label/);
+  assert.match(flat, /A spec that has either label is held back whole: build none of its tickets/);
   assert.match(flat, /same as the ready label doesn't count/);
   assert.match(flat, /blocked by a ticket left out \(not ready, human or waiting, or with no trusted brief\), can't be built here/);
 });

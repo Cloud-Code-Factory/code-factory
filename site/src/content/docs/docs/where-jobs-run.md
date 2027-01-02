@@ -318,7 +318,7 @@ again at its next pass.
 
 ![A repo's card on a Mac with two workers: Auto runs on My workers, then The Mac, and its next job goes to mini; By hand on follows Auto's pick, mini, beside Shell and Claude; a job already runs on mini and another on this Mac](../../../assets/shots/workers-placement.png)
 
-Blank, triage and review terminals hold no slot on the machine they open on (see
+Blank, triage, explain and review terminals hold no slot on the machine they open on (see
 [Terminals on a worker](/docs/concepts/terminals/#terminals-on-a-worker)).
 
 ## Jobs on a worker
