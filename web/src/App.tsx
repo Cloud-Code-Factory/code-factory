@@ -64,6 +64,7 @@ import {
 } from "./hash";
 import { Guide } from "./Guide";
 import { Overview } from "./overview/Overview";
+import { PanelOverview } from "./overview/PanelOverview";
 import { HeaderCovered } from "./popover";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
@@ -628,7 +629,7 @@ export function App() {
                   state={side}
                   onState={setSide}
                   overview={
-                    <Overview
+                    <PanelOverview
                       state={load.state}
                       onOpen={showKey}
                       onResumed={resumed}

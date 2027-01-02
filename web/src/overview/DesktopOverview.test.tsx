@@ -139,6 +139,16 @@ describe("Up next in the side panel's Overview", () => {
     expect(seen[1]).toMatchObject({ card: "repo-acme-api", open: "true" });
   });
 
+  it("swallows a double-click's second click, which would land on what the card has there", async () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const api = open({ ...two, repos: [repo("acme/api"), repo("acme/widgets", { queue: [{ kind: "spec", number: 3, title: "Gears" }] })] });
+    fireEvent.click(row(await showView("Overview"), "Gears"), { detail: 1, clientX: 300, clientY: 200 });
+    const start = within(screen.getByRole("region", { name: "acme/widgets" })).getByRole("button", { name: /^Start .*3$/ });
+    fireEvent.click(start, { detail: 2, clientX: 301, clientY: 200 });
+    expect(start).toBeEnabled();
+    expect(posts(api)).toEqual([]);
+  });
+
   it("drops the offset a phone's width gave the card", async () => {
     Element.prototype.scrollIntoView = vi.fn();
     const width = screenWidth(390);
@@ -177,6 +187,25 @@ describe("the buttons on the rows of the side panel's Overview", () => {
     fireEvent.click(within(await showView("Overview")).getByRole("button", { name }));
     await waitFor(() => expect(posts(api)).toContainEqual({ method: "POST", path, token: FAKE_TOKEN, body }));
     showsOverview();
+  });
+
+  it("do nothing at a double-click's second click, or just after the rows moved", async () => {
+    const api = open({ jobs: [asking, merging], needsYou: [waits(asking), waits(merging)] });
+    const view = await showView("Overview");
+    const merge = () => within(view).getByRole("button", { name: /^Merge / });
+    fireEvent.click(merge(), { detail: 2 });
+    expect(merge()).toBeEnabled();
+    api.state = { ...api.state, needsYou: [waits(merging)] };
+    fireEvent.click(screen.getByRole("button", { name: "Pause all starting" })); // reads the state again
+    await waitFor(() => expect(within(within(view).getByRole("region", { name: "Needs you" })).getAllByRole("listitem")).toHaveLength(1));
+    fireEvent.click(merge(), { detail: 1 });
+    expect(merge()).toBeEnabled();
+    const now = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(now + 600);
+    // At a spot of its own: for 500 ms the next click there is swallowed, the next test's too.
+    fireEvent.click(merge(), { detail: 1, clientX: 600, clientY: 400 });
+    clock.mockRestore();
+    await waitFor(() => expect(posts(api)).toContainEqual({ method: "POST", path: "/api/merge", token: FAKE_TOKEN, body: { id: "j3" } }));
   });
 
   it("Resume shows the job's window in front, though it was minimized, the keyboard staying where it was", async () => {

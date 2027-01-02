@@ -1,4 +1,4 @@
-import { createContext, type RefObject, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type MouseEvent as ReactMouseEvent, type RefObject, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 // HeaderCovered says a full window covers the header, which stays in the page out of reach (App.tsx): whatever a chip in
 // it had open closes.
@@ -73,6 +73,25 @@ export function swallowSecondClick(e: { detail: number; clientX: number; clientY
   window.setTimeout(() => {
     for (const kind of kinds) window.removeEventListener(kind, swallow, true);
   }, DOUBLE_CLICK_MS);
+}
+
+// useSettledClicks is the onClickCapture of a list whose rows have buttons, such as Merge and End job, and come and go. A
+// click just after the rows moved does nothing, nor does a double-click's second: another row's button may have come under
+// the pointer. The keyboard's clicks (detail 0) go to what has focus. rows is a string that changes as the rows move.
+export function useSettledClicks(rows: string) {
+  const last = useRef(rows);
+  const movedAt = useRef(-Infinity);
+  useLayoutEffect(() => {
+    if (last.current === rows) return;
+    last.current = rows;
+    movedAt.current = performance.now();
+  }, [rows]);
+  return (e: ReactMouseEvent) => {
+    const moved = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
+    if (e.detail === 0 || (e.detail === 1 && !moved)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
 }
 
 // useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
