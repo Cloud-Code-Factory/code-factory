@@ -4,6 +4,7 @@
 // make test-site. The fixtures give only the scene's own values: the org, the home folder, the accounts' usage. Nothing
 // here is real: the repos are in the made-up acme org, the accounts are alex's, and the token is a placeholder.
 import type { Account, Job, NeedsYou, QueueItem, RepoState, State, TreeUse } from "../../web/src/api";
+import type { DisplayNext } from "../../web/src/generated/server";
 import * as base from "../../web/src/test/builders.ts";
 
 // The builders a scene uses as they are: nothing in them is the scene's own.
@@ -95,12 +96,32 @@ export function waiting(j: Job, why: string, minutes: number, waitKind = "permis
   };
 }
 
+// upNext is the first item of each repo's queue, those with Auto on first, as the server picks them (internal/server's
+// upNext): Overview lists them.
+function upNext({ repos, paused, autoHeld }: Partial<State> & Pick<State, "repos">): DisplayNext[] {
+  const next = repos
+    .filter((r) => r.queue.length > 0)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((r): DisplayNext => {
+      const [item] = r.queue;
+      const first = item.issues?.[0];
+      return {
+        repo: r.name,
+        numbers: item.issues?.map((i) => i.number) ?? [item.number ?? 0],
+        title: first?.title ?? item.title ?? "",
+        auto: !r.auto ? "off" : paused || autoHeld || r.pauses?.length ? "paused" : "on",
+      };
+    });
+  return [...next.filter((n) => n.auto !== "off"), ...next.filter((n) => n.auto === "off")];
+}
+
 // state is the whole of GET /api/state, loaded and seen before, from what a scene gives.
 export function state(s: Partial<State> & Pick<State, "repos">): State {
   return base.state({
     answeredAt: new Date(NOW).toISOString(),
     version: "v1.4.0",
     machine: { cpuPercent: 34, memoryUsedBytes: Math.round(21.4 * GB), memoryTotalBytes: 32 * GB, pressure: "normal" },
+    upNext: upNext(s),
     ...s,
   });
 }
