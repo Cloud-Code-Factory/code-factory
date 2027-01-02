@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Job, NeedsYou, State } from "../api";
 import { App } from "../App";
-import { job, repo } from "../test/builders";
+import { account, job, repo } from "../test/builders";
 import { FAKE_TOKEN, installFakeApi } from "../test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "../test/fakeTerminal";
 import { screenWidth } from "../test/screen";
@@ -180,6 +180,17 @@ describe("a tap on a phone's Overview that still works at once", () => {
     await screen.findByRole("button", { name: `Merge ${second.name}` });
     later(600);
     scrollBy(40);
+    tap(merge(second), SPOT);
+    await waitFor(() => expect(merged(api)).toEqual([{ id: second.id }]));
+  });
+
+  it("is one just after a line with nothing to tap moved, below the rows", async () => {
+    const api = open({ jobs: [second], needsYou: [waits(second)], accounts: [account()] });
+    await screen.findByRole("button", { name: `Merge ${second.name}` });
+    later(600);
+    api.state = { ...api.state, accounts: [account({ capped: "the 5-hour window is at 80%" })] }; // a line more, over Machines
+    readAgain();
+    await within(screen.getByRole("region", { name: "Accounts" })).findByText("the 5-hour window is at 80%");
     tap(merge(second), SPOT);
     await waitFor(() => expect(merged(api)).toEqual([{ id: second.id }]));
   });

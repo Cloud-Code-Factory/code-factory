@@ -152,9 +152,10 @@ export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | nu
   };
 }
 
-// places is where each of a list's rows is on the screen, or null with no list, or while it is hidden.
+// places is where each of a list's rows is on the screen, or null with no list, or while it is hidden. Only the rows that
+// can take a tap (.win-item) count, not Overview's Accounts and Machines lines: those move below the rows.
 const places = (list: HTMLElement | null | undefined): string | null =>
-  !list || list.closest("[hidden]") ? null : Array.from(list.querySelectorAll("li"), (li) => Math.round(li.getBoundingClientRect().top)).join();
+  !list || list.closest("[hidden]") ? null : Array.from(list.querySelectorAll("li.win-item"), (li) => Math.round(li.getBoundingClientRect().top)).join();
 
 // useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
 // edge, while on. Placed again on every render, as new content changes its width and the header's other items move the
