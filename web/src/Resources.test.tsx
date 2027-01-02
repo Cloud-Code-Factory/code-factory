@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { formatBytes, formatUse } from "./Resources";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows, showView } from "./test/views";
+import { jobRows, repoCard, showView } from "./test/views";
 import { screenWidth } from "./test/screen";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { job, repo, terminal, workerMachine } from "./test/builders";
@@ -135,7 +135,7 @@ describe("resource use", () => {
   it("shows nothing in the header when the machine's figures can't be read", async () => {
     installFakeApi({ repos: [widgets] });
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(
       screen.queryByRole("status", { name: "Resource use" }),
     ).not.toBeInTheDocument();

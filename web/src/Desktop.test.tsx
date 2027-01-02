@@ -352,6 +352,7 @@ describe("the desktop", () => {
     await windowOf("widgets-spec-1");
     expect(terms[0]!.focused).toBe(0);
     const typing = terms[0]!.helper!;
+    await showView("Repos");
     typing.focus();
     fireEvent.click(screen.getByRole("button", { name: "Start #7" }));
     const fresh = await windowOf("widgets-spec-7");
@@ -450,6 +451,7 @@ describe("auto tile", () => {
     render(<App />);
     const a = await windowOf("widgets-spec-1");
     await waitFor(() => expect(rectOf(a).x).toBe(40));
+    await showView("Repos");
     fireEvent.click(screen.getByRole("button", { name: "Start #7" }));
     const fresh = await windowOf("widgets-spec-7");
     await waitFor(() => expect(rectOf(a)).toEqual(top));
@@ -582,7 +584,7 @@ describe("the taskbar", () => {
     expect(screen.queryByRole("article", { name: "widgets-spec-2" })).not.toBeInTheDocument();
     // Its window turning up later doesn't take the keyboard for that old request.
     api.state = { ...api.state, jobs: [one, two] };
-    fireEvent.click(screen.getByRole("checkbox", { name: "Auto" }));
+    fireEvent.click(screen.getByRole("button", { name: "Pause all starting" }));
     const b = await windowOf("widgets-spec-2");
     expect(terms.at(-1)!.focused).toBe(0);
     expect(b).not.toContainElement(document.activeElement as HTMLElement);
@@ -600,8 +602,8 @@ describe("the taskbar", () => {
       jobs: [one, two],
       needsYou: [{ job: "j2", name: "widgets-spec-2", repo: "acme/widgets", why: "Claude needs your permission" }],
     };
-    // Any action reads the state again; Auto is one that needs no job.
-    fireEvent.click(screen.getByRole("checkbox", { name: "Auto" }));
+    // Any action reads the state again; pausing is one that needs no job.
+    fireEvent.click(screen.getByRole("button", { name: "Pause all starting" }));
     await waitFor(() => expect(b).toHaveAttribute("data-flash"));
     expect(b.querySelector("[data-badge]")).not.toBeNull();
     const button = within(taskbar()).getByRole("button", { name: "widgets-spec-2, needs you" });

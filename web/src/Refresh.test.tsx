@@ -7,6 +7,7 @@ import { RefreshButton, readAgo } from "./Refresh";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { repo as repoOf } from "./test/builders";
+import { showView } from "./test/views";
 
 const repo: RepoState = repoOf("acme/widgets", {
   folder: "/code/widgets",
@@ -34,7 +35,7 @@ describe("The refresh icon", () => {
     installFakeApi({ repos: [repo, { ...repo, name: "acme/gadgets" }], queuesReadAt: new Date(Date.now() - 2 * 60_000).toISOString() });
     openLink();
     render(<App />);
-    const view = await screen.findByRole("region", { name: "Repos" });
+    const view = await showView("Repos");
     const buttons = await within(view).findAllByRole("button", { name: "Refresh from GitHub" });
     expect(buttons).toHaveLength(1);
     expect(buttons[0]).toHaveAttribute("title", "Read from GitHub 2 min ago");
@@ -44,7 +45,7 @@ describe("The refresh icon", () => {
     installFakeApi({ repos: [repo] });
     openLink();
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Refresh from GitHub" });
+    const button = within(await showView("Repos")).getByRole("button", { name: "Refresh from GitHub" });
     expect(button).toHaveAttribute("title", "Not read from GitHub yet");
   });
 
@@ -60,7 +61,7 @@ describe("The refresh icon", () => {
     };
     openLink();
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Refresh from GitHub" });
+    const button = within(await showView("Repos")).getByRole("button", { name: "Refresh from GitHub" });
     expect(button).toHaveAttribute("title", "Read from GitHub 10 min ago");
     fireEvent.click(button);
     await waitFor(() => expect(button).toBeDisabled());
@@ -82,7 +83,7 @@ describe("The refresh icon", () => {
     const api = installFakeApi({ repos: [repo] });
     openLink();
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Refresh from GitHub" });
+    const button = within(await showView("Repos")).getByRole("button", { name: "Refresh from GitHub" });
     api.refreshRefusal = refusals.refreshNoConfig;
     fireEvent.click(button);
     expect(await screen.findByText(refusals.refreshNoConfig.error, { exact: false })).toBeInTheDocument();
@@ -94,7 +95,7 @@ describe("The refresh icon", () => {
     openLink();
     render(<App />);
     await screen.findByRole("heading", { name: "Set up Code Factory" });
-    expect(screen.queryByRole("button", { name: "Refresh from GitHub" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Refresh from GitHub", hidden: true })).not.toBeInTheDocument();
   });
 });
 

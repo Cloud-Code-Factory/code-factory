@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { job, repo } from "./test/builders";
-import { showView } from "./test/views";
+import { repoCard, showView } from "./test/views";
 
 // The server lists the repos by owner/name with letter case ignored; every view shows them in the order the
 // state gives and keeps no sort of its own. A case-sensitive sort would put Beta/x first.
@@ -19,7 +19,7 @@ describe("the repos' order", () => {
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
 
-    const panels = await Promise.all(names.map((n) => screen.findByRole("region", { name: n })));
+    const panels = await Promise.all(names.map((n) => repoCard(n)));
     expect(before(panels[0]!, panels[1]!) && before(panels[1]!, panels[2]!)).toBe(true);
 
     const view = await showView("Terminals");
@@ -37,12 +37,12 @@ describe("the repos' order", () => {
     installFakeApi({ repos: [repo("acme/alpha"), repo("acme/zeta")] });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/Middle" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    const added = await screen.findByRole("region", { name: "acme/Middle" });
+    const added = await repoCard("acme/Middle");
     expect(before(screen.getByRole("region", { name: "acme/alpha" }), added)).toBe(true);
     expect(before(added, screen.getByRole("region", { name: "acme/zeta" }))).toBe(true);
   });

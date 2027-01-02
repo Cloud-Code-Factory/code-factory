@@ -7,7 +7,7 @@ import { FAKE_TOKEN, type FakeApi, type HeldRead, installFakeApi } from "./test/
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { refusals } from "./test/refusals";
 import { screenWidth } from "./test/screen";
-import { showView } from "./test/views";
+import { repoCard, showView } from "./test/views";
 
 const reloadPage = vi.fn();
 vi.mock("./reload", () => ({ reloadPage: () => reloadPage() }));
@@ -27,7 +27,7 @@ afterEach(() => vi.useRealTimers());
 // open shows the console, its first read answered, and returns acme/widgets' panel.
 async function open(): Promise<HTMLElement> {
   render(<App />);
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 // tick lets the next of the reads every five seconds be made, and answered unless it is held.

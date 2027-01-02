@@ -8,6 +8,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { account as accountOf, repo as repoOf } from "./test/builders";
 import { clickFinish, typeFolder, typeName } from "./test/wizard";
+import { repoCard, showView } from "./test/views";
 
 const defaultAccount: Account[] = [accountOf({ checked: false, loggedIn: false })];
 
@@ -31,7 +32,7 @@ describe("The setup wizard", () => {
     render(<App />);
     const wizard = await screen.findByRole("region", { name: "Set up Code Factory" });
     expect(within(wizard).getByRole("heading", { name: "Claude account" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Side panel" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Pause all starting" })).not.toBeInTheDocument();
   });
 
@@ -47,7 +48,7 @@ describe("The setup wizard", () => {
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Only assigned to me" }));
     await clickFinish(wizard);
 
-    const p = await screen.findByRole("region", { name: "acme/gears" });
+    const p = await repoCard("acme/gears");
     expect(api.calls).toContainEqual({
       method: "POST",
       path: "/api/setup",
@@ -67,7 +68,7 @@ describe("The setup wizard", () => {
     fireEvent.click(await within(wizard).findByRole("option", { name: "acme/gears" }));
     expect(within(wizard).getByLabelText("GitHub name")).toHaveValue("acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ repo: { name: "acme/gears" } });
   });
 
@@ -78,7 +79,7 @@ describe("The setup wizard", () => {
     typeFolder(wizard, "/code/gears");
     expect(within(wizard).queryByLabelText("GitHub name")).not.toBeInTheDocument();
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect((api.calls.find((c) => c.path === "/api/setup")?.body as Setup).repo).toEqual({
       folder: "/code/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
     });
@@ -92,7 +93,7 @@ describe("The setup wizard", () => {
     typeFolder(wizard, "/code/gears");
     expect(within(wizard).queryByText(/gh isn't signed in/)).not.toBeInTheDocument();
     await clickFinish(wizard);
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
   });
 
   it("shows a refused name in place and keeps everything typed", async () => {
@@ -117,7 +118,7 @@ describe("The setup wizard", () => {
     api.setupRefusal = undefined;
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
   });
 
   it("fills the Mac's numbers in with what is suggested, says from what, and sends them as they were left", async () => {
@@ -143,7 +144,7 @@ describe("The setup wizard", () => {
       }
       typeName(wizard, "acme/gears");
       await clickFinish(wizard);
-      await screen.findByRole("region", { name: "acme/gears" });
+      await repoCard("acme/gears");
       expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject(sent);
       cleanup();
     }
@@ -238,7 +239,7 @@ describe("The setup wizard", () => {
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
 
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.filter((c) => c.method === "POST")).toEqual([
       {
         method: "POST",
@@ -298,7 +299,7 @@ describe("The setup wizard", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ accounts: [{ name: "work", configDir: "~/.claude-work" }] });
   });
 
@@ -481,7 +482,7 @@ describe("The setup wizard", () => {
     installFakeApi({ config: { status: "loaded" }, repos: [], accounts: defaultAccount });
     openLink();
     render(<App />);
-    expect(await screen.findByRole("button", { name: "Add repo" })).toBeInTheDocument();
+    expect(within(await showView("Repos")).getByRole("button", { name: "Add repo" })).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Set up Code Factory" })).not.toBeInTheDocument();
   });
 });
@@ -497,7 +498,7 @@ describe("The setup screen", () => {
     expect(within(setup).getByText(invalid.path)).toBeInTheDocument();
     expect(within(setup).getByText(invalid.error)).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Set up Code Factory" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Side panel" })).not.toBeInTheDocument();
   });
 
   it("reloads the file and shows the console once it loads", async () => {
@@ -507,7 +508,7 @@ describe("The setup screen", () => {
     render(<App />);
     const setup = await screen.findByRole("region", { name: "The config file failed to load" });
     fireEvent.click(within(setup).getByRole("button", { name: "Reload" }));
-    expect(await screen.findByRole("region", { name: "acme/widgets" })).toBeInTheDocument();
+    expect(await repoCard("acme/widgets")).toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/config/reload", token: FAKE_TOKEN, body: {} });
     expect(screen.queryByRole("region", { name: "The config file failed to load" })).not.toBeInTheDocument();
   });
@@ -539,7 +540,7 @@ describe("The setup screen", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     expect(api.calls).toContainEqual({
       method: "POST",
       path: "/api/setup",
@@ -681,7 +682,7 @@ describe("The setup panels' width", () => {
     expect(box).toBeChecked();
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: true });
   });
 
@@ -694,7 +695,7 @@ describe("The setup panels' width", () => {
     fireEvent.click(within(wizard).getByRole("checkbox", { name: "Open Code Factory at login" }));
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).toMatchObject({ openAtLogin: false });
   });
 
@@ -730,7 +731,7 @@ describe("The setup panels' width", () => {
     expect(within(wizard).queryByRole("checkbox", { name: "Open Code Factory at login" })).not.toBeInTheDocument();
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(api.calls.find((c) => c.path === "/api/setup")?.body).not.toHaveProperty("openAtLogin");
   });
 
@@ -743,7 +744,7 @@ describe("The setup panels' width", () => {
     fireEvent.click(within(wizard).getByRole("button", { name: "Next" }));
     typeName(wizard, "acme/gears");
     await clickFinish(wizard);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(screen.getByRole("alert")).toHaveTextContent("Open at login didn't turn on: registering the login item: Operation not permitted");
   });
 });

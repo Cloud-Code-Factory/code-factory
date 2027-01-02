@@ -13,6 +13,7 @@ import { GlobalFinish } from "./Auto";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf } from "./test/builders";
 import { screenWidth } from "./test/screen";
+import { repoCard } from "./test/views";
 
 const repo: RepoState = repoOf("acme/widgets", {
   queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
@@ -27,7 +28,7 @@ function openLink() {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 describe("Auto", () => {

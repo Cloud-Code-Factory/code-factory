@@ -72,7 +72,7 @@ export function Guide({ mac = false, onDone }: { mac?: boolean; onDone: () => vo
                 <>{r.name} has docs/agents/issue-tracker.md and triage-labels.md.</>
               ) : r.ownClone ? (
                 <>
-                  Open a Claude terminal in {r.name} from the console, with <strong>Claude</strong> in the repo's card, and run{" "}
+                  Open a Claude terminal in {r.name} from the console, with <strong>Claude</strong> in the repo's card under Repos, and run{" "}
                   <code>/setup-matt-pocock-skills</code> there, with the GitHub issue tracker and the default triage labels.
                   Then have it commit the files and push them to the repo's default branch.
                 </>

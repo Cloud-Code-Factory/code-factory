@@ -5,6 +5,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { remote, repo, state } from "./test/builders";
 import { account } from "./test/builders";
+import { repoCard } from "./test/views";
 
 const work = account({
   name: "work",
@@ -72,7 +73,7 @@ describe("Settings", () => {
     installFakeApi(twoRepos);
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
 
     const button = within(screen.getByRole("banner")).getByRole("button", { name: "Settings" });
     expect(button).toHaveAttribute("title", "Settings");
@@ -84,7 +85,7 @@ describe("Settings", () => {
     const api = installFakeApi(twoRepos);
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(settings()).not.toBeInTheDocument();
 
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Settings" }));
@@ -134,7 +135,7 @@ describe("Settings", () => {
     installFakeApi(twoRepos);
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     const first = render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(settings()).not.toBeInTheDocument();
     first.unmount();
 
@@ -142,7 +143,7 @@ describe("Settings", () => {
     const api = installFakeApi(twoRepos);
     render(<App />);
     expect(await screen.findByRole("dialog", { name: "Settings" })).toHaveAttribute("open");
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(api.calls.every((c) => c.token === FAKE_TOKEN)).toBe(true);
   });
   it("adds a repo from its Repos section, the new repo listed and Settings left open", async () => {
@@ -281,7 +282,7 @@ describe("Settings tabs", () => {
     installFakeApi(twoRepos);
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     fireEvent.click(within(screen.getByRole("banner")).getByRole("button", { name: "Settings" }));
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     const depth = window.history.length;

@@ -31,6 +31,10 @@ const inFront = (name: string) => async (page: Page) => {
   await page.getByRole("article", { name }).locator(".win-name").click();
 };
 
+// turnTo turns the side panel to a view: the browser a scene opens in has kept none, so the panel starts on Overview.
+const turnTo = (view: "Repos" | "Terminals") => (page: Page) =>
+  page.getByRole("navigation", { name: "Side panel views" }).getByRole("button", { name: view, exact: true }).click();
+
 // A busy console: a few queue items, two jobs working, one waiting on you. Shown on Home.
 const checkout = job("j1", "storefront", "issues", [212, 214], 18);
 const invoices = job("j2", "billing-api", "spec", [57], 41, { account: "work" });
@@ -104,7 +108,10 @@ const busy: Scene = {
       `╰──────────────────────────────────────────────╯`,
     ),
   },
-  then: inFront(checkout.name),
+  then: async (page) => {
+    await turnTo("Repos")(page);
+    await inFront(checkout.name)(page);
+  },
 };
 
 // The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
@@ -152,6 +159,7 @@ const queue: Scene = {
     accounts: [account("", 38, 52)],
   }),
   then: async (page) => {
+    await turnTo("Repos")(page);
     await page.getByRole("button", { name: "Held out (2)" }).click();
     await page.getByRole("button", { name: "Triage (2)" }).click();
     await page.getByRole("button", { name: "Open pull requests (4)" }).click();
@@ -203,7 +211,7 @@ const jobs: Scene = {
       `${blue("●")} Pull request #64 is ready: checks green, review findings answered.`,
     ),
   },
-  then: (page) => page.getByRole("navigation", { name: "Side panel views" }).getByRole("button", { name: "Terminals", exact: true }).click(),
+  then: turnTo("Terminals"),
 };
 
 export const scenes: Scene[] = [busy, queue, jobs];
@@ -285,6 +293,7 @@ scenes.push({
     ),
   },
   then: async (page) => {
+    await turnTo("Repos")(page);
     await inFront(merging.name)(page);
     await page.getByRole("button", { name: "2 need you" }).click();
     await page.getByRole("region", { name: "Needs you" }).waitFor();
@@ -344,6 +353,7 @@ scenes.push({
   // the others to show a rate with its finish and the usage-cap pause, then hover the pause's ⚠ to show its reason, with the popover of
   // all repos' finish estimate open too.
   then: async (page) => {
+    await turnTo("Repos")(page);
     await page.getByRole("button", { name: "acme/storefront", exact: true }).click();
     await page.getByRole("button", { name: "acme/billing-api", exact: true }).click();
     await page.getByRole("button", { name: /^All repos should finish/ }).click();
@@ -373,6 +383,7 @@ scenes.push({
     machine: { cpuPercent: 61, memoryUsedBytes: Math.round(31.2 * GB), memoryTotalBytes: 32 * GB, pressure: "critical" },
   }),
   terminals: { j1: busy.terminals!.j1, j2: busy.terminals!.j2 },
+  then: turnTo("Repos"),
 });
 
 // The memory pause on each machine (Where jobs run, "Memory pause on each machine"): two workers, the header's Machines chip
@@ -407,7 +418,10 @@ scenes.push({
       }),
     ],
   }),
-  then: (page) => page.getByRole("button", { name: "Machines" }).click(),
+  then: async (page) => {
+    await turnTo("Repos")(page);
+    await page.getByRole("button", { name: "Machines" }).click();
+  },
 });
 
 // Remote access's Passkeys dialog (Remote access, "Passkeys at the Internet level"): one passkey in use, and one
@@ -1050,6 +1064,7 @@ scenes.push({
     ],
     accounts: [account("", 38, 52)],
   }),
+  then: turnTo("Repos"),
 });
 
 // A repo's settings (Where jobs run, "Tools a repo needs"): its form, with Issues per group, Commands its jobs need on a
@@ -1078,6 +1093,7 @@ scenes.push({
     accounts: [account("", 38, 52)],
   }),
   then: async (page) => {
+    await turnTo("Repos")(page);
     await page.getByRole("button", { name: `Settings for ${ORG}/storefront` }).click();
     await page.getByRole("button", { name: /^Install commands/ }).click();
   },
@@ -1401,6 +1417,7 @@ scenes.push({
   }),
   terminals: { j1: busy.terminals!.j1 },
   then: async (page) => {
+    await turnTo("Repos")(page);
     await page.getByLabel("By hand on").first().selectOption("forge");
   },
 });

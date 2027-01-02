@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Machine, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
-import { jobRows } from "./test/views";
+import { jobRows, repoCard } from "./test/views";
 import { account as accountOf, repo as repoOf } from "./test/builders";
 
 // Placement: Start by hand's machine choice, and the repo's Where jobs run setting.
@@ -36,7 +36,7 @@ function openLink() {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 describe("Start by hand's machine", () => {
@@ -806,7 +806,7 @@ describe("Commands its jobs need on a worker", () => {
     expect(tools).toHaveValue("go");
     fireEvent.change(tools, { target: { value: " go, make  cargo " } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(api.calls).toContainEqual(
       expect.objectContaining({ path: "/api/repo", body: expect.objectContaining({ name: "acme/widgets", workerTools: ["go", "make", "cargo"] }) }),
     );

@@ -4,6 +4,7 @@ import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // An item Auto won't start again until something on it changes (its last job ended with no pull request) is marked
 // in the queue, says why and how to get it going, and is counted apart in the collapsed repo's header.
@@ -34,7 +35,7 @@ describe("an item Auto waits on for a change", () => {
     installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     const [gears, cogs, belts] = within(within(p).getByRole("list", { name: "Queue" })).getAllByRole("listitem");
     if (!gears || !cogs || !belts) throw new Error("want 3 rows");
     const badge = within(cogs).getByRole("img", { name: WHY });
@@ -51,7 +52,7 @@ describe("an item Auto waits on for a change", () => {
     openLink();
     render(<App />);
     for (const name of ["acme/widgets", "acme/gadgets"]) {
-      const r = await screen.findByRole("region", { name });
+      const r = await repoCard(name);
       if (!within(r).queryByLabelText("Summary")) {
         fireEvent.click(within(r).getByRole("button", { name }));
       }

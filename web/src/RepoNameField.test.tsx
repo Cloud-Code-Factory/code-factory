@@ -4,6 +4,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { account as accountOf, repo as repoOf } from "./test/builders";
+import { repoCard, showView } from "./test/views";
 
 // Add repo's name field: the repos gh's sign-in can push to, searched as you type.
 
@@ -16,7 +17,7 @@ async function openAddRepo(set: (api: FakeApi) => void = () => {}) {
   set(api);
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
   render(<App />);
-  const button = await screen.findByRole("button", { name: "Add repo" });
+  const button = within(await showView("Repos")).getByRole("button", { name: "Add repo" });
   expect(reads(api)).toBe(0);
   fireEvent.click(button);
   const dialog = screen.getByRole("dialog", { name: "Add repo" });
@@ -53,7 +54,7 @@ describe("The repos to pick from", () => {
     expect(within(dialog).queryByRole("listbox")).not.toBeInTheDocument();
     expect(name).toHaveAttribute("aria-expanded", "false");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(added(api)).toBe("acme/gears");
   });
 
@@ -150,7 +151,7 @@ describe("Typing a name", () => {
     expect(name).toHaveValue("acme/g");
     typeIn(name, "https://github.com/acme/cogs");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    await screen.findByRole("region", { name: "acme/cogs" });
+    await repoCard("acme/cogs");
     expect(added(api)).toBe("https://github.com/acme/cogs");
   });
 
@@ -162,7 +163,7 @@ describe("Typing a name", () => {
     expect(within(dialog).queryByRole("listbox")).not.toBeInTheDocument();
     typeIn(name, "acme/gears");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     expect(added(api)).toBe("acme/gears");
   });
 });

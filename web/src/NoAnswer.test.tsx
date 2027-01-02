@@ -6,6 +6,7 @@ import { remote as remoteOf, repo } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { page } from "./token";
 import { browserPush } from "./webPush";
+import { repoCard } from "./test/views";
 
 // What the console shows when Code Factory isn't running, or can't be reached: a message in place of the browser's
 // error. ServiceWorker.test.ts has the same message for a console opened meanwhile.
@@ -20,7 +21,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const tick = (ms = 5000) => act(() => vi.advanceTimersByTimeAsync(ms));
-const console_ = () => screen.findByRole("region", { name: "acme/widgets" });
+const console_ = () => repoCard("acme/widgets");
 
 // answering puts what stops the answers in front of the fake API; back takes it away again.
 function answering(instead: (init?: RequestInit) => Promise<Response>) {

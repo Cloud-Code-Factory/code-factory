@@ -4,6 +4,7 @@ import { App } from "./App";
 import type { Machine } from "./api";
 import { remote, repo, state } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { repoCard, showView } from "./test/views";
 
 function openLink() {
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
@@ -63,7 +64,8 @@ describe("the slow Mac banner", () => {
     installFakeApi(state({ repos: [repo("acme/widgets", { auto: true, autoRunsOn: ["my-workers", "mac"], machines })], macSlow: true }));
     openLink();
     render(<App />);
-    expect(await screen.findByText(/no machine can take one \(mini: its 1 session at once is in use; The Mac: it is slow\)/)).toBeVisible();
+    await showView("Repos");
+    expect(screen.getByText(/no machine can take one \(mini: its 1 session at once is in use; The Mac: it is slow\)/)).toBeVisible();
   });
 
   it("leaves a memory pause its own line", async () => {
@@ -78,7 +80,7 @@ describe("the slow Mac banner", () => {
     installFakeApi(state({ repos: [repo("acme/widgets")] }));
     openLink();
     render(<App />);
-    expect(await screen.findByRole("region", { name: "acme/widgets" })).toBeInTheDocument();
+    expect(await repoCard("acme/widgets")).toBeInTheDocument();
     expect(screen.queryByText(/is slow/)).not.toBeInTheDocument();
   });
 });

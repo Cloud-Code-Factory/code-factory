@@ -5,6 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { account as accountOf, repo as repoOf } from "./test/builders";
+import { repoCard, showView } from "./test/views";
 
 const repo: RepoState = repoOf("acme/widgets", {
   folder: "/code/widgets",
@@ -34,14 +35,14 @@ describe("Add repo", () => {
     const api = installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     expect(within(dialog).queryByLabelText("Folder")).not.toBeInTheDocument();
     expect(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" })).not.toBeChecked();
     fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "https://github.com/acme/gears" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     expect(api.calls.find((c) => c.path === "/api/repos")?.body).toEqual({
       name: "https://github.com/acme/gears", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
     });
@@ -53,7 +54,7 @@ describe("Add repo", () => {
     api.addRepoRefusal = refusals.addRepoNotOnGitHub;
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/typo" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -65,7 +66,7 @@ describe("Add repo", () => {
     const api = installFakeApi({ repos: [], accounts });
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.change(within(dialog).getByLabelText("Sessions at once"), { target: { value: "2" } });
     const useFolder = within(dialog).getByRole("checkbox", { name: "Use a folder I already have" });
@@ -75,7 +76,7 @@ describe("Add repo", () => {
     fireEvent.click(useFolder);
     fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/cogs" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
-    await screen.findByRole("region", { name: "acme/cogs" });
+    await repoCard("acme/cogs");
     expect(api.calls.find((c) => c.path === "/api/repos")?.body).toEqual({
       name: "acme/cogs", sessionsAtOnce: 2, issuesPerGroup: 5, account: "", onlyAssignedToMe: false,
     });
@@ -85,7 +86,7 @@ describe("Add repo", () => {
     const api = installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.change(within(dialog).getByLabelText("Folder"), { target: { value: "/code/gears" } });
@@ -95,7 +96,7 @@ describe("Add repo", () => {
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Only assigned to me" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    const p = await screen.findByRole("region", { name: "acme/gears" });
+    const p = await repoCard("acme/gears");
     expect(api.calls).toContainEqual({
       method: "POST",
       path: "/api/repos",
@@ -117,7 +118,7 @@ describe("Add repo", () => {
     api.addRepoRefusal = refusals.addRepoNotACheckout;
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     expect(within(dialog).queryByRole("combobox", { name: "Account" })).not.toBeInTheDocument();
@@ -132,7 +133,7 @@ describe("A repo's settings", () => {
     installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     expect(within(p).queryByRole("button", { name: "Settings" })).not.toBeInTheDocument();
     expect(within(p).queryByText("Settings")).not.toBeInTheDocument();
     const gear = within(p).getByRole("button", { name: "Settings for acme/widgets" });
@@ -152,7 +153,7 @@ describe("A repo's settings", () => {
     const api = installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     expect(within(form).getByLabelText("Folder")).toHaveValue("/code/widgets");
@@ -203,7 +204,7 @@ describe("A repo's settings", () => {
     api.repoRefusal = refusals.editRepoAnotherCheckout;
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     fireEvent.change(within(form).getByLabelText("Folder"), { target: { value: "/code/other" } });
@@ -219,7 +220,7 @@ describe("A repo's folder or its own clone", () => {
     const api = installFakeApi({ repos: [r], accounts });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     const settings = () => {
       fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
       return screen.getByRole("dialog", { name: "Settings for acme/widgets" });
@@ -290,7 +291,7 @@ async function openSettings() {
   installFakeApi({ repos: [repo], accounts });
   openLink();
   render(<App />);
-  const p = await screen.findByRole("region", { name: "acme/widgets" });
+  const p = await repoCard("acme/widgets");
   const button = within(p).getByRole("button", { name: "Settings for acme/widgets" });
   button.focus();
   fireEvent.click(button);
@@ -348,7 +349,7 @@ describe("The Add repo modal", () => {
     installFakeApi({ repos: [], accounts });
     openLink();
     render(<App />);
-    const button = await screen.findByRole("button", { name: "Add repo" });
+    const button = within(await showView("Repos")).getByRole("button", { name: "Add repo" });
     button.focus();
     fireEvent.click(button);
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
@@ -367,7 +368,7 @@ describe("The Add repo modal", () => {
     installFakeApi({ repos: [], accounts });
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     dialog.getBoundingClientRect = () => ({ left: 100, top: 100, right: 500, bottom: 400, width: 400, height: 300, x: 100, y: 100, toJSON: () => ({}) });
     fireEvent.mouseDown(dialog, { clientX: 600, clientY: 200 });
@@ -382,7 +383,7 @@ describe("Choosing a repo's folder", () => {
     api.folderPick = { folder: "/Users/me/code/gears" };
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
@@ -396,7 +397,7 @@ describe("Choosing a repo's folder", () => {
     api.folderPick = { folder: "/code/widgets-2" };
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     fireEvent.click(within(form).getByRole("button", { name: "Choose…" }));
@@ -408,7 +409,7 @@ describe("Choosing a repo's folder", () => {
     installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     expect(within(form).getByLabelText("Folder")).toBeInTheDocument();
@@ -425,7 +426,7 @@ describe("Choosing a repo's folder", () => {
     api.folderPick = { cancelled: true };
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const choose = within(form).getByRole("button", { name: "Choose…" });
@@ -441,7 +442,7 @@ describe("Choosing a repo's folder", () => {
     api.folderPick = { status: 500, error: "the folder picker failed: Not authorized to send Apple events" };
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Choose…" }));
@@ -456,7 +457,7 @@ describe("Choosing a repo's folder", () => {
     api.folderPickOpen = new Promise<void>((resolve) => (close = resolve));
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Use a folder I already have" }));
     const choose = within(dialog).getByRole("button", { name: "Choose…" });
@@ -478,7 +479,7 @@ describe("Remove repo", () => {
     const api = installFakeApi({ repos: [repo], accounts });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     expect(within(p).queryByRole("button", { name: /Remove/ })).not.toBeInTheDocument();
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
@@ -501,7 +502,7 @@ describe("Remove repo", () => {
     api.removeRefusal = { status: 500, error: "saving the config: disk full" };
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Remove repo" }));

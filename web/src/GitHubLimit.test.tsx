@@ -4,6 +4,7 @@ import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // The moments as the server sends them, for a viewer whose clock shows 3:15 PM and 3:05 PM then.
 const until = new Date(2026, 6, 1, 15, 15).toISOString();
@@ -20,7 +21,7 @@ async function shown(repo: RepoState) {
   const api = installFakeApi({ repos: [repo] });
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
   render(<App />);
-  return { api, panel: within(await screen.findByRole("region", { name: "acme/widgets" })) };
+  return { api, panel: within(await repoCard("acme/widgets")) };
 }
 
 describe("while GitHub limits requests", () => {
