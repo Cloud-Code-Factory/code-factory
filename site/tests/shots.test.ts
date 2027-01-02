@@ -3,6 +3,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { Workers } from "../../web/src/api";
 import { HOME, ORG, TOKEN } from "../shots/fixtures";
 import { scenes } from "../shots/scenes";
 
@@ -31,6 +32,19 @@ describe("the screenshot scenes", () => {
       ...(state.accounts ?? []).flatMap((a) => (a.configDir ? [a.configDir] : [])),
     ];
     for (const f of folders) expect(f.startsWith(`${HOME}/`)).toBe(true);
+  });
+
+  it.each(scenes.map((s) => [s.name, s] as const))("%s says the same of its workers and their jobs in Settings and behind them", (_, scene) => {
+    const { workers } = (scene.api?.["/api/workers"] ?? { workers: [] }) as Workers;
+    for (const w of workers) {
+      expect(scene.state.workerHealth?.map((h) => h.worker)).toContain(w.alias);
+      expect(scene.state.jobs.filter((j) => j.worker === w.alias).map((j) => j.name)).toEqual(w.jobs);
+    }
+  });
+
+  it.each(scenes.map((s) => [s.name, s] as const))("%s has the next item of each repo with a queue up next", (_, { state }) => {
+    const queued = state.repos.filter((r) => r.queue.length > 0).map((r) => r.name);
+    expect(state.upNext.map((n) => n.repo).sort()).toEqual(queued.sort());
   });
 
   it("open the page with a placeholder token", () => {

@@ -3,7 +3,7 @@
 // data and a scene here, then run make site-shots.
 import type { Page } from "playwright";
 import type { Display } from "../../web/src/generated/server";
-import type { CapacityTest, CloudStatus, DisplayCheck, DisplayState, GitHubRepo, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect } from "../../web/src/api";
+import type { CapacityTest, CloudStatus, DisplayCheck, DisplayState, GitHubRepo, Passkeys, PushStatus, RemoteAccess, State, WorkerConnect, Workers } from "../../web/src/api";
 import { account, ago, GB, issues, job, later, ORG, passkey, problem, remote, repo, spec, state, terminal, use, waiting, worker, workerMachine, workers } from "./fixtures.ts";
 
 export interface Scene {
@@ -619,7 +619,7 @@ scenes.push({
       aliases: ["box", "mini", "sprite"],
       workers: [
         worker({
-          alias: "mini", sessionsAtOnce: 5, jobs: ["storefront-212"],
+          alias: "mini", sessionsAtOnce: 5, jobs: [checkout.name],
           readiness: { status: "ready", os: "darwin", arch: "arm64", cpus: 10, checked: checkedAt, githubLogin: "sam-dev",
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
@@ -990,7 +990,7 @@ scenes.push({
       cloud: { included: true, limit: 3 },
       workers: [
         worker({
-          alias: "forge", cloud: true, sessionsAtOnce: 4, jobs: ["storefront-212"], usageCents: 1840,
+          alias: "forge", cloud: true, sessionsAtOnce: 4, jobs: [checkout.name], usageCents: 1840,
           readiness: { status: "ready", os: "linux", arch: "amd64", cpus: 8, checked: checkedAt,
             accounts: [{ name: "", dir: "~/.claude", signedIn: true, login: "sam@example.com" }] },
         }),
@@ -1420,4 +1420,34 @@ scenes.push({
     await turnTo("Repos")(page);
     await page.getByLabel("By hand on").first().selectOption("forge");
   },
+});
+
+// What a scene's Settings say of its workers, the console behind them says too: each worker in Overview's Machines, as
+// the server works its health out (internal/server's workerHealth), with made-up figures for a ready one, and the jobs on it.
+const health = (w: Workers["workers"][number]) => {
+  const { status, lastStatus } = w.readiness ?? {};
+  const last = status === "asleep" ? (lastStatus ?? status) : status;
+  if (w.settingUp) return "setting-up";
+  if (w.state) return w.state === "failed" ? "problem" : "checking";
+  if (!last) return "checking";
+  return last === "ready" || last === "asleep" ? "ok" : "problem";
+};
+scenes.forEach((s, i) => {
+  const listed = (s.api?.["/api/workers"] as Workers | undefined)?.workers ?? [];
+  if (listed.length === 0) return;
+  scenes[i] = {
+    ...s,
+    state: {
+      ...s.state,
+      jobs: [
+        ...s.state.jobs,
+        ...listed.filter((w) => w.jobs.includes(checkout.name)).map((w) => ({ ...checkout, title: "Gift cards at checkout", worker: w.alias })),
+      ],
+      workerHealth: listed.map((w) => ({ worker: w.alias, kind: w.cloud ? "cloud" : "own", health: health(w), usageCents: w.usageCents })),
+      workerMachines: listed
+        .filter((w) => w.readiness?.status === "ready")
+        .map((w) => workerMachine({ worker: w.alias, machine: { cpuPercent: w.jobs.length ? 46 : 7, memoryUsedBytes: 5 * GB, memoryTotalBytes: 16 * GB, pressure: "normal" } })),
+    },
+    terminals: { [checkout.id]: busy.terminals!.j1, ...s.terminals },
+  };
 });
