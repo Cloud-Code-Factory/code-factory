@@ -2,16 +2,22 @@
 // Home: the product page at the site's root (ADR 0004). Its head, header and footer are the product pages'
 // (src/layouts/ProductPage.astro). What it says is in src/home.ts, which its Markdown copy reads too.
 import redHatMono from "@fontsource/red-hat-mono/files/red-hat-mono-latin-400-normal.woff2?url";
+import { Image } from "astro:assets";
+import consoleBusy from "../assets/shots/console-busy.png";
 import Line from "../components/home/Line.astro";
 import Thread from "../components/home/Thread.astro";
-import { also, alsoHeading, cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, pricingPage, steps, stepsHeading, summary, tagline, title } from "../home";
+import { also, alsoHeading, consolePicture, cost, docsOverview, installCommand, installGuide, macOnly, moreDocs, pitch, pricingPage, questions, steps, stepsHeading, structuredData, summary, tagline, title } from "../home";
 import ProductPage from "../layouts/ProductPage.astro";
 import "../styles/home.css";
+
+// Escaped, so that no word in it can end the script.
+const jsonLd = JSON.stringify(structuredData(Astro.site!.href)).replaceAll("<", "\\u003c");
 ---
 
 <ProductPage title={`${title}: your GitHub issues, turned into pull requests`} description={summary} path="/">
   <Fragment slot="head">
     <link rel="preload" as="font" type="font/woff2" href={redHatMono} crossorigin />
+    <script is:inline type="application/ld+json" set:html={jsonLd} />
     <noscript><style is:inline>[data-needs-js] { display: none; }</style></noscript>
   </Fragment>
   <main>
@@ -41,10 +47,15 @@ import "../styles/home.css";
             {steps.map((step) => <li><h3>{step.name}</h3><p>{step.text}</p></li>)}
           </ol>
           <p class="more"><a href={docsOverview}>Read the docs</a> for <a href={moreDocs[0].path}>{moreDocs[0].name}</a>, <a href={moreDocs[1].path}>{moreDocs[1].name}</a> and <a href={moreDocs[2].path}>{moreDocs[2].name}</a>.</p>
+          <p class="questions"><a href={questions.path}>{questions.name}</a>: {questions.text}</p>
         </div>
         <Thread />
       </div>
     </section>
+    <figure class="page">
+      <Image src={consoleBusy} alt={consolePicture.alt} width={1124} widths={[400, 800, 1124, 1600, 2248]} sizes="(max-width: 800px) calc(100vw - 40px), (max-width: 1180px) calc(100vw - 56px), 1124px" />
+      <figcaption>{consolePicture.caption}</figcaption>
+    </figure>
     <section class="page also">
       <h2>{alsoHeading}</h2>
       <ul>
@@ -124,6 +135,25 @@ import "../styles/home.css";
     margin-top: 44px;
   }
 
+  .questions {
+    margin-top: 12px;
+  }
+
+  figure {
+    margin-bottom: 72px;
+  }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+  }
+  figcaption {
+    margin-top: 14px;
+    color: var(--ink-soft);
+    font-size: 17px;
+  }
+
   .also {
     padding-bottom: 72px;
   }
@@ -139,6 +169,9 @@ import "../styles/home.css";
   @media (max-width: 800px) {
     .how {
       padding-block: 56px;
+    }
+    figure {
+      margin-bottom: 56px;
     }
     .also {
       padding-bottom: 56px;

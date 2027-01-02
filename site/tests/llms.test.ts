@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import * as home from "../src/home";
 import * as pricing from "../src/pricing";
 import { markdownUrl, sidebarIds } from "../src/markdown-copy";
-import { description, sidebar } from "../src/site-settings.mjs";
+import { sidebar } from "../src/site-settings.mjs";
 
 // `site` as astro.config.mjs sets it (read as text, as robots.test.ts does).
 const site = readFileSync(join(import.meta.dirname, "../astro.config.mjs"), "utf8").match(/^\s*site:\s*"([^"]+)"/m)![1];
@@ -33,8 +33,12 @@ function prose(md: string): string[] {
 }
 
 describe("llms.txt", () => {
-  it("starts with the site's title and summary", () => {
-    expect(built("llms.txt").startsWith(`# Code Factory\n\n> ${description}\n`)).toBe(true);
+  it("starts with the site's title, then says in Home's words that it is a free Mac app and what it does", () => {
+    const [heading, , summary] = built("llms.txt").split("\n");
+    expect(heading).toBe("# Code Factory");
+    for (const words of [/^> Code Factory is a Mac app\. /, /issues in your repos in Claude Code sessions/, /opens the pull requests/, /\bFree\b/]) expect(summary).toMatch(words);
+    const page = new DOMParser().parseFromString(built("index.html"), "text/html").querySelector("main")!.textContent!;
+    for (const sentence of summary.slice(2).split(/(?<=\.) /)) expect(page).toContain(sentence);
   });
 
   it("links Home's Markdown copy first, then Pricing's, each with its title and description", () => {
@@ -67,6 +71,15 @@ describe("Home's Markdown copy", () => {
 });
 
 describe("Home's Markdown copy, after the steps", () => {
+  it("says what the console is, and links the questions people ask before installing", () => {
+    const copy = built("index.md");
+    const page = new DOMParser().parseFromString(built("index.html"), "text/html");
+    const caption = page.querySelector("main figcaption")!.textContent!.trim();
+    expect(copy.indexOf(caption), caption).toBeGreaterThan(copy.indexOf("**Merge gate:**"));
+    const link = page.querySelector('main a[href="/docs/faq/#about-code-factory"]')!;
+    expect(copy).toContain(`[${link.textContent}](${site}/docs/faq/#about-code-factory)`);
+  });
+
   it("has the reviews, triage and wall display that the page has, each linked to its docs", () => {
     const copy = built("index.md");
     const page = new DOMParser().parseFromString(built("index.html"), "text/html");

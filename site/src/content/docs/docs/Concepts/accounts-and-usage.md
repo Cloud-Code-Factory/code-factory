@@ -1,6 +1,7 @@
 ---
 title: Accounts and usage
-description: Running Code Factory's jobs on more than one Claude account, the usage cap that pauses Auto, and the Auto rate, typical job length, work left and finish estimate.
+searchTitle: Use several Claude accounts and a usage cap in Code Factory
+description: Run Code Factory's jobs on more than one Claude account, have Auto pause at a usage cap, and see when each repo's work should be done.
 ---
 
 Every job runs Claude Code on a Claude account, and every account has usage limits. Code Factory lets you spread repos

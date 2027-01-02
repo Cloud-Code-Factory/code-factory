@@ -58,6 +58,16 @@ describe("legalPages", () => {
     expect(pages[1].dated).toBe("Version: 2030-01-31. In force from: January 31, 2030.");
   });
 
+  it("names terms as the canonical address of the newest version, and each other page as its own", () => {
+    const pages = legalPages([entry("terms/2030-02-01"), entry("terms/2030-01-31"), entry("privacy")]);
+    expect(pages.map((p) => [p.id, p.canonical])).toEqual([
+      ["terms", "terms"],
+      ["terms/2030-01-31", "terms/2030-01-31"],
+      ["terms/2030-02-01", "terms"],
+      ["privacy", "privacy"],
+    ]);
+  });
+
   it("refuses a date that isn't filled in, or isn't one", () => {
     expect(() => legalPages([entry("terms/YYYY-MM-DD")])).toThrow("name it for the day");
     expect(() => legalPages([entry("terms/2030-02-30")])).toThrow("isn't a date");

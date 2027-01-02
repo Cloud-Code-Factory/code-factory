@@ -3,12 +3,16 @@
 // from the scene's fixtures, and saves src/assets/shots/<scene>.png. Nothing else is reached: no code-factory server,
 // tmux, gh, Claude or network (any other request is refused). The PNGs are committed; CI never runs this.
 //
-//   node shots/shoot.ts [scene ...]   (from site/; no names: every scene)
+// Last, it draws the share picture, public/share.png, from the busy console's screenshot (share.ts). That one needs no
+// web/dist.
+//
+//   node shots/shoot.ts [scene ... | share]   (from site/; no names: every scene, and share)
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { extname, join, normalize, sep } from "node:path";
 import { chromium, type Page } from "playwright";
 import { NOW, TOKEN } from "./fixtures.ts";
 import { type Scene, scenes } from "./scenes.ts";
+import { shootShare } from "./share.ts";
 
 const ORIGIN = "http://127.0.0.1:7390"; // where the page thinks it is: nothing listens there
 const DIST = join(import.meta.dirname, "../../web/dist");
@@ -59,14 +63,16 @@ function api(scene: Scene, method: string, path: string): unknown {
   return scene.api?.[`${method} ${path}`] ?? {};
 }
 
-if (!existsSync(join(DIST, "index.html"))) throw new Error("web/dist has no page: run make web first");
-mkdirSync(OUT, { recursive: true });
 const wanted = process.argv.slice(2);
-const unknown = wanted.filter((n) => !scenes.some((s) => s.name === n));
+const isWanted = (name: string) => wanted.length === 0 || wanted.includes(name);
+const unknown = wanted.filter((n) => n !== "share" && !scenes.some((s) => s.name === n));
 if (unknown.length) throw new Error(`no such scene: ${unknown.join(", ")}`);
+const shown = scenes.filter((s) => isWanted(s.name));
+if (shown.length && !existsSync(join(DIST, "index.html"))) throw new Error("web/dist has no page: run make web first");
+mkdirSync(OUT, { recursive: true });
 const browser = await chromium.launch();
 try {
-  for (const scene of scenes.filter((s) => wanted.length === 0 || wanted.includes(s.name))) {
+  for (const scene of shown) {
     const context = await browser.newContext({
       viewport: scene.viewport ?? { width: 1600, height: 1000 },
       deviceScaleFactor: 2,
@@ -81,6 +87,10 @@ try {
     } finally {
       await context.close();
     }
+  }
+  if (isWanted("share")) {
+    await shootShare(browser);
+    console.log("public/share.png");
   }
 } finally {
   await browser.close();

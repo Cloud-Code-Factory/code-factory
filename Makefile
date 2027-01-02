@@ -39,6 +39,13 @@ override FILE := $(value FILE)
 TEST_FILE := $(FILE)
 endif
 export TEST_PKG TEST_FILE
+# The screenshots make site-shots takes, by name (SHOT=share, several words too), read as FILE is; without it, all.
+SHOTS :=
+ifeq ($(origin SHOT),command line)
+override SHOT := $(value SHOT)
+SHOTS := $(SHOT)
+endif
+export SHOTS
 # make test is the full run: narrowed, it would still look like one.
 ifneq ($(filter test,$(MAKECMDGOALS)),)
 ifneq ($(strip $(TEST_PKG)$(TEST_FILE)),)
@@ -162,6 +169,9 @@ site: site/node_modules
 # and the terminal answered from the fixtures in site/shots/ (no server, tmux, gh, Claude or network). Writes
 # site/src/assets/shots/<scene>.png, which are committed; CI never runs this. The first run downloads Chromium for
 # Playwright. To add a screenshot: a scene in site/shots/scenes.ts, then make site-shots.
+# Last, it draws site/public/share.png, the picture a shared link to the site shows, from the committed screenshot of the
+# busy console. make site-shots SHOT=share draws it alone, and comes out the same on Linux, where the console's own
+# screenshots get other fonts.
 # The dependency licence check: the licence of each Go module linked into the binary and each npm production
 # dependency of the page and the site, with copyleft and unknown ones flagged for the maintainer (exit 1 when any are).
 # It reads the lockfiles and the Go module cache; it's not part of make test, as a flag is the maintainer's to settle.
@@ -169,7 +179,7 @@ licenses:
 	node packaging/licenses.mjs
 
 site-shots: web site/node_modules
-	cd site && npx playwright install chromium && node shots/shoot.ts
+	cd site && npx playwright install chromium && node shots/shoot.ts $$SHOTS
 
 # The launch images an iPhone or iPad shows while the installed console opens (web/splash.ts has their sizes), drawn from
 # packaging/AppIcon.svg into web/public/icons/launch-*.png, which are committed; the build and CI never run this. Run it

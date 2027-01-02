@@ -1,5 +1,6 @@
 ---
 title: Code Factory Cloud
+searchTitle: "Code Factory Cloud: the Relay level and cloud workers"
 description: What Code Factory Cloud adds, the Relay level and cloud workers, with signing in, billing and the GitHub App.
 ---
 
@@ -120,7 +121,7 @@ works at the LAN level only, never through the relay.
 The menu bar's **Remote access** shows a status line while the Relay level is on, the same one `code-factory remote
 status` prints:
 
-- **The Relay level: connected, at https://…**: devices reach the console at the relay link.
+- **The Relay level: connected, at `https://…`**: devices reach the console at the relay link.
 - **The Relay level: reconnecting. The last error: …**: the tunnel dropped or didn't open, and this Mac tries again
   by itself. With two Macs signed in to one account, the first to turn the Relay level on keeps the relay hostname: the
   other shows this, naming that Mac, until you turn the Relay level off there.
