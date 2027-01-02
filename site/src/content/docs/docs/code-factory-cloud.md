@@ -131,6 +131,12 @@ The console's **Settings › Remote access** shows the same status under **Relay
 `https://<relay hostname>`, **Copy**, and **Show QR code**. In the menu bar app, **Copy remote link** copies it at **Relay**; at
 **LAN + Relay**, choose **Copy LAN link** or **Copy Relay link**.
 
+### Its monthly limit
+
+The relay carries 50 GB a month at full speed, counting everything that passes through it, both ways together. Past that it
+is slowed to about 1 Mbit/s until the next calendar month, in UTC, when the count starts again. It never stops, and
+nothing more is charged. An account with cloud workers has the same limit.
+
 ### The relay can't read your traffic
 
 The relay never decrypts. TLS ends on this Mac: the relay routes each connection by the hostname the device asks for

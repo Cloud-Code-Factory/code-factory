@@ -435,6 +435,17 @@ describe("Code Factory Cloud", () => {
     }
   });
 
+  it("explains the relay's monthly limit, in the Relay level's section", () => {
+    const content = main();
+    const heading = content.querySelector("#its-monthly-limit")!;
+    const headings = [...content.querySelectorAll("h2, h3")];
+    expect(headings.slice(0, headings.indexOf(heading)).findLast((h) => h.tagName === "H2")?.id).toBe("the-relay-level");
+    const text = content.textContent!.replace(/\s+/g, " ");
+    for (const words of ["50 GB", "both ways together", "about 1 Mbit/s", "never stops", "nothing more is charged", "calendar month, in UTC"]) {
+      expect(text).toContain(words);
+    }
+  });
+
   it("no longer says that anything isn't available yet", () => {
     for (const url of ORDER.filter((url) => url !== "/docs/release-notes/")) {
       const text = page(join(url, "index.html")).querySelector("main")!.textContent!.replace(/\s+/g, " ");
