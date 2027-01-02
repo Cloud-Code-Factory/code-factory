@@ -7,6 +7,7 @@ import { page } from "./token";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { job, passkey, remote as remoteOf, repo } from "./test/builders";
+import { screenWidth } from "./test/screen";
 import { repoCard } from "./test/views";
 
 const widgets = repo("acme/widgets", { folder: "/repos/widgets" });
@@ -218,5 +219,21 @@ describe("signing in at the Internet level", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/open the link Code Factory printed/i);
     expect(screen.queryByRole("link", { name: /sign in with your passkey/i })).not.toBeInTheDocument();
     expect(api.calls).toEqual([]);
+  });
+
+  it("keeps the Passkeys dialog and its enrollment link as the screen's width moves the chip", async () => {
+    const resize = screenWidth(1280);
+    installFakeApi({ repos: [widgets], remote: remoteOf({ level: "Internet", internet: true }) });
+    openLink();
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: /Remote access/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Passkeys" }));
+    const dialog = await screen.findByRole("dialog", { name: "Passkeys" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add a passkey" }));
+    const link = await within(dialog).findByRole("link", { name: /enroll#/ });
+    resize(800);
+    expect(link).toBeVisible();
+    resize(1280);
+    expect(link).toBeVisible();
   });
 });
