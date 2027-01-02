@@ -86,7 +86,8 @@ func (q Queue) Known(err error) bool { return err == nil || !q.ReadAt.IsZero() }
 // to it; false for every issue when that login isn't known.
 type ListedIssue struct {
 	Issue
-	Mine bool
+	Mine      bool
+	CreatedAt time.Time
 }
 
 // Kinds of queue item.
@@ -215,7 +216,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	t.places = Places(t.nodes())
 	q := Queue{Started: started}
 	for _, is := range list {
-		listed := ListedIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me)}
+		listed := ListedIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me), is.CreatedAt}
 		if is.has(r.Labels.Triage) {
 			q.Triage = append(q.Triage, listed)
 		}

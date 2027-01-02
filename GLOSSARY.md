@@ -36,7 +36,7 @@ _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 A way the desktop arranges its windows, on until turned off: the window in front is big, and the others are small in a column beside it. A click on a small one makes them trade places. When there are more than the column holds, those used longest ago are minimized, and they come back when there is room or when Spotlight is turned off; one minimized by hand stays minimized. Only one of Spotlight and Auto tile is on at a time. A phone has none.
 
 **Overview**:
-The first tab of the console on a phone, and where it opens there, and the first view of the desktop's side panel, which a browser new to the console opens on: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap or click opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. A phone's Windows tab and the desktop's Terminals view list every job and terminal by its window's name instead.
+The first tab of the console on a phone, and where it opens there, and the first view of the desktop's side panel, which a browser new to the console opens on: the state of the work, by title (what needs you, what is running, what failed, what is up next, the human issues of every repo, and the accounts and machines). A tap or click opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. A phone's Windows tab and the desktop's Terminals view list every job and terminal by its window's name instead.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Needs you**:
@@ -147,7 +147,7 @@ A blank terminal opened by hand for one issue in the triage queue, whose Claude 
 _Avoid_: triage session, triage job
 
 **Human issue**:
-An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out. A repo's are listed in its card's Human section, oldest first; none is work left.
+An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out. A repo's are listed in its card's Human section, oldest first, and every repo's together on Overview; none is work left, and none counts as needing you.
 _Avoid_: for you, needs you (those are jobs and terminals waiting on an answer)
 
 **Waiting issue**:

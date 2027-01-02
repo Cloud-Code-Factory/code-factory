@@ -235,6 +235,10 @@ export interface ListedIssue {
    * Mine: the login gh is signed in as on the Mac opened it or is assigned to it.
    */
   mine?: boolean;
+  /**
+   * CreatedAt is when it was opened, which orders the issues of several repos; left out while its queue isn't read.
+   */
+  createdAt?: string;
 }
 /**
  * OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its

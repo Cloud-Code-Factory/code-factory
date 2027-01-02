@@ -53,6 +53,14 @@ export function useMine(list: List, repo: string): [boolean, (v: boolean) => voi
   return [mine, (next) => showMine(list, repo, next)];
 }
 
+// useMineRepos is which of repos show only Mine in their list, for a list over several repos; it follows their switches
+// as useMine does.
+export function useMineRepos(list: List, repos: string[]): string[] {
+  // As one string, which stays the same value while nothing changes. A repo's name has no space.
+  const names = useSyncExternalStore(subscribe, () => repos.filter((r) => showsMine(list, r)).join(" "));
+  return names.split(" ");
+}
+
 // forgetMine drops what this page shows, as a page load does (a test's cleanup); what the browser keeps stays.
 export function forgetMine() {
   shown.clear();

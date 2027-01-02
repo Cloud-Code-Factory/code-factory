@@ -492,7 +492,7 @@ func (s *Server) notResponding(w window.Window) *NotResponding {
 func listedView(repo string, issues []tracker.ListedIssue, terms []state.Terminal) []ListedIssue {
 	out := make([]ListedIssue, len(issues))
 	for i, is := range issues {
-		out[i] = ListedIssue{Number: is.Number, Title: is.Title, Mine: is.Mine}
+		out[i] = ListedIssue{Number: is.Number, Title: is.Title, Mine: is.Mine, CreatedAt: is.CreatedAt}
 		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
 			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}
