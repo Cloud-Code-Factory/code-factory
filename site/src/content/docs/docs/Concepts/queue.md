@@ -255,7 +255,8 @@ yours.
 Each row links its issue on GitHub. **Start triage** opens a
 [triage terminal](/docs/concepts/terminals/#triage-terminals) for it: a Claude Code session, on the repo's account, that
 starts with `/triage` and the issue's number. It isn't a job, so it holds no slot and claims nothing. While it is open the
-row has a window icon, **Open its terminal**, instead, and says **needs you** while it
+row has a window icon, **Open its terminal**, instead (as it has while the issue's
+[explain terminal](/docs/concepts/terminals/#explain-terminals) is open), and says **needs you** while it
 [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). It stays open after the issue leaves
 the triage queue, until you close it. While the card shows an error in place of the queue, the section still lists each
 issue whose triage terminal is open, by number only, under **Mine** too.
@@ -278,8 +279,18 @@ has, specs and their tickets too. An issue with both labels is under **Waiting**
 
 Each row links its issue on GitHub, and [**All** and **Mine**](#all-and-mine) switch between every issue and yours. An issue
 leaves its section at the next read after its label comes off. Neither list is work left: they don't change a repo's
-finish estimate. They show on a remote device too. [**Overview**](/docs/using-the-console/#the-overview-tab) lists the
-human issues of every repo together.
+finish estimate. [**Overview**](/docs/using-the-console/#the-overview-tab) lists the human issues of every repo together.
+
+**Explain** on a row opens an [explain terminal](/docs/concepts/terminals/#explain-terminals): a Claude Code session, on the
+repo's account, that says what you have to do, or what the issue waits for and whether that has happened. It changes nothing
+until you ask, holds no slot and claims nothing. While it is open the row has a window icon, **Open its terminal**, instead,
+and says **needs you** while it [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). So does a
+row whose issue has a [triage terminal](#the-triage-queue) open: an issue has one of the two at a time. While the card shows
+an error in place of the queue, each section still lists the issues whose explain terminal was opened from it, by number
+only, under **Mine** too.
+
+On a remote device, the lists and links always show, **Explain** and **Open its terminal** only where the live terminal is
+[allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do).
 
 ## Open pull requests
 

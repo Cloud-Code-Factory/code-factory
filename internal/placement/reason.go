@@ -17,7 +17,7 @@ const (
 	Auto Work = iota
 	// ByHand is a job started by hand.
 	ByHand
-	// Terminal is a blank terminal: a shell or a Claude terminal, a triage or review terminal's too.
+	// Terminal is a blank terminal: a shell or a Claude terminal, a triage, explain or review terminal's too.
 	Terminal
 
 	works

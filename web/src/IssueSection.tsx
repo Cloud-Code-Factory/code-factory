@@ -60,7 +60,7 @@ export function IssueSection({
   id: string; // the panel's
   of: IssueList;
   filter: Match | null;
-  start?: StartTerminal; // left out: its rows start nothing
+  start: StartTerminal;
   onShowTerminal: (id: string) => void;
 }) {
   const { list, issues, listed, mine, setMine, open, setOpen } = of;
@@ -89,7 +89,7 @@ export function IssueSection({
 // IssueRow is one issue of the list: its link and title, then start's button, or Open its terminal while the issue's
 // terminal is open, with "needs you" beside it while that waits on you. Neither button on a device that may not open
 // terminals.
-function IssueRow({ repo, issue, start, onShowTerminal }: { repo: string; issue: ListedIssue; start?: StartTerminal; onShowTerminal: (id: string) => void }) {
+function IssueRow({ repo, issue, start, onShowTerminal }: { repo: string; issue: ListedIssue; start: StartTerminal; onShowTerminal: (id: string) => void }) {
   const terminals = useContext(TerminalAllowed);
   const startWords = useStartWords(repo, "Starting…");
   const open = issue.terminal;
@@ -103,7 +103,7 @@ function IssueRow({ repo, issue, start, onShowTerminal }: { repo: string; issue:
       </div>
       {issue.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
       {terminals && open && <WindowButton does="Open its terminal" of={`#${issue.number}`} onClick={() => onShowTerminal(open)} />}
-      {terminals && !open && start && (
+      {terminals && !open && (
         <PendingButton aria-label={`${start.label} #${issue.number}`} busyLabel={startWords} disabled={!!start.why} title={start.why} onClick={() => start.onStart(repo, issue.number)}>
           {start.label}
         </PendingButton>

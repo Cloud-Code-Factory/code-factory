@@ -99,7 +99,7 @@ type Manager struct {
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
-	// itemMu guards itemLocks: an issue's triage terminal and a pull request's review terminal each open under its own
+	// itemMu guards itemLocks: an issue's triage or explain terminal and a pull request's review terminal each open under its own
 	// lock there (itemLock), so it has at most one, and one opening on a slow worker holds up no other's.
 	itemMu    sync.Mutex
 	itemLocks map[string]*itemLock

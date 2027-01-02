@@ -153,14 +153,15 @@ export interface RepoState extends RepoConfig {
    */
   missingLabels: tracker.MissingLabel[];
   /**
-   * Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage
+   * Triage is its triage queue: the open issues with its triage label, oldest first, each with its open
    * terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
-   * terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
+   * terminal, untitled (openIssues). Not work left, and Auto never starts any of it.
    */
   triage: ListedIssue[];
   /**
    * Human and Waiting are its human and its waiting issues, oldest first: every open issue with the label, but one with
-   * both only in Waiting. Empty while its queue isn't read. Not work left, and no job starts on any of them.
+   * both only in Waiting. While its queue isn't read, only the issues with an open explain
+   * terminal, in the list that was opened from, untitled (openIssues). Not work left, and no job starts on any of them.
    */
   human: ListedIssue[];
   waiting: ListedIssue[];
@@ -624,7 +625,8 @@ export interface BlankTerminal {
   title: string;
   created: string;
   /**
-   * Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
+   * Issue is the issue a triage terminal (its session started with /triage <issue>) or an explain terminal (it started by
+   * explaining the issue) is for; 0: a plain one.
    */
   issue?: number /* int */;
   /**

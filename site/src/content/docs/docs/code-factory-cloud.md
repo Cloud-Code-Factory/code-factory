@@ -262,7 +262,7 @@ installed on it.
 ### The Code Factory GitHub App
 
 Jobs and terminals on a cloud worker reach GitHub only through the **Code Factory GitHub App**, acting as you; a
-cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage** and
+cloud worker holds no gh sign-in of its own. So a repo's jobs run, and its **Shell**, **Claude**, **Start triage**, **Explain** and
 **Review** terminals open, on cloud workers only once the App is installed on that repo: without it, a terminal there is
 refused, saying so. The guide has the steps: [connect GitHub](/docs/set-up-a-cloud-worker/#2-connect-github), then [choose
 the repos](/docs/set-up-a-cloud-worker/#3-choose-the-repos).

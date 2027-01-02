@@ -278,7 +278,7 @@ and each [terminal](/docs/concepts/terminals/).
   before the name says [which machine](#which-machine-a-window-is-on) it's on, an Apple logo for this Mac. The row
   names a worker too, unless it's a tmux window Code Factory doesn't own.
 - A row also shows what the **Terminals** view shows of it: for a job, its issue links, its pull request, its CPU and
-  memory while it runs, and its error if it has one; for a blank terminal, its CPU and memory; for a triage terminal, its
+  memory while it runs, and its error if it has one; for a blank terminal, its CPU and memory; for a triage or explain terminal, its
   issue link; and for a review terminal, its pull request link.
 - A running job whose window closed keeps its row, and so does a Claude terminal that needs you after its window closed
   (its terminal ended while the session runs on). A tap opens the window again.

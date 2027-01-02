@@ -45,6 +45,7 @@ Factory merge it.
 
 - [Open a shell or a Claude session](/docs/concepts/terminals/) in a repo yourself.
 - [Triage new issues](/docs/concepts/queue/#the-triage-queue).
+- [Have an issue that only you can do, or that waits, explained](/docs/concepts/terminals/#explain-terminals).
 - [Review an open pull request](/docs/concepts/terminals/#review-terminals), a teammate's too.
 
 ### Use other devices and machines

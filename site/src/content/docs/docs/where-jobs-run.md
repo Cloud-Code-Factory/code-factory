@@ -278,7 +278,7 @@ keeps up. **Start** by hand still works there. A worker is never passed over for
 ## Start by hand
 
 With workers, a repo's card has a **By hand on** menu beside **Shell** and **Claude**. It picks the machine for them and for
-**Start**, **Start triage**, **Review** and **Review & fix**. Its first choice, the default, is **Auto's pick**, with the machine
+**Start**, **Start triage**, **Explain**, **Review** and **Review & fix**. Its first choice, the default, is **Auto's pick**, with the machine
 named: it follows the machine Auto would use, and changes as that does. The machines come next, grouped under the names of
 their [kinds](#which-jobs-run-on-a-worker). A group with no machines is left out. A machine you pick stays picked until you
 reload the page or choose **Auto's pick** again. Auto never follows this menu, only the repo's [Where jobs run](#which-jobs-run-on-a-worker).
@@ -295,7 +295,7 @@ there, the GitHub sign-in there can't push to the repo, or the repo [never uses 
 
 Hover a disabled button for the reason it is disabled on the machine picked:
 
-- **Start**, and every button that opens a terminal (**Shell**, **Claude**, **Start triage**, **Review** and **Review &
+- **Start**, and every button that opens a terminal (**Shell**, **Claude**, **Start triage**, **Explain**, **Review** and **Review &
   fix**), while the machine is being set up or runs a [capacity test](/docs/add-a-worker/#test-capacity), or is
   a worker and the repo [never uses workers](#never-use-workers). The menu greys that machine out.
 - **Start** alone, while the machine's sessions at once are all in use, or the worker was unreachable at its last check. A
@@ -332,7 +332,7 @@ account. Then, over the worker's SSH connection:
   job, with the end of what `gh` and `git` said as its reason.
 - **Code Factory's own files.** Its binary, built for the worker's OS and CPU at this Mac's version, and its plugin go
   to `~/.code-factory` on the worker, each copied once per version. A job's start installs nothing.
-- **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage or review terminal) also gets
+- **Your `mattpocock-skills`.** Every Claude session on a worker (a job, or a blank, triage, explain or review terminal) also gets
   the `mattpocock-skills` plugin installed on this Mac in the session's account. Its skills are copied to
   `~/.code-factory` on the worker, once per version, and loaded for that session only: nothing is installed in the
   worker's own accounts, and a worker account that has the plugin already uses this Mac's copy in these sessions. After you
