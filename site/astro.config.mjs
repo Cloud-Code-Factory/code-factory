@@ -1,6 +1,7 @@
 // @ts-check
 // The public site (ADR 0004): Astro + Starlight, fully static, served by Cloudflare at https://codefactory.cloud
 // (wrangler.jsonc). Starlight has the docs, under /docs/; Home and Pricing are in src/pages/. `make test-site` checks, builds and tests it; the deploy workflow ships it.
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import starlightLinksValidator from "starlight-links-validator";
@@ -11,6 +12,8 @@ import { description, sidebar, title } from "./src/site-settings.mjs";
 export default defineConfig({
   site: "https://codefactory.cloud",
   integrations: [
+    // In place of the one Starlight adds. A dated version of the terms stays out: /terms/ is in (src/legal.ts).
+    sitemap({ filter: (page) => !/\/terms\/./.test(page) }),
     starlight({
       // Title, summary and sidebar live in src/site-settings.mjs, which /llms.txt and the Markdown copies read too.
       title,
@@ -24,6 +27,7 @@ export default defineConfig({
       plugins: [starlightLinksValidator({ exclude: ["/pricing/"] })],
       sidebar,
       head,
+      routeMiddleware: "./src/not-found.ts",
       customCss: ["./src/styles/docs.css"],
     }),
   ],
