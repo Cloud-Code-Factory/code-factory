@@ -222,8 +222,8 @@ This is separate from Claude usage: a job on a cloud worker runs on your own Cla
 toward that account's limits and its [usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap) as it does on
 this Mac.
 
-Each cloud worker's usage this month, such as **$18.40 this month**, is on its line in **Settings › Workers**, in a
-phone's [Overview](/docs/using-the-console/#the-overview-tab) and at the foot of a [wall display](/docs/wall-display/),
+Each cloud worker's usage this month, such as **$18.40 this month**, is on its line in **Settings › Workers**, in
+[Overview](/docs/using-the-console/#the-overview-tab) and at the foot of a [wall display](/docs/wall-display/),
 where anyone who can see the screen can read it. Every device you let in sees it, at every level of remote access. This
 Mac reads it about every 5 minutes, and while Settings is open on it. When a read fails, the last amount stays for up to an
 hour. An amount that isn't known, as while you are signed out, is left out.
