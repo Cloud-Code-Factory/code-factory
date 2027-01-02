@@ -1,5 +1,6 @@
 ---
 title: Remote access
+searchTitle: Open the Code Factory console from a phone or another computer
 description: Open the Code Factory console from a tablet, a phone or another computer, on your own network or over the internet.
 ---
 

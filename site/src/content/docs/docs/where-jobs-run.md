@@ -1,6 +1,7 @@
 ---
 title: Where jobs run
-description: Which machine a job runs on, with a repo's Where jobs run and Never use workers settings and the tools it needs, slots, Auto's choice, waiting for a worker, the memory pause, a slow Mac, and starting by hand.
+searchTitle: Choose which machine runs each Code Factory job
+description: "How Code Factory picks the machine for each job: a repo's worker settings and the tools it needs, slots, and Auto's choice, and how to start a job by hand."
 ---
 
 Without workers, every job runs on this Mac. Once you have [added a worker](/docs/add-a-worker/), each repo says

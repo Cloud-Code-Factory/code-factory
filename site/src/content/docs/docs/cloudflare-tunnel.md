@@ -1,5 +1,6 @@
 ---
 title: Cloudflare Tunnel
+searchTitle: Reach Code Factory from anywhere with a Cloudflare Tunnel
 description: Open the Code Factory console from anywhere without forwarding a port, through a Cloudflare Tunnel on your Mac, with why it works and what to know about it.
 ---
 

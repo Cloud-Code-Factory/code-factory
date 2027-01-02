@@ -1,5 +1,6 @@
 ---
 title: Workers
+searchTitle: Run Claude Code jobs on another machine with Code Factory
 description: What a worker is, whether you want one, and the pages on adding a Mac or Linux machine, where jobs run, its sign-ins and its problems.
 ---
 

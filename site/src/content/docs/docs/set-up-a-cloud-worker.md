@@ -1,5 +1,6 @@
 ---
 title: Set up a cloud worker
+searchTitle: Set up a Code Factory cloud worker, step by step
 description: From an account that includes cloud workers to a first job on one, step by step, with a picture of each step.
 ---
 

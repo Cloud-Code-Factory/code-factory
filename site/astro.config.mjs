@@ -27,7 +27,8 @@ export default defineConfig({
       plugins: [starlightLinksValidator({ exclude: ["/pricing/"] })],
       sidebar,
       head,
-      routeMiddleware: "./src/not-found.ts",
+      // Each docs page's search title, in place of its title and the site's; then the 404 page's own tags.
+      routeMiddleware: ["./src/search-title.ts", "./src/not-found.ts"],
       customCss: ["./src/styles/docs.css"],
     }),
   ],
