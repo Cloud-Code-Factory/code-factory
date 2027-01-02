@@ -279,7 +279,7 @@ has, specs and their tickets too. An issue with both labels is under **Waiting**
 
 Each row links its issue on GitHub, and [**All** and **Mine**](#all-and-mine) switch between every issue and yours. An issue
 leaves its section at the next read after its label comes off. Neither list is work left: they don't change a repo's
-finish estimate.
+finish estimate. [**Overview**](/docs/using-the-console/#the-overview-tab) lists the human issues of every repo together.
 
 **Explain** on a row opens an [explain terminal](/docs/concepts/terminals/#explain-terminals): a Claude Code session, on the
 repo's account, that says what you have to do, or what the issue waits for and whether that has happened. It changes nothing

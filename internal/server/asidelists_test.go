@@ -129,3 +129,23 @@ func TestMineOfHumanAndWaitingIssues(t *testing.T) {
 		t.Errorf("Mine of Waiting %v, want [11 12]", got)
 	}
 }
+
+// Each human issue says when it was opened, from the same read, so that the console can put those of every repo in one
+// order.
+func TestHumanIssuesSayWhenTheyWereOpened(t *testing.T) {
+	testharness.Parallel(t)
+	s := issuesRepo(t, []testharness.Issue{
+		{Number: 1, Title: "Aside", Labels: []string{"ready-for-human"}, Created: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)},
+	}, testharness.Options{})
+	var st struct {
+		Repos []struct {
+			Human []struct {
+				CreatedAt string `json:"createdAt"`
+			} `json:"human"`
+		} `json:"repos"`
+	}
+	s.GetJSON("/api/state", &st)
+	if got := st.Repos[0].Human[0].CreatedAt; got != "2026-03-04T05:06:07Z" {
+		t.Errorf("opened at %q, want 2026-03-04T05:06:07Z", got)
+	}
+}

@@ -164,6 +164,8 @@ type ListedIssue struct {
 	NeedsYou bool   `json:"needsYou,omitempty"`
 	// Mine: the login gh is signed in as on the Mac opened it or is assigned to it.
 	Mine bool `json:"mine,omitempty"`
+	// CreatedAt is when it was opened, which orders the issues of several repos; left out while its queue isn't read.
+	CreatedAt time.Time `json:"createdAt,omitzero"`
 }
 
 // OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its
