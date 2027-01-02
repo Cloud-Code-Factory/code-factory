@@ -59,13 +59,48 @@ export function useChipPopover() {
 // How long a double-click's second click can come after its first: macOS and Windows allow 500 ms.
 export const DOUBLE_CLICK_MS = 500;
 
-// swallowSecondClick has a double-click's second click, on what e's click just closed, do nothing: it would land on
-// whatever was under that. A click elsewhere in that time works, as does one from the keyboard.
-export function swallowSecondClick(e: { detail: number; clientX: number; clientY: number }) {
+// How far from the first click (px) the second can be: a finger's or pen's second tap lands further off than a mouse's click.
+const MOUSE_REACH = 8;
+const TOUCH_REACH = 40;
+
+// The last press on the page and the one before it. Not every browser gives a click's pointerType, but the press it came
+// from always has one; and a browser may count as a double tap's second one further off than TOUCH_REACH.
+type Spot = { clientX: number; clientY: number };
+type Press = Spot & { touch: boolean };
+const touches = (pointerType: string | undefined) => !!pointerType && pointerType !== "mouse"; // a finger or a pen
+let press: Press | null = null;
+let pressBefore: Press | null = null;
+window.addEventListener(
+  "pointerdown",
+  (e) => {
+    pressBefore = press;
+    press = { touch: touches(e.pointerType), clientX: e.clientX, clientY: e.clientY };
+  },
+  true,
+);
+
+// byTouch is whether a click came from a finger or a pen.
+function byTouch(e: ReactMouseEvent): boolean {
+  const type = (e.nativeEvent as Partial<PointerEvent>).pointerType;
+  return type ? touches(type) : !!press?.touch;
+}
+
+const apart = (a: Spot, b: Spot) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+
+// isSecond is whether the browser counts a click as a double-click's second, and it is within reach of the first.
+const isSecond = (e: ReactMouseEvent) => e.detail > 1 && !(byTouch(e) && pressBefore && apart(e, pressBefore) > TOUCH_REACH);
+
+// swallowSecondClick has a double-click's or double tap's second click, on what e's click just closed, do nothing: it
+// would land on whatever was under that. It goes by time and distance, as a browser may count a second tap as a first. A
+// click elsewhere in that time works, as does one from the keyboard.
+export function swallowSecondClick(e: ReactMouseEvent) {
   if (e.detail === 0) return; // the keyboard's
+  const first = { clientX: e.clientX, clientY: e.clientY };
+  const reach = byTouch(e) ? TOUCH_REACH : MOUSE_REACH;
   const kinds = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"] as const;
   const swallow = (next: MouseEvent) => {
-    if (Math.hypot(next.clientX - e.clientX, next.clientY - e.clientY) > 8) return;
+    if (next.type === "click" && next.detail === 0) return; // the keyboard's
+    if (apart(next, first) > reach) return;
     next.preventDefault();
     next.stopPropagation();
   };
@@ -78,8 +113,8 @@ export function swallowSecondClick(e: { detail: number; clientX: number; clientY
 // useSettledClicks is the onClickCapture of a list whose rows have buttons, such as Merge and End job, and come and go. A
 // click just after the rows moved does nothing, nor does a double-click's second: another row's button may have come under
 // the pointer. The keyboard's clicks (detail 0) go to what has focus. rows is a string that changes as the rows move.
-// With list, the list's element, the rows have also moved when one is elsewhere on the screen than it was, whatever
-// moved it: a line more in a row above, or a banner over the whole page. Scrolling and resizing don't count.
+// With list, the list's element, the rows have also moved when one is elsewhere on the screen than it was, or
+// taller or shorter, whatever did it: a line more in a row, or a banner over the whole page. Scrolling and resizing don't count.
 export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | null>) {
   const last = useRef(rows);
   const lastPlaces = useRef<string | null>(null);
@@ -112,15 +147,22 @@ export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | nu
   return (e: ReactMouseEvent) => {
     if (moved()) movedAt.current = performance.now(); // by something that didn't draw the list again
     const unsettled = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
-    if (e.detail === 0 || (e.detail === 1 && !unsettled)) return;
+    if (e.detail === 0 || (!unsettled && !isSecond(e))) return;
     e.preventDefault();
     e.stopPropagation();
   };
 }
 
-// places is where each of a list's rows is on the screen, or null with no list, or while it is hidden.
-const places = (list: HTMLElement | null | undefined): string | null =>
-  !list || list.closest("[hidden]") ? null : Array.from(list.querySelectorAll("li"), (li) => Math.round(li.getBoundingClientRect().top)).join();
+// places is where each of a list's rows starts and ends on the screen, or null with no list, or while it is hidden. Only
+// the rows that can take a tap (.win-item) count, not Overview's Accounts and Machines lines: those move below the rows.
+// Where a row ends says that the last one grew or shrank, moving its own buttons, as no row below it moves.
+const places = (list: HTMLElement | null | undefined): string | null => {
+  if (!list || list.closest("[hidden]")) return null;
+  return Array.from(list.querySelectorAll("li.win-item"), (li) => {
+    const { top, bottom } = li.getBoundingClientRect();
+    return `${Math.round(top)}-${Math.round(bottom)}`;
+  }).join();
+};
 
 // useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
 // edge, while on. Placed again on every render, as new content changes its width and the header's other items move the
