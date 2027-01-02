@@ -6,6 +6,9 @@
 // stops being public. The wording around it ("Source available under
 // FSL-1.1-ALv2") reads right either way.
 
+// Who makes and signs Code Factory, for the footers and Home's structured data (home.ts).
+export const maker = { name: "BK Software Development", url: "https://bksoftwaredevelopment.com" };
+
 export const licence = { id: "FSL-1.1-ALv2", url: "https://fsl.software/" };
 
 export const sourceRepo = "https://github.com/Cloud-Code-Factory/code-factory";

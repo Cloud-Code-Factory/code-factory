@@ -20,7 +20,7 @@ export default defineConfig({
       serialize: (item) => ({ ...item, lastmod: lastChanged(new URL(item.url).pathname)?.toISOString() }),
     }),
     starlight({
-      // Title, summary and sidebar live in src/site-settings.mjs, which /llms.txt and the Markdown copies read too.
+      // Title, description and sidebar live in src/site-settings.mjs; /llms.txt and the Markdown copies read the title and sidebar too.
       title,
       description,
       // The footer: Starlight's own, then the maker and licence lines.

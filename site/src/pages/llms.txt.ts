@@ -1,11 +1,11 @@
 // /llms.txt: the llmstxt.org index of the site for answer engines and agents. Home, Pricing, then every sidebar
-// page, in sidebar order, at its Markdown copy, with its title and description.
+// page, in sidebar order, at its Markdown copy, with its title and description. The summary above them is in Home's words.
 import type { APIRoute } from "astro";
 import { getEntry } from "astro:content";
 import * as home from "../home";
 import { llmsTxt, sidebarIds } from "../markdown-copy";
 import * as pricing from "../pricing";
-import { description, sidebar, title } from "../site-settings.mjs";
+import { sidebar, title } from "../site-settings.mjs";
 
 export const GET: APIRoute = async ({ site }) => {
   if (!site) throw new Error("astro.config.mjs sets no site");
@@ -20,7 +20,7 @@ export const GET: APIRoute = async ({ site }) => {
     { id: "index", title: home.title, description: home.summary },
     { id: "pricing", title: pricing.title, description: pricing.summary },
   );
-  return new Response(llmsTxt(site.href, title, description, pages), {
+  return new Response(llmsTxt(site.href, title, home.llmsSummary, pages), {
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
 };
