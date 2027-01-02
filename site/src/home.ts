@@ -9,6 +9,8 @@ export { title };
 // The tagline, a small line above the pitch. The README opens with both.
 export const tagline = "The factory floor for Claude Code.";
 
+// The share picture has these words drawn into it, and the title: after a change to either, run make site-shots SHOT=share
+// and commit public/share.png.
 export const pitch = "Your GitHub issues, turned into pull requests.";
 
 export const summary =

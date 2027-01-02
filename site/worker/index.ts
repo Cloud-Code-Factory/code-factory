@@ -13,6 +13,10 @@ interface Env {
 const HOST = "codefactory.cloud";
 const MARKDOWN = "text/markdown; charset=utf-8";
 
+// The newest version of the terms (src/content/legal/terms/), which /terms/ shows: that is its canonical address, as its HTML
+// page says too (src/legal.ts). tests/canonical.test.ts fails when a newer version isn't named here.
+const NEWEST_TERMS = "/terms/2027-01-01/";
+
 // The pages that were at the root before the docs moved under /docs/. The list is fixed: a page added since never had
 // an old address.
 const MOVED = new Set([
@@ -81,9 +85,10 @@ function permanent(res: Response, url: URL): Response {
   return Response.redirect(page.href, 301);
 }
 
-// The Link header of the Markdown copy at a path: its HTML page is the original.
+// The Link header of the Markdown copy at a path: its HTML page is the original, or /terms/ for the newest terms.
 function canonical(copy: string): string {
-  return `<https://${HOST}${copy.slice(0, -"index.md".length)}>; rel="canonical"`;
+  const page = copy.slice(0, -"index.md".length);
+  return `<https://${HOST}${page === NEWEST_TERMS ? "/terms/" : page}>; rel="canonical"`;
 }
 
 // Whether ASSETS found the file: a 2xx, or a 304 to a conditional request for it.

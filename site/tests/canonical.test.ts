@@ -3,6 +3,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import worker from "../worker/index";
 
 const SITE = "https://codefactory.cloud";
 const DIST = join(import.meta.dirname, "../dist");
@@ -31,6 +32,18 @@ describe("A page's canonical address", () => {
     expect(canonicals(doc)).toEqual([expected]);
     expect(shared(doc)).toBe(expected);
     expect(noindex(doc)).toBe(false);
+  });
+});
+
+describe("A Markdown copy's canonical address", () => {
+  const ASSETS = { fetch: async () => new Response("the copy") };
+
+  // For a new version of the terms, name it in NEWEST_TERMS (worker/index.ts).
+  it.each(pages)("is the one that %s names", async (file) => {
+    const expected = `<${canonicals(page(file))[0]}>; rel="canonical"`;
+    const byAddress = await worker.fetch(new Request(`${address(file)}index.md`), { ASSETS });
+    const byAccept = await worker.fetch(new Request(address(file), { headers: { Accept: "text/markdown" } }), { ASSETS });
+    expect([byAddress, byAccept].map((res) => res.headers.get("link"))).toEqual([expected, expected]);
   });
 });
 
