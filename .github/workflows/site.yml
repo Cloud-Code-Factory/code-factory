@@ -81,7 +81,21 @@ jobs:
       - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.ref || steps.latest.outputs.ref }}
+          # The whole history and the tags, which the dates on the pages come from.
+          fetch-depth: 0
           persist-credentials: false
+
+      # Without them the build passes and leaves the dates out, as a pull request's does.
+      - name: Check the history and the tags
+        run: |
+          if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
+            echo "::error::The checkout doesn't have the full git history, which the site's dates come from: not deploying without it."
+            exit 1
+          fi
+          if [ -z "$(git tag --list 'v*')" ]; then
+            echo "::error::The checkout has no version tags, which the release notes' dates come from: not deploying without them."
+            exit 1
+          fi
 
       - uses: actions/setup-node@v7
         with:
