@@ -7,6 +7,7 @@ import { page } from "./token";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { job, passkey, remote as remoteOf, repo } from "./test/builders";
+import { repoCard } from "./test/views";
 
 const widgets = repo("acme/widgets", { folder: "/repos/widgets" });
 
@@ -28,7 +29,7 @@ describe("remote access", () => {
     installFakeApi({ repos: [widgets], remote: remoteOf() });
     openLink();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(screen.queryByText(/Remote access is on/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Remote access/ })).not.toBeInTheDocument();
   });
@@ -92,7 +93,7 @@ describe("remote access", () => {
     const term = await screen.findByRole("region", { name: "Terminal: widgets-spec-3" });
     expect(term).toHaveTextContent(/live terminal isn't available from another device/);
     expect(sockets).toHaveLength(0);
-    const panel = screen.getByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     expect(within(panel).queryByRole("button", { name: "Open a shell in acme/widgets" })).not.toBeInTheDocument();
   });
 

@@ -298,7 +298,7 @@ survives a restart, and goes when you remove the worker. This Mac gets no sugges
    is off. For Auto to use it, [**Where jobs run**](/docs/where-jobs-run/#which-jobs-run-on-a-worker), in the same
    settings, also has **My workers** on.
 3. With Auto on, and **My workers** above **The Mac**, the repo's next job goes to a worker that can take it. To start one yourself, pick the worker in the
-   **By hand on** menu on the repo's card, then click **Start** beside a queue item (see [Start by
+   **By hand on** menu on the repo's card, in the side panel's **Repos** view, then click **Start** beside a queue item (see [Start by
    hand](/docs/where-jobs-run/#start-by-hand)).
 
 The job's row says **on** and the worker's name. The first job of a repo there takes longer, as it clones the repo, and

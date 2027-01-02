@@ -4,6 +4,7 @@ import type { CloudApp, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo as repoOf, state } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // The Code Factory GitHub App: Settings' Cloud tab shows the repos it is installed on,
 // with Select repos; a repo without it says so, with the link, beside Where jobs run.
@@ -71,7 +72,7 @@ describe("A repo without the Code Factory GitHub App", () => {
     installFakeApi({ repos: [r] });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    fireEvent.click(within(await screen.findByRole("region", { name: "acme/widgets" })).getByRole("button", { name: "Settings for acme/widgets" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Settings for acme/widgets" }));
     return screen.getByRole("dialog", { name: "Settings for acme/widgets" });
   }
 

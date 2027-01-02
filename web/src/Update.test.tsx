@@ -4,6 +4,7 @@ import type { VersionInfo } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo } from "./test/builders";
+import { repoCard } from "./test/views";
 
 const reloadPage = vi.fn();
 vi.mock("./reload", () => ({ reloadPage: () => reloadPage() }));
@@ -54,14 +55,14 @@ describe("the update banner", () => {
   it("isn't shown at the latest release", async () => {
     installFakeApi({ repos: [widgets], update: info({ current: "v0.2.0", newer: false }) });
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(screen.queryByRole("note", { name: "Update" })).not.toBeInTheDocument();
   });
 
   it("isn't shown for a dev build, which never checks", async () => {
     installFakeApi({ repos: [widgets], update: info({ current: "dev", latest: undefined, url: undefined, newer: false }) });
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(screen.queryByRole("note", { name: "Update" })).not.toBeInTheDocument();
   });
 

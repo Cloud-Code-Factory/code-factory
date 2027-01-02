@@ -5,7 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
-import { needsYouList, showView } from "./test/views";
+import { needsYouList, repoCard, showView } from "./test/views";
 import { job, repo, terminal } from "./test/builders";
 
 // A blank or triage Claude terminal with a prompt on its screen waits on you everywhere a job does.
@@ -64,7 +64,7 @@ describe("a Claude terminal waiting on you", () => {
     expect(win.querySelector("[data-badge]")).toBeNull();
     expect(within(win).queryByText("needs you")).not.toBeInTheDocument();
     expect(within(overview).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Triage (1)" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Triage (1)" }));
     const row = within(screen.getByRole("list", { name: "Triage" })).getByRole("listitem");
     expect(row).not.toHaveTextContent("needs you");
 

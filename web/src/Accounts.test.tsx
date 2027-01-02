@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRow, showView } from "./test/views";
+import { jobRow, repoCard, showView } from "./test/views";
 import { account, repo as repoOf } from "./test/builders";
 import { refusals } from "./test/refusals";
 
@@ -68,7 +68,7 @@ describe("Accounts", () => {
     openLink();
     render(<App />);
     const side = await screen.findByRole("complementary", { name: "Side panel" });
-    await within(side).findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(within(side).queryByRole("region", { name: "Accounts" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(within(await settingsDialog()).getByRole("region", { name: "Accounts" })).toHaveTextContent("work");
@@ -118,7 +118,7 @@ describe("Accounts", () => {
     const api = installFakeApi({ repos: [{ ...repo, folder: "/code/widgets" }], accounts: [personal, work] });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     expect(within(p).getAllByRole("combobox")).toHaveLength(1);
     const startOn = within(p).getByRole("combobox", { name: "Account" });
     expect(within(startOn).getByRole("option", { selected: true })).toHaveTextContent("default account");
@@ -138,7 +138,7 @@ describe("Accounts", () => {
     const api = installFakeApi({ repos: [repo], accounts: [personal, work] });
     openLink();
     const { unmount } = render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.change(within(p).getByRole("combobox", { name: "Account" }), { target: { value: "work" } });
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/repo", token: FAKE_TOKEN, body: { name: "acme/widgets", account: "work" } }),
@@ -155,7 +155,7 @@ describe("Accounts", () => {
     unmount();
     render(<App />);
     await showView("Repos");
-    const again = await screen.findByRole("region", { name: "acme/widgets" });
+    const again = await repoCard("acme/widgets");
     expect(within(within(again).getByRole("combobox", { name: "Account" })).getByRole("option", { selected: true })).toHaveTextContent("work");
   });
 
@@ -163,7 +163,7 @@ describe("Accounts", () => {
     installFakeApi({ repos: [repo], accounts: [{ ...personal, usage: [], noCap: true, capped: undefined }] });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     expect(within(p).queryByRole("combobox")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(within(await settingsDialog()).getByRole("listitem", { name: "default account" })).toHaveTextContent("no cap");

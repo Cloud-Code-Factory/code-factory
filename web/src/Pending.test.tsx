@@ -7,7 +7,7 @@ import { PendingButton, usePendingSubmit } from "./Pending";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { typeName } from "./test/wizard";
-import { jobRows, showView } from "./test/views";
+import { jobRows, repoCard, showView } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 
 // A button whose click awaits a server call is disabled while the call runs, says what it's doing, and comes back
@@ -46,7 +46,7 @@ function calls(api: FakeApi, path: string) {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 describe("a button with a call in flight", () => {
@@ -109,7 +109,7 @@ describe("a button with a call in flight", () => {
     expect(calls(api, "/api/setup")).toHaveLength(1);
 
     await release();
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
   });
 
   it.each([
@@ -141,7 +141,7 @@ describe("a button with a call in flight", () => {
     const release = hold(api, "/api/repos");
     openLink();
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     fireEvent.change(within(dialog).getByLabelText("GitHub name"), { target: { value: "acme/gears" } });
     const add = within(dialog).getByRole("button", { name: "Add" });
@@ -153,7 +153,7 @@ describe("a button with a call in flight", () => {
     expect(add).toHaveTextContent("Adding…");
     expect(calls(api, "/api/repos")).toHaveLength(1);
     await release();
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
   });
 
   it("the Auto switch takes no change while one is being saved", async () => {

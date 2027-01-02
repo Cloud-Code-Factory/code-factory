@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useId } from "react";
 // and the view the active one shows. Clicking the active button hides the panel, leaving only the rail, and the desktop
 // takes the rest of the width; clicking any while hidden opens the panel on that view. Which view shows, or that
 // the panel is hidden, is this browser's choice, kept in localStorage like the desktop's arrangement; a browser that
-// keeps nothing starts on Repos, open. The console holds it, as Overview's links to Repos turn the panel too. A view
+// keeps nothing starts on Overview, open. The console holds it, as Overview's links to Repos turn the panel too. A view
 // not showing is hidden rather than dropped, so a form half filled in is still there when it shows again; Overview,
 // which has no form, is drawn only while it shows.
 //
@@ -22,14 +22,15 @@ export type SideState = SideView | "hidden";
 const KEY = "code-factory.side.v1";
 
 // loadState reads the kept choice. Before the rail the key held "open" or "closed": those are Repos and hidden.
+// Nothing kept, or nothing it can read, is Overview.
 export function loadState(): SideState {
   try {
     const v = window.localStorage.getItem(KEY);
     if (v === "overview" || v === "terminals") return v;
     if (v === "hidden" || v === "closed") return "hidden";
-    return "repos";
+    return v === "repos" || v === "open" ? "repos" : "overview";
   } catch {
-    return "repos";
+    return "overview";
   }
 }
 

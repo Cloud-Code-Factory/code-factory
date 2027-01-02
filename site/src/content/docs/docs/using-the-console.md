@@ -25,7 +25,7 @@ add takes its place among them. The config file keeps its own order, which is th
 Click the button of the view that's showing to hide the panel and give the desktop the whole width; click any
 button to bring it back. The **Overview** button shows an amber dot while a job or a Claude terminal needs you, and the
 **Terminals** button counts the running jobs and open terminals, so you can leave the panel on any view, or hidden,
-without missing anything. The panel opens on **Repos** the first time; after that the browser remembers which view was
+without missing anything. A browser new to the console opens the panel on **Overview**; after that it remembers which view was
 showing, or that the panel was hidden. You add and set up accounts in **Settings › Accounts** (the gear at the top right).
 
 ## The desktop's windows

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows } from "./test/views";
+import { jobRows, repoCard } from "./test/views";
 import { repo as repoOf } from "./test/builders";
 
 const repo: RepoState = repoOf("acme/widgets", {
@@ -26,7 +26,7 @@ function openLink() {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 describe("issue groups", () => {

@@ -4,6 +4,7 @@ import type { Account, Machine, RemoteStatus, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account as accountOf, remote as remoteOf, repo as repoOf } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // A remote device never names a folder on the Mac (ADR 0009): it isn't offered Add account, sees a repo's folder and an
 // account's config folder read-only, each with a line saying where they change, and adds a repo by its GitHub name alone,
@@ -40,7 +41,7 @@ describe("On a remote device", () => {
     const api = installFakeApi({ repos: [repo], accounts, remote: tablet });
     open();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(screen.queryByRole("button", { name: "Add repo" })).not.toBeInTheDocument();
     expect(screen.getByText(ADD_ELSEWHERE)).toBeInTheDocument();
     expect(api.calls.some((c) => c.path === "/api/github-repos")).toBe(false);
@@ -51,7 +52,7 @@ describe("On a remote device", () => {
     api.gitHubRepos = ["acme/gears"];
     open();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
+    await repoCard("acme/widgets");
     expect(screen.queryByText(ADD_ELSEWHERE)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
@@ -61,7 +62,7 @@ describe("On a remote device", () => {
     fireEvent.click(await within(dialog).findByRole("option", { name: "acme/gears" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     const add = api.calls.find((c) => c.path === "/api/repos");
     expect(add?.body).toMatchObject({ name: "acme/gears" });
     expect(add?.body).not.toHaveProperty("folder");
@@ -89,7 +90,7 @@ describe("On a remote device", () => {
     const api = installFakeApi({ repos: [{ ...repo, ...tools, machines: workers, autoRunsOn: ["my-workers", "mac"], neverUseWorkers: false }], accounts, remote: tablet });
     open();
     render(<App />);
-    fireEvent.click(within(await screen.findByRole("region", { name: "acme/widgets" })).getByRole("button", { name: "Settings for acme/widgets" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     fireEvent.click(within(form).getByRole("button", { name: /^Install commands/ }));
     fireEvent.click(within(form).getByRole("button", { name: "Command for just" }));
@@ -110,7 +111,7 @@ describe("On a remote device", () => {
     const api = installFakeApi({ repos: [repo], accounts, remote: tablet });
     open();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const folder = within(form).getByLabelText("Folder");
@@ -132,7 +133,7 @@ describe("On a remote device", () => {
     const api = installFakeApi({ repos: [{ ...repo, folder: "" }], accounts, remote: tablet });
     open();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const form = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
     const clone = within(form).getByLabelText("Clone");

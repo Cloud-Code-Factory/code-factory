@@ -7,7 +7,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { refusals } from "./test/refusals";
 import { screenWidth } from "./test/screen";
-import { needsYouChip, needsYouList } from "./test/views";
+import { needsYouChip, needsYouList, openNeedsYouList } from "./test/views";
 
 // The desktop's Needs you: a chip in the header whose place is kept while nothing waits, and the list it opens. That
 // nothing on the page moves as it comes and goes is a browser's to show; jsdom lays nothing out.
@@ -32,9 +32,9 @@ function open(route = "") {
   return render(<App />);
 }
 const widgets = repo("acme/widgets", { queue: [] });
-const readAgain = () => fireEvent.click(screen.getByRole("checkbox", { name: "Auto" }));
-const chip = () => screen.queryByRole("button", { name: /needs? you$/ });
-const list = () => screen.queryByRole("region", { name: "Needs you" });
+const readAgain = () => fireEvent.click(screen.getByRole("button", { name: /^(Pause all starting|Resume starting)$/ }));
+const chip = () => screen.queryByRole("button", { name: /^\d+ needs? you$/ });
+const list = openNeedsYouList;
 const win = (name: string) => screen.findByRole("article", { name });
 const reason = (w: HTMLElement) => within(w).queryByRole("note", { name: "Why it needs you" });
 const button = (w: HTMLElement, name: string | RegExp) => within(w).getByRole("button", { name });

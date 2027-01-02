@@ -155,7 +155,7 @@ describe("Up next in the side panel's Overview", () => {
 describe("the side panel's Overview with no repos", () => {
   it("points to Repos, and turns the panel there", async () => {
     open({ repos: [] });
-    const view = await showView("Overview");
+    const view = await screen.findByRole("region", { name: "Overview" }); // where a first visit opens
     expect(view).toHaveTextContent("No repos yet.");
     fireEvent.click(within(view).getByRole("button", { name: "Go to Repos" }));
     expect(screen.getByRole("region", { name: "Repos" })).toBeVisible();

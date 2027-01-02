@@ -5,7 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { resetTerminals, sizeTheDesk, sockets } from "./test/fakeTerminal";
-import { showView } from "./test/views";
+import { repoCard, showView } from "./test/views";
 import { job, repo, terminal } from "./test/builders";
 
 const widgets = repo("acme/widgets", { folder: "/repos/widgets" });
@@ -28,7 +28,7 @@ describe("blank terminals", () => {
     const api = installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
 
     await waitFor(() =>
@@ -47,7 +47,7 @@ describe("blank terminals", () => {
     const api = installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Open Claude in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "claude" } }),
@@ -87,7 +87,7 @@ describe("blank terminals", () => {
     api.terminalRefusal = refusals.terminalFolderMissing;
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(refusals.terminalFolderMissing.error);
     expect(await showView("Terminals")).toHaveTextContent("Nothing is running.");
@@ -126,7 +126,7 @@ describe("blank terminals on a worker", () => {
     const api = installFakeApi({ repos: [placed] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() =>
       expect(api.calls).toContainEqual({ method: "POST", path: "/api/terminal", token: FAKE_TOKEN, body: { repo: "acme/widgets", kind: "shell", worker: "mini" } }),
@@ -163,7 +163,7 @@ describe("blank terminals on a worker", () => {
     const api = installFakeApi({ repos: [full] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     const machine = within(panel).getByRole("combobox", { name: "By hand on" });
     const options = within(machine).getAllByRole("option");
     expect(options[2]).not.toBeDisabled();

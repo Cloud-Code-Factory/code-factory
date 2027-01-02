@@ -7,7 +7,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk, sockets, terms } from "./test/fakeTerminal";
 import { fakeResizeObserver } from "./test/resizeObserver";
 import { screenWidth } from "./test/screen";
-import { needsYouList } from "./test/views";
+import { needsYouList, repoCard } from "./test/views";
 
 // Spotlight: the window in front big, the others in a column on its right, arranged again as windows come and go and
 // as another comes to the front, until it's turned off.
@@ -462,7 +462,7 @@ describe("which window is big", () => {
     keep({ j4: beside, j3: { ...big, z: 2 } }, { spotlight: true, column: ["j4"] });
     open([ant, bee], [repo("acme/widgets")]);
     await places({ bee: big, ant: beside });
-    fireEvent.click(await screen.findByRole("button", { name: "Open a shell in acme/widgets" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(3));
     const opened = screen.getAllByRole("article").find((a) => !["ant", "bee"].includes(a.getAttribute("aria-label")!))!;
     await waitFor(() => expect(rectOf(opened)).toEqual(big));
@@ -486,7 +486,7 @@ describe("which window is big", () => {
     keep({ j4: beside, j3: { ...big, z: 2 } }, { spotlight: true, column: ["j4"] });
     open([ant, bee], [repo("acme/widgets", { queue: [{ kind: "spec", number: 7, title: "Seven" }] })]);
     await places({ bee: big, ant: beside });
-    fireEvent.click(await screen.findByRole("button", { name: /^Start .*7$/ }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: /^Start .*7$/ }));
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(3));
     const started = screen.getAllByRole("article").find((a) => !["ant", "bee"].includes(a.getAttribute("aria-label")!))!;
     await waitFor(() => expect(rectOf(started)).toEqual(big));
@@ -709,7 +709,7 @@ describe("more windows than fit", () => {
     keep({ ...arranged, j4: { ...arranged.j4, used: 8 }, j2: { ...arranged.j2, used: 9 } }, spotlit);
     open([ant, bee, cat], [repo("acme/widgets")]);
     await places({ bee: big });
-    fireEvent.click(await screen.findByRole("button", { name: "Open a shell in acme/widgets" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Open a shell in acme/widgets" }));
     await waitFor(() => expect(minimized()).toEqual(["ant"]));
     await places({ bee: upper, cat: lower });
   });

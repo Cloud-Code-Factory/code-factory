@@ -519,7 +519,7 @@ describe("the console on a phone: bottom tabs only", () => {
   const SIDE_KEY = "code-factory.side.v1";
   afterEach(() => window.localStorage.removeItem(SIDE_KEY));
 
-  for (const kept of ["terminals", "hidden"]) {
+  for (const kept of ["overview", "terminals", "hidden"]) {
     it(`shows the Repos view in the Repos tab, with no rail, though a wide screen kept "${kept}"`, async () => {
       window.localStorage.setItem(SIDE_KEY, kept);
       screenWidth(390);

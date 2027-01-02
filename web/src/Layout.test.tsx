@@ -4,6 +4,7 @@ import type { Account, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account as accountOf, repo as repoOf } from "./test/builders";
+import { repoCard, showView } from "./test/views";
 
 // The console's forms share one layout: a row per field, its label in the left column and its control in the
 // right, the form's actions in one row, and a destructive action in an area of its own.
@@ -38,7 +39,7 @@ describe("form layout", () => {
     installFakeApi({ repos: [repo], accounts });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Settings for acme/widgets" }));
     const dialog = screen.getByRole("dialog", { name: "Settings for acme/widgets" });
 
@@ -70,7 +71,7 @@ describe("form layout", () => {
     installFakeApi({ repos: [repo], accounts });
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Add repo" }));
+    fireEvent.click(within(await showView("Repos")).getByRole("button", { name: "Add repo" }));
     const dialog = screen.getByRole("dialog", { name: "Add repo" });
     const rows = [
       within(dialog).getByLabelText("GitHub name"),

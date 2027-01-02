@@ -7,6 +7,7 @@ import { forgetSections } from "./QueueSections";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
 import { job, remote as remoteOf, repo, state } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // A repo's open pull requests, in a section of its panel: each row links its pull request on GitHub and says who opened
 // it, whether it is a draft or a fork's, and how its checks and review stand. One a running job has opens its window.
@@ -28,10 +29,10 @@ function show() {
   return render(<App />);
 }
 
-const panel = () => screen.findByRole("region", { name: "acme/widgets" });
+const panel = () => repoCard("acme/widgets");
 
-async function openSection(n = prs.length) {
-  const p = await panel();
+async function openSection(n = prs.length, phone = false) {
+  const p = phone ? await screen.findByRole("region", { name: "acme/widgets" }) : await panel();
   fireEvent.click(within(p).getByRole("button", { name: `Open pull requests (${n})` }));
   return within(p).getByRole("list", { name: "Open pull requests" });
 }
@@ -135,7 +136,7 @@ describe("a repo's open pull requests", () => {
     installFakeApi({ repos: [widgets({ pullRequests: [{ ...prs[0]!, job: "j3" }] })], jobs: [j], remote: remoteOf({ level: "lan", remote: true, terminal: false }) });
     show();
     fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
-    const list = await openSection(1);
+    const list = await openSection(1, true);
     expect(list).toHaveTextContent(/#52\s*Add gears.*checks passing/);
     fireEvent.click(within(list).getByRole("button", { name: "Open its job #52" }));
     expect(await screen.findByRole("article", { name: j.name })).toBeInTheDocument();
