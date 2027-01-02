@@ -112,8 +112,8 @@ export function swallowSecondClick(e: ReactMouseEvent) {
 // useSettledClicks is the onClickCapture of a list whose rows have buttons, such as Merge and End job, and come and go. A
 // click just after the rows moved does nothing, nor does a double-click's second: another row's button may have come under
 // the pointer. The keyboard's clicks (detail 0) go to what has focus. rows is a string that changes as the rows move.
-// With list, the list's element, the rows have also moved when one is elsewhere on the screen than it was, whatever
-// moved it: a line more in a row above, or a banner over the whole page. Scrolling and resizing don't count.
+// With list, the list's element, the rows have also moved when one is elsewhere on the screen than it was, or
+// taller or shorter, whatever did it: a line more in a row, or a banner over the whole page. Scrolling and resizing don't count.
 export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | null>) {
   const last = useRef(rows);
   const lastPlaces = useRef<string | null>(null);
@@ -152,10 +152,16 @@ export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | nu
   };
 }
 
-// places is where each of a list's rows is on the screen, or null with no list, or while it is hidden. Only the rows that
-// can take a tap (.win-item) count, not Overview's Accounts and Machines lines: those move below the rows.
-const places = (list: HTMLElement | null | undefined): string | null =>
-  !list || list.closest("[hidden]") ? null : Array.from(list.querySelectorAll("li.win-item"), (li) => Math.round(li.getBoundingClientRect().top)).join();
+// places is where each of a list's rows starts and ends on the screen, or null with no list, or while it is hidden. Only
+// the rows that can take a tap (.win-item) count, not Overview's Accounts and Machines lines: those move below the rows.
+// Where a row ends says that the last one grew or shrank, moving its own buttons, as no row below it moves.
+const places = (list: HTMLElement | null | undefined): string | null => {
+  if (!list || list.closest("[hidden]")) return null;
+  return Array.from(list.querySelectorAll("li.win-item"), (li) => {
+    const { top, bottom } = li.getBoundingClientRect();
+    return `${Math.round(top)}-${Math.round(bottom)}`;
+  }).join();
+};
 
 // useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
 // edge, while on. Placed again on every render, as new content changes its width and the header's other items move the

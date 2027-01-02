@@ -24,7 +24,8 @@ const later = (ms: number) => {
   act(() => void vi.advanceTimersByTime(ms));
 };
 
-// Where the page is scrolled to, and where each row is: a line lower for each paragraph, button and row before it.
+// Where the page is scrolled to, and where each row is: a line lower for each paragraph, button and row before it,
+// and a line taller for each button in it.
 let scrollTop = 0;
 const scrollBy = (y: number) => {
   scrollTop += y;
@@ -70,7 +71,7 @@ beforeEach(() => {
   const real = Element.prototype.getBoundingClientRect;
   vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
     if (this.tagName !== "LI") return real.call(this);
-    return new DOMRect(0, 20 * Array.from(document.querySelectorAll("p, button, li")).indexOf(this) - scrollTop, 300, 20);
+    return new DOMRect(0, 20 * Array.from(document.querySelectorAll("p, button, li")).indexOf(this) - scrollTop, 300, 20 * (1 + this.querySelectorAll("button").length));
   });
 });
 afterEach(() => {
@@ -117,6 +118,16 @@ describe("a tap on a phone's Overview just after its rows moved", () => {
     api.state = { ...api.state, jobs: [first, second] };
     readAgain();
     await screen.findByRole("button", { name: `Merge ${first.name}` });
+    await settles(api, second);
+  });
+
+  it("does nothing when the only row grew, its Merge coming under the finger", async () => {
+    const api = open({ autoHeld: true, jobs: [{ ...second, canMerge: false }], needsYou: [waits(second)] });
+    await screen.findByRole("button", { name: /^Saved carts/ });
+    later(600);
+    api.state = { ...api.state, jobs: [second] };
+    readAgain();
+    await screen.findByRole("button", { name: `Merge ${second.name}` });
     await settles(api, second);
   });
 
