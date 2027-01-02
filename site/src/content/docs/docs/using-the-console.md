@@ -231,6 +231,11 @@ along the bottom has three tabs: **Overview**, **Repos** and **Windows**. The co
 window's link (a reload, a notification's tap), it opens on that window, with **Windows** behind it. The badge on
 **Overview** counts every job and Claude terminal waiting on you, and shows from every tab.
 
+The header above them takes two lines: the title, the [machines' figures](#resource-use) and the **Remote** chip, then when
+[all repos should finish](/docs/concepts/accounts-and-usage/#all-repos), **Paused** while starting is paused, and the Pause
+or Play, Guide and Settings icons. Code Factory's version isn't there as it is on a wider screen: it's at the bottom of
+**Settings**, on any screen.
+
 ### The Overview tab
 
 ![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)

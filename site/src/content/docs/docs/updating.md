@@ -65,7 +65,7 @@ brew update && brew upgrade --cask cloud-code-factory/tap/code-factory
 (A plain `brew upgrade` updates it too, along with everything else brew installed.)
 
 Then quit Code Factory from its menu bar menu (**Quit Code Factory**) and open it again, to run the new version. The menu
-bar menu and the console show the version you're running.
+bar menu and the console's **Settings** show the version you're running.
 
 ### Running jobs survive an update
 

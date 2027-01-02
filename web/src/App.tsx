@@ -441,6 +441,9 @@ export function App() {
   // The live terminal, and Sign in (ADR 0009), work on this device: until the state says so, they don't.
   const terminalAllowed = load.kind === "ok" && load.state.remote.terminal;
 
+  // Remote access, while it is on: on every screen, so it is always plain that the console is reachable.
+  const remoteChip = load.kind === "ok" && load.state.remote.level && <RemoteChip remote={load.state.remote} />;
+
   return (
     <ConsoleProvider value={actions}>
     <NamesFolders.Provider value={namesFolders}>
@@ -453,11 +456,13 @@ export function App() {
       <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
           {/* Three zones: the machine at the left, what waits on you in the middle, Auto's state and the buttons at the
-              right. A slow Mac and what Auto can't do go on lines of their own under them. */}
+              right. On a narrow screen the sides are a line each, with Remote at the end of the first and no version,
+              which Settings has too: so a phone's header takes two lines. A slow Mac and what Auto can't do go on lines of
+              their own under them. */}
           <div className="header-left">
             <div className="title">
               <h1>Code Factory</h1>
-              {load.kind === "ok" && load.state.version && (
+              {load.kind === "ok" && load.state.version && !narrow && (
                 <span className="version">{load.state.version}</span>
               )}
             </div>
@@ -468,6 +473,7 @@ export function App() {
                 workers={load.state.workerMachines}
               />
             )}
+            {narrow && remoteChip}
           </div>
           {/* What waits on you, wherever the desktop shows; its place is kept while nothing does. */}
           {load.kind === "ok" && configured && !guide && !narrow && (
@@ -484,10 +490,7 @@ export function App() {
             {load.kind === "ok" && configured && (
               <GlobalFinish estimate={load.state.estimate} />
             )}
-            {/* Remote access, while it is on: on every screen, so it is always plain that the console is reachable. */}
-            {load.kind === "ok" && load.state.remote.level && (
-              <RemoteChip remote={load.state.remote} />
-            )}
+            {!narrow && remoteChip}
             {/* The global Pause, the guide's ? and the Settings gear, side by side at the header's end. */}
             {(load.kind !== "ok" || configured) && (
               <div className="header-icons">
@@ -551,6 +554,7 @@ export function App() {
           accountEditing={accountEditing}
           onSignedIn={refresh}
           push={load.kind === "ok" && load.state.remote.push === true}
+          version={load.kind === "ok" ? load.state.version : undefined}
           level={load.kind === "ok" ? consoleLevel(load.state.remote) : undefined}
           mac={load.kind === "ok" && !load.state.remote.remote}
           cloudAvailable={load.kind === "ok" && load.state.remote.cloudAvailable}

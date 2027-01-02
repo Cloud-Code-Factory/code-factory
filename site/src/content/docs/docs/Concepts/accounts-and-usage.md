@@ -240,6 +240,8 @@ finish and the time left, such as `~11:17 PM (in 45m)`, with the date first when
 finish estimate of every repo with Auto on, and every repo with Auto off that has a typical job length. Click or tap it
 for the details, leaving out what doesn't apply:
 
+- The time left, on a [phone](/docs/using-the-console/#on-a-phone) when the finish isn't today: the chip there shows only
+  the date and time, such as `~Jan 2, 9:05 AM`.
 - The Auto rate, in issues/h: the rates of the repos with Auto on and work left added together, those of paused repos
   included.
 - How many repos have no Auto rate yet but have a finish, as their running jobs have all their work left.

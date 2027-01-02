@@ -5,6 +5,7 @@ import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { remote, repo, state } from "./test/builders";
 import { account } from "./test/builders";
+import { screenWidth } from "./test/screen";
 import { repoCard } from "./test/views";
 
 const work = account({
@@ -67,6 +68,17 @@ describe("Settings", () => {
     await act(() => new Promise((r) => setTimeout(r, 10)));
     expect(window.location.hash).toBe("#/settings/repos");
     expect(settings()).toBeInTheDocument();
+  });
+
+  it.each([1280, 390])("shows Code Factory's version whichever tab is open, %ipx wide", async (width) => {
+    screenWidth(width);
+    installFakeApi({ ...twoRepos, version: "v1.2.3" });
+    window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}&/settings`);
+    render(<App />);
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(await within(dialog).findByText("Code Factory v1.2.3")).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("tab", { name: "Repos" }));
+    expect(within(dialog).getByText("Code Factory v1.2.3")).toBeVisible();
   });
 
   it("shows the header's button as a gear named Settings, with no text", async () => {

@@ -150,6 +150,13 @@ describe("the console's layout", () => {
     expect(rule("header.top .slow-mac")).toMatchObject({ flex: "1 0 100%" });
   });
 
+  it("gives each of the header's sides a line of its own on a narrow screen, Remote and the icons at the right", () => {
+    const narrow = rulesIn("(max-width: 900px)");
+    expect(narrow.get("header.top .header-left, header.top .header-right")).toMatchObject({ flex: "1 0 100%", "min-width": "0", "flex-wrap": "wrap" });
+    expect(narrow.get("header.top .header-right:empty")).toMatchObject({ display: "none" });
+    expect(narrow.get("header.top .header-left > :is(.remote-chip, .remote-chip-wrap), header.top .header-icons")).toMatchObject({ "margin-left": "auto" });
+  });
+
   // The Guide link and the Settings gear share one box to sit side by side; the link has the button's square and look,
   // not a link's colour and underline.
   it("draws the header's Guide link as the Settings gear's pair", () => {

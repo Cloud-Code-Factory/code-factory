@@ -5,7 +5,8 @@ import { page } from "./token";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
 import { jobRows, repoCard } from "./test/views";
-import { repo as repoOf } from "./test/builders";
+import { remote, repo as repoOf } from "./test/builders";
+import { screenWidth } from "./test/screen";
 
 const widgets = repoOf("acme/widgets", {
   queue: [
@@ -46,6 +47,32 @@ describe("the page", () => {
     render(<App />);
     const header = screen.getByRole("banner");
     expect(await within(header).findByText("v1.2.3")).toBeInTheDocument();
+  });
+
+  // Each of the header's two sides is a line of its own on a narrow screen (console.css), its items in the order seen.
+  it.each([
+    [1280, ["Machines"], ["All repos", "Remote", "Pause", "Guide", "Settings"]],
+    [390, ["Machines", "Remote"], ["All repos", "Pause", "Guide", "Settings"]],
+  ])("groups the header's items at %ipx wide, with the version only in the wide layout", async (width, first, second) => {
+    screenWidth(width);
+    installFakeApi({
+      repos: [widgets],
+      version: "v1.2.3",
+      machine: { cpuPercent: 10, memoryUsedBytes: 7, memoryTotalBytes: 10, pressure: "normal" },
+      workerMachines: [{ worker: "mini", sampled: "2027-01-02T00:00:00Z" }],
+      remote: remote({ level: "LAN" }),
+      estimate: { rate: 1, finish: new Date().toISOString(), noRate: 0, pausedRunning: 0, paused: 0, autoOff: 0, notEstimated: 0 },
+    });
+    openLink();
+    render(<App />);
+    const header = screen.getByRole("banner");
+    await within(header).findByRole("button", { name: /^Remote access/ });
+    const names = (side: string) =>
+      [...header.querySelectorAll(`${side} :is(button, a)`)].map((b) => b.getAttribute("aria-label") ?? b.textContent);
+    const starts = (words: string[]) => words.map((w) => expect.stringMatching(new RegExp(`^${w}`)));
+    expect(names(".header-left")).toEqual(starts(first));
+    expect(names(".header-right")).toEqual(starts(second));
+    expect(within(header).queryAllByText("v1.2.3")).toHaveLength(width > 900 ? 1 : 0);
   });
 
   it("takes the token out of the address and keeps it for the next visit", async () => {
