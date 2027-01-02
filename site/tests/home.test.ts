@@ -152,7 +152,7 @@ describe("Home's structured data", () => {
   });
 
   it("has no rating or review, as there are none", () => {
-    expect(JSON.stringify(blocks)).not.toMatch(/"\w*(rating|review)\w*":/i);
+    expect(JSON.stringify(blocks)).not.toMatch(/"(rating|review|\w*(Rating|Review))\w*"/); // not operatingSystem
   });
 
   it("is on no other page", () => {
