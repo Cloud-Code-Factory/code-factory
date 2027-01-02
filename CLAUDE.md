@@ -54,6 +54,6 @@ The public site's pages (Home, the product page at `/`, whose words are in `site
 - **Pricing**: what is free, and what Code Factory Cloud costs (ADR 0023). It is the one home for prices: no other page states one, only links to it.
 - Home, when something it says stops being true.
 
-Revise what the page says rather than only adding to it: rewrite or cut what the change makes wrong, repeated or needless. Each fact has one home, and other pages link to it. A new page goes in the sidebar (`site/src/site-settings.mjs`) and in this list; a heading that moves or is renamed gets an entry in `site/src/moved-sections.ts`.
+Revise what the page says rather than only adding to it: rewrite or cut what the change makes wrong, repeated or needless. Each fact has one home, and other pages link to it. A new page goes in the sidebar (`site/src/site-settings.mjs`) and in this list, and has a search title (`searchTitle` in its frontmatter, without which the build fails): its task or subject, naming Code Factory once, in about 60 characters; a heading that moves or is renamed gets an entry in `site/src/moved-sections.ts`.
 
 Internal refactors, tests, CI and developer tooling change nothing users see and leave the site alone. The live site is deployed with each release, not on merge (ADR 0004). The **Release notes** page is left alone too: the `release-notes` skill writes each version's file (`site/src/content/release-notes/`) before its tag. When the console's look changes, run `make site-shots` and commit the new screenshots. The Claude review checks this rule.

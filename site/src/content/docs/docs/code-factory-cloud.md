@@ -1,5 +1,6 @@
 ---
 title: Code Factory Cloud
+searchTitle: "Code Factory Cloud: the Relay level and cloud workers"
 description: What Code Factory Cloud adds, the Relay level and cloud workers, with signing in, billing and the GitHub App.
 ---
 

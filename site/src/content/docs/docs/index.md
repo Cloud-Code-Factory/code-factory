@@ -1,5 +1,6 @@
 ---
 title: Overview
+searchTitle: "Code Factory docs: the main ideas and where to start"
 description: What Code Factory does, its main ideas (the queue, jobs, sessions, the merge gate and workers) in a sentence each, and where to find each task in these docs.
 ---
 

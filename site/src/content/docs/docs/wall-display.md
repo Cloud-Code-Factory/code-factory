@@ -1,5 +1,6 @@
 ---
 title: Wall display
+searchTitle: Show Code Factory on a wall display, a TV or a Raspberry Pi
 description: Show what Code Factory is doing on a screen that's always on, such as a Raspberry Pi's, a monitor or a TV, with a link that opens nothing else.
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: Using the console
-description: The console's side panel, windows, images, copying text and Open in Claude, installing it like an app, what it shows when Code Factory isn't running, and using it on a phone, with push notifications.
+searchTitle: Use the Code Factory console on a computer or a phone
+description: "Find your way around the console: its side panel and windows, images, copying text, installing it like an app, and using it on a phone, with notifications."
 ---
 
 The **console** is the page where you watch your jobs and answer them. This page covers its [side panel](#the-side-panel)

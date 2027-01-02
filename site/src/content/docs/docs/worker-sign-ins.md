@@ -1,5 +1,6 @@
 ---
 title: Worker sign-ins and security
+searchTitle: "Code Factory worker security: GitHub and Claude sign-ins"
 description: A worker's GitHub and Claude sign-ins, how to limit what they can reach with a fine-grained token, and what anyone who gets into the worker could use.
 ---
 

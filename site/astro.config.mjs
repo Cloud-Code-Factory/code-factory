@@ -24,6 +24,8 @@ export default defineConfig({
       plugins: [starlightLinksValidator({ exclude: ["/pricing/"] })],
       sidebar,
       head,
+      // Each docs page's search title, in place of its title and the site's.
+      routeMiddleware: "./src/search-title.ts",
       customCss: ["./src/styles/docs.css"],
     }),
   ],
