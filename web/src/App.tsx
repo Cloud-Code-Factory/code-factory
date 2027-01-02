@@ -36,7 +36,7 @@ import { CloningRepos, cloningIn } from "./cloning";
 import { ConsoleProvider, useConsoleState } from "./consoleState";
 import { RepoPanel } from "./RepoPanel";
 import { RefreshButton } from "./Refresh";
-import { SidePanel } from "./SidePanel";
+import { loadState, SidePanel, type SideState } from "./SidePanel";
 import { CanChooseFolder, NamesFolders } from "./FolderField";
 import { AddRepo } from "./Repos";
 import { ConfigProblem, SetupWizard } from "./Setup";
@@ -64,6 +64,7 @@ import {
 } from "./hash";
 import { Guide } from "./Guide";
 import { Overview } from "./overview/Overview";
+import { PanelOverview } from "./overview/PanelOverview";
 import { HeaderCovered } from "./popover";
 import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
@@ -93,6 +94,8 @@ export function App() {
   // page loads at a window's route: that window is full screen with the Windows list behind it, for Back to land on.
   const narrow = useNarrow();
   const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "overview"));
+  // What the desktop's side panel shows: kept in this browser by the panel.
+  const [side, setSide] = useState<SideState>(loadState);
   const { load, problem, actions } = useConsoleState();
   const { act, submit, setProblem, refresh } = actions;
   // The installed app's splash screen (splash.ts) is in the page from before this script ran, over everything but a
@@ -275,12 +278,12 @@ export function App() {
     setTab(from);
     goFull(key, from);
   };
-  // A repo a phone's Overview was tapped for: the Repos tab opens its card, and scrolls it to just under the header,
-  // which stays at the top of the page, over it.
+  // A repo Overview was clicked for: Repos opens its card, and scrolls it into view. On a phone the page scrolls, so the
+  // card stops just under the header, which stays at the top, over it; on the desktop the side panel scrolls.
   const [revealing, setRevealing] = useState<string | null>(null);
   const reveal = (card: HTMLElement) => {
     setRevealing(null);
-    card.style.scrollMarginTop = `${(document.querySelector<HTMLElement>("header.top")?.offsetHeight ?? 0) + 8}px`;
+    card.style.scrollMarginTop = narrow ? `${(document.querySelector<HTMLElement>("header.top")?.offsetHeight ?? 0) + 8}px` : "";
     card.scrollIntoView?.({ block: "start" });
   };
   // On a phone Needs you folds into the Windows list: a job or terminal waiting on you whose window isn't on the desktop (its
@@ -349,7 +352,7 @@ export function App() {
   useEffect(() => {
     if (focusGone) setFocusReq(null);
   }, [focusGone]);
-  // show is Show window, in Needs you and in the Terminals view: the job's window, in front, with the keyboard. A
+  // show is Show window, in Needs you, in the Terminals view and on the desktop's Overview: the job's window, in front, with the keyboard. A
   // window closed because its terminal ended while the job is still running comes back, connecting anew. On a phone
   // it opens full screen, the tab it was opened from or the Windows list behind it, and the keyboard waits for a tap on the terminal (the on-screen
   // keyboard would cover half of it).
@@ -377,7 +380,7 @@ export function App() {
     act(() => startJob(repo, it, { worker, anyway }), (j) => {
       if (layoutRef.current.spotlight && !narrow) raise(j.id, false);
     });
-  // resumed shows the window of a job just resumed from the Terminals view as a start's is shown: in front, the keyboard
+  // resumed shows the window of a job just resumed from the side panel as a start's is shown: in front, the keyboard
   // staying where it was. It may have been minimized as it ended.
   const resumed = (j: Job) => raise(j.id, false);
   const auto = (repo: string, on: boolean) => act(() => setAuto(repo, on));
@@ -623,6 +626,20 @@ export function App() {
                 value={load.state.canChooseFolder}
               >
                 <SidePanel
+                  state={side}
+                  onState={setSide}
+                  overview={
+                    <PanelOverview
+                      state={load.state}
+                      onOpen={showKey}
+                      onResumed={resumed}
+                      onRepos={() => setSide("repos")}
+                      onRepo={(repo) => {
+                        setRevealing(repo);
+                        setSide("repos");
+                      }}
+                    />
+                  }
                   hidden={narrow && (tab !== "repos" || phoneFull)}
                   phone={narrow}
                   running={

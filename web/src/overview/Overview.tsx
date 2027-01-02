@@ -1,4 +1,4 @@
-import type { State } from "../api";
+import type { Job, State } from "../api";
 import { ALL_QUIET } from "../sharedWords";
 import { AccountsSection } from "./AccountsSection";
 import { FailedSection } from "./FailedSection";
@@ -7,18 +7,19 @@ import { NeedsYouSection } from "./NeedsYouSection";
 import { RunningSection } from "./RunningSection";
 import { UpNextSection } from "./UpNextSection";
 
-// A phone's Overview tab: the state of the work, from the state the page already polls, laid out to scroll, with every
-// row shown. Each section is a component of its own, in a file of its own, that shows nothing when it has nothing to
+// Overview, a phone's first tab and the first view of the desktop's side panel: the state of the work, from the state the
+// page already polls, laid out to scroll, with every row shown. The two differ in what their actions do. Each section is a component of its own, in a file of its own, that shows nothing when it has nothing to
 // list. The wall display (display/WallDisplay.tsx) says much the same to a screen across the room: the two share words
 // (sharedWords.ts, statusWords.ts), not components or styles.
 export interface OverviewActions {
-  onOpen: (key: string) => void; // opens the window of that key full screen, with Overview behind it
-  onRepos: () => void; // goes to the Repos tab
-  onRepo: (repo: string) => void; // goes to that repo's card in the Repos tab, open
+  onOpen: (key: string) => void; // opens the window of that key: full screen with Overview behind it on a phone, in front on the desktop
+  onRepos: () => void; // goes to Repos, the tab or the view
+  onRepo: (repo: string) => void; // goes to that repo's card in Repos, open
+  onResumed?: (job: Job) => void; // Resume was clicked on the job here, and it is working again; a phone opens nothing
 }
 
 export function Overview({ state, ...actions }: { state: State } & OverviewActions) {
-  const now = Date.parse(state.answeredAt); // the Mac's clock, not the phone's; each poll moves it on
+  const now = Date.parse(state.answeredAt); // the Mac's clock, not this device's; each poll moves it on
   // A job that waits on you is in Needs you alone, so none shows twice.
   const others = state.jobs.filter((j) => !state.needsYou.some((n) => n.job === j.id));
   const running = others.filter((j) => j.live);
@@ -30,7 +31,7 @@ export function Overview({ state, ...actions }: { state: State } & OverviewActio
       {nothingListed && <p className="overview-quiet">{ALL_QUIET}</p>}
       <NeedsYouSection state={state} now={now} {...actions} />
       <RunningSection jobs={running} now={now} {...actions} />
-      <FailedSection jobs={failed} />
+      <FailedSection jobs={failed} onResumed={actions.onResumed} />
       <UpNextSection state={state} onRepo={actions.onRepo} />
       <AccountsSection accounts={state.accounts} />
       <MachinesSection state={state} />

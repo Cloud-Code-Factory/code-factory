@@ -38,10 +38,10 @@ You don't install it on a [worker](/docs/workers/): Code Factory
 
 ## Add a repo
 
-Click **Add repo** in the console, under the repo cards or in **Settings › Repos**, and pick the repo under
-**GitHub name**. The list has the repos `gh`'s sign-in on the Mac can push to: your own, your organizations' and those you
-collaborate on, the last pushed to first. Type to search it. Archived repos are left out, and those you've added are
-marked.
+Click **Add repo** in the console, under the repo cards in the side panel's [**Repos**
+view](/docs/using-the-console/#the-side-panel) or in **Settings › Repos**, and pick the repo under **GitHub name**. The
+list has the repos `gh`'s sign-in on the Mac can push to: your own, your organizations' and those you collaborate on,
+the last pushed to first. Type to search it. Archived repos are left out, and those you've added are marked.
 
 You can also type any repo's `owner/name`, or paste a link to it or its HTTPS or SSH clone address. That works while the
 list loads too, or when it can't be read; the console then shows what `gh` said.
@@ -164,5 +164,5 @@ write the brief yourself in a comment; without one, the session
 
 ## Next
 
-With something in the queue, click **Start** on it, or turn on **Auto**. [The queue](/docs/concepts/queue/) says what
-runs first, and [Jobs and sessions](/docs/concepts/jobs/) what happens then.
+With something in the repo's queue, on its card in **Repos**, click **Start** on it, or turn on **Auto**. [The
+queue](/docs/concepts/queue/) says what runs first, and [Jobs and sessions](/docs/concepts/jobs/) what happens then.

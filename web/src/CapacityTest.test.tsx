@@ -6,6 +6,7 @@ import { followPoll } from "./follow";
 import { repo, state, worker, workers } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
+import { showView } from "./test/views";
 
 const GB = 1024 ** 3;
 const readiness = { status: "ready", os: "linux", arch: "amd64", cpus: 8, memory: 16 * GB, checked: "2026-12-18T12:00:00Z" } as const;
@@ -286,7 +287,8 @@ describe("Test capacity on the Mac", () => {
     window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
     render(<App />);
     expect(await screen.findByText(/^The Mac is running a capacity test: no job or terminal starts on it until that ends/)).toBeVisible();
-    expect(await screen.findByRole("option", { name: `The Mac: ${why}` })).toBeDisabled();
+    await showView("Repos");
+    expect(screen.getByRole("option", { name: `The Mac: ${why}` })).toBeDisabled();
     expect(screen.getByRole("option", { name: "box" })).toBeEnabled();
   });
 });

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { HeldIssue, QueueItem, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRow, showView } from "./test/views";
+import { jobRow, repoCard, showView } from "./test/views";
 import { repo as repoOf } from "./test/builders";
 
 // A big repo: the queue shows its head until Show all, Queue, Held out and Skipped are collapsible sections that
@@ -31,7 +31,7 @@ function show() {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 function rows(p: HTMLElement, name: string) {

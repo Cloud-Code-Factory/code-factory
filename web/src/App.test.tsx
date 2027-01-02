@@ -4,7 +4,7 @@ import { App } from "./App";
 import { page } from "./token";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { refusals } from "./test/refusals";
-import { jobRows } from "./test/views";
+import { jobRows, repoCard } from "./test/views";
 import { repo as repoOf } from "./test/builders";
 
 const widgets = repoOf("acme/widgets", {
@@ -24,7 +24,7 @@ describe("the page", () => {
     openLink();
     render(<App />);
 
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     const items = Array.from(panel.querySelectorAll("li")).map((li) => li.textContent);
     expect(items).toEqual(["#3Spec: olderStartSkip", "#7Spec: newerStartSkip"]);
     expect(screen.getByRole("region", { name: "acme/empty" })).toHaveTextContent("Nothing ready");
@@ -94,7 +94,7 @@ describe("the page", () => {
     installFakeApi({ repos: [repoOf("acme/gone", { queue: [], error: "gh api repos/acme/gone/issues: Could not resolve" })] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/gone" });
+    const panel = await repoCard("acme/gone");
     expect(panel).toHaveTextContent("gh api repos/acme/gone/issues: Could not resolve");
     expect(panel).not.toHaveTextContent("Nothing ready");
   });
@@ -120,7 +120,7 @@ describe("starting a job", () => {
     const api = installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Start #3" }));
 
     const row = (await jobRows())[0]!;
@@ -162,7 +162,7 @@ describe("starting a job", () => {
     };
     openLink();
     render(<App />);
-    const panel = await screen.findByRole("region", { name: "acme/widgets" });
+    const panel = await repoCard("acme/widgets");
     fireEvent.click(within(panel).getByRole("button", { name: "Start #3" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(refusals.startSignedOut.error);

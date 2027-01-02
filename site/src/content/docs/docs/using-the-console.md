@@ -9,19 +9,24 @@ and windows, [installing it](#installing-the-console) like an app, what it shows
 
 ## The side panel
 
-The side panel, beside the desktop, has a rail of two buttons at its left edge:
+The side panel, beside the desktop, has a rail of three buttons at its left edge:
 
+- **Overview** shows the state of all the work in one place: what needs you, what is running, what failed and what is up
+  next, then your accounts and machines. It has the same sections as [on a phone](#the-overview-tab). Click what waits or
+  runs to bring its window to the front, ready to type in; the panel stays on **Overview**. Click an item in **Up next** to
+  go to its repo's card in **Repos**, where **Start** is.
 - **Repos** shows each repo's card, with its queue, Auto, settings, and **Shell** and **Claude** terminals, then **Add repo**.
 - **Terminals** shows everything running in Code Factory's tmux session, grouped by repo: each repo's jobs, then its
   [terminals](/docs/concepts/terminals/). **Clear finished** is at the top while a job has finished, and **[Other windows](/docs/concepts/terminals/#other-windows)** at the bottom.
 
-Both list repos alphabetically by `owner/name`, ignoring letter case, as Settings does; a repo you add takes its place
-among them. The config file keeps its own order, which is the order Auto fills repos in.
+**Repos** and **Terminals** list repos alphabetically by `owner/name`, ignoring letter case, as Settings does; a repo you
+add takes its place among them. The config file keeps its own order, which is the order Auto fills repos in.
 
-Click the button of the view that's showing to hide the panel and give the desktop the whole width; click either
-button to bring it back. The **Terminals** button counts the running jobs and open terminals, and shows an amber dot
-while a job or a Claude terminal needs you, so you can leave the panel on **Repos**, or hidden, without missing
-anything. The browser remembers which view was showing. Accounts are in **Settings › Accounts** (the gear at the top right).
+Click the button of the view that's showing to hide the panel and give the desktop the whole width; click any
+button to bring it back. The **Overview** button shows an amber dot while a job or a Claude terminal needs you, and the
+**Terminals** button counts the running jobs and open terminals, so you can leave the panel on any view, or hidden,
+without missing anything. A browser new to the console opens the panel on **Overview**; after that it remembers which view was
+showing, or that the panel was hidden. You add and set up accounts in **Settings › Accounts** (the gear at the top right).
 
 ## The desktop's windows
 
@@ -140,7 +145,7 @@ looks it up on the worker.
 The console's header shows this Mac's CPU (over all its cores), the memory in use of the total, and the memory pressure,
 such as `CPU 34%  21 GB / 32 GB  pressure normal`. With workers, it shows a [Machines chip](/docs/where-jobs-run/#the-machines-chip) instead,
 which opens to every machine's figures. On a phone, the header's figures condense to a chip of CPU
-and memory percent, such as `34% · 67%`, that opens to the full figures, and
+and memory percent, such as `34% · 67%`, that opens to the full figures.
 [Overview](#the-overview-tab) lists each machine's. The figures turn amber when memory pressure
 rises or the CPU stays near full, and red at critical memory pressure. At critical pressure Auto also holds back by
 itself on that machine (a [memory pause](/docs/concepts/jobs/#why-isnt-anything-starting)). Each running job and each
@@ -229,8 +234,8 @@ window's link (a reload, a notification's tap), it opens on that window, with **
 
 ![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
 
-**Overview** is one page to scroll, with every row shown. It names work by the title of its spec, issue or pull request,
-and leaves out a section with nothing in it. From top to bottom:
+**Overview** is one page to scroll, with every row shown, and the same as the side panel's view on the desktop. It names
+work by the title of its spec, issue or pull request, and leaves out a section with nothing in it. From top to bottom:
 
 - **Needs you**: every job and Claude terminal waiting on you, the longest waiting first, with why and for how long. Tap
   one to open its window. **Merge**, and **Close** and **End job** for a job with [nothing to build](/docs/concepts/jobs/#nothing-to-build),
@@ -252,8 +257,7 @@ and leaves out a section with nothing in it. From top to bottom:
   [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap) also has its usage this month.
 
 With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
-points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**. The desktop has no
-**Overview**.
+points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**.
 
 ### Repos and Windows
 

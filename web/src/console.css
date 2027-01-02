@@ -1411,14 +1411,14 @@ section[aria-labelledby="accounts"] li {
 .side[data-open="false"] {
   width: min-content;
   contain: none; /* hidden, it's only its rail, as wide as that */
-  overflow: visible; /* nothing to scroll, and the Terminals button's count and dot stick out past the rail's edge */
+  overflow: visible; /* nothing to scroll, and the buttons' count and dot stick out past the rail's edge */
 }
-/* The rail: a narrow strip of icon buttons at the panel's outer edge, Repos and Terminals. It stays put while
+/* The rail: a narrow strip of icon buttons at the panel's outer edge, Overview, Repos and Terminals. It stays put while
    the view beside it scrolls. The pressed one is the view showing. */
 .side-rail {
   position: sticky;
   top: 0;
-  padding: 0.3em 0.4em 0 0; /* room for the Terminals button's dot and count at its corners */
+  padding: 0.3em 0.4em 0 0; /* room for the buttons' dot and count at their corners */
   display: flex;
   flex: 0 0 auto;
   flex-direction: column;
@@ -1439,7 +1439,7 @@ section[aria-labelledby="accounts"] li {
   border-color: var(--accent);
   box-shadow: inset 3px 0 0 var(--accent);
 }
-/* the Terminals button's count of what's running, and its needs-you dot, at its corners */
+/* the Terminals button's count of what's running, and the Overview button's needs-you dot, at their corners */
 .rail-count {
   position: absolute;
   right: -0.4em;
@@ -1869,7 +1869,7 @@ body:has(.win-full) main {
 .win-list-empty p {
   margin: 0 0 var(--s2);
 }
-/* A phone's Overview: its sections one under the other, their rows drawn as the Windows list's (overview/). */
+/* Overview, a phone's tab and the side panel's view: its sections one under the other, their rows drawn as the Windows list's (overview/). */
 .overview {
   display: flex;
   flex-direction: column;
@@ -1913,6 +1913,10 @@ body:has(.win-full) main {
 .overview .win-item > button.win-row:focus-visible::after {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
+}
+/* In the side panel, where there is a mouse: the row under it is marked over the whole card. A phone's has no hover. */
+.side .overview .win-item:has(> button.win-row:hover) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 .overview-quiet {
   margin: 0;

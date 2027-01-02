@@ -5,6 +5,7 @@ import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { account, remote, repo } from "./test/builders";
 import { clickFinish, typeName } from "./test/wizard";
+import { repoCard } from "./test/views";
 
 const accounts: Account[] = [
   account({ checked: false, loggedIn: false }),
@@ -53,12 +54,24 @@ describe("The getting-started guide", () => {
     await clickFinish(wizard);
 
     await guide();
-    expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Side panel" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to the console" }));
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
     expect(api.calls).toContainEqual({ method: "POST", path: "/api/guide/seen", token: FAKE_TOKEN, body: {} });
     expect(api.state.guideSeen).toBe(true);
+  });
+
+  it("leads a new operator with no repos to Overview, whose button turns the panel to Repos", async () => {
+    installFakeApi({ repos: [], accounts: accounts.slice(0, 1), guideSeen: false });
+    openLink();
+    render(<App />);
+    fireEvent.click(within(await guide()).getByRole("button", { name: "Go to the console" }));
+    const overview = await screen.findByRole("region", { name: "Overview" });
+    expect(overview).toHaveTextContent("No repos yet.");
+    fireEvent.click(within(overview).getByRole("button", { name: "Go to Repos" }));
+    expect(screen.queryByRole("region", { name: "Overview" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Repos" })).getByRole("button", { name: "Add repo" })).toBeVisible();
   });
 
   it("offers a test of the Mac, marked optional and never as left undone, which opens the Mac's details", async () => {
@@ -96,7 +109,7 @@ describe("The getting-started guide", () => {
     installFakeApi({ repos: [gears], accounts, guideSeen: true });
     openLink();
     render(<App />);
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Getting started" })).not.toBeInTheDocument();
   });
 
@@ -104,7 +117,7 @@ describe("The getting-started guide", () => {
     installFakeApi({ repos: [gears], accounts, guideSeen: true });
     openLink();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
 
     const header = within(screen.getByRole("banner"));
     const link = header.getByRole("link", { name: "Guide" });
@@ -128,15 +141,15 @@ describe("The getting-started guide", () => {
     installFakeApi({ repos: [gears], accounts, guideSeen: true });
     openLink();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/gears" });
+    await repoCard("acme/gears");
     const link = within(screen.getByRole("banner")).getByRole("link", { name: "Guide" });
     expect(link).not.toHaveAttribute("aria-current");
     fireEvent.click(link);
     await guide();
     expect(link).toHaveAttribute("aria-current", "page");
-    expect(screen.queryByRole("region", { name: "acme/gears" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Side panel" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Go to the console" }));
-    expect(await screen.findByRole("region", { name: "acme/gears" })).toBeInTheDocument();
+    expect(await repoCard("acme/gears")).toBeInTheDocument();
     expect(link).not.toHaveAttribute("aria-current");
   });
 

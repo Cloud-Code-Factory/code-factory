@@ -1,10 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type BlankTerminal, type Job, type NeedsYou, pullUrl } from "./api";
 import { ConsoleProvider, reportingTo, useConsole } from "./consoleState";
 import { IssueLinks } from "./IssueLink";
 import { MergeButton, PullRequestAnchor } from "./Merge";
 import { NothingToBuildButtons } from "./NothingToBuild";
-import { DOUBLE_CLICK_MS, swallowSecondClick, useChipPopover, useKeptOnScreen } from "./popover";
+import { swallowSecondClick, useChipPopover, useKeptOnScreen, useSettledClicks } from "./popover";
 
 // waitKey is the key of the window of what waits on you: a job's id, or a blank terminal's key (Terminals.tsx's blankKey).
 export const waitKey = (n: NeedsYou): string => (n.terminal ? `term:${n.terminal}` : (n.job ?? ""));
@@ -63,15 +63,8 @@ export function NeedsYouChip({
     setProblem(msg);
   };
 
-  // When the rows last moved: an entry came or went, or a refusal did above them.
-  const rows = [refused ?? "", ...items.map(waitKey)].join("\n");
-  const lastRows = useRef(rows);
-  const movedAt = useRef(-Infinity);
-  useLayoutEffect(() => {
-    if (lastRows.current === rows) return;
-    lastRows.current = rows;
-    movedAt.current = performance.now();
-  }, [rows]);
+  // The rows move as an entry comes or goes, or a refusal does above them.
+  const settledClicks = useSettledClicks([refused ?? "", ...items.map(waitKey)].join("\n"));
 
   return (
     <div className="needs-wrap" ref={wrap} style={none ? { visibility: "hidden" } : undefined}>
@@ -91,14 +84,7 @@ export function NeedsYouChip({
           role="region"
           aria-label="Needs you"
           style={open ? undefined : { display: "none" }}
-          // A click just after the rows moved does nothing, nor does a double-click's second: another row's Merge or End
-          // job may have come under the pointer. The keyboard's clicks (detail 0) go to what has focus.
-          onClickCapture={(e) => {
-            const moved = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
-            if (e.detail === 0 || (e.detail === 1 && !moved)) return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
+          onClickCapture={settledClicks}
         >
           {refused && <p role="alert">{refused}</p>}
           <ConsoleProvider value={reportingTo(page, report)}>

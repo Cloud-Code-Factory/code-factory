@@ -1,10 +1,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
-import { needsYouList, showView } from "./test/views";
+import { needsYouList, repoCard, showView } from "./test/views";
 import { job, remote as remoteOf, repo as repoOf } from "./test/builders";
 import { terminal } from "./test/builders";
 
@@ -23,7 +23,7 @@ function rail() {
   return screen.findByRole("navigation", { name: "Side panel views" });
 }
 
-async function railButton(name: "Repos" | "Terminals") {
+async function railButton(name: "Overview" | "Repos" | "Terminals") {
   return within(await rail()).getByRole("button", { name });
 }
 
@@ -33,16 +33,20 @@ beforeEach(() => {
 });
 
 describe("the side panel's rail", () => {
-  it("has no « / » toggle, and opens on Repos on a first visit: the repo cards and Add repo, no Accounts, no Jobs card", async () => {
+  it("has no « / » toggle, and opens on Overview on a first visit; Repos has the repo cards and Add repo, no Accounts, no Jobs card", async () => {
     installFakeApi({ repos: [widgets], jobs: [waiting] });
     openLink();
     render(<App />);
     const side = await screen.findByRole("complementary", { name: "Side panel" });
     expect(within(side).queryByRole("button", { name: /side panel/ })).not.toBeInTheDocument();
     expect(side).not.toHaveTextContent("«");
-    expect(await railButton("Repos")).toHaveAttribute("aria-pressed", "true");
+    expect(await railButton("Overview")).toHaveAttribute("aria-pressed", "true");
+    expect(await railButton("Repos")).toHaveAttribute("aria-pressed", "false");
     expect(await railButton("Terminals")).toHaveAttribute("aria-pressed", "false");
-    const repos = within(side).getByRole("region", { name: "Repos" });
+    expect(within(side).getByRole("region", { name: "Overview" })).toBeVisible();
+    expect(within(side).queryByRole("region", { name: "Repos" })).not.toBeInTheDocument();
+    const repos = await showView("Repos");
+    expect(within(side).queryByRole("region", { name: "Overview" })).not.toBeInTheDocument();
     expect(within(repos).getByRole("region", { name: "acme/widgets" })).toBeInTheDocument();
     expect(within(repos).getByRole("button", { name: "Add repo" })).toBeInTheDocument();
     expect(within(side).queryByRole("region", { name: "Accounts" })).not.toBeInTheDocument();
@@ -51,18 +55,19 @@ describe("the side panel's rail", () => {
     expect(within(side).queryByRole("region", { name: "Desktop" })).not.toBeInTheDocument();
   });
 
-  it("gives each rail button an icon and a tooltip", async () => {
+  it("has Overview, Repos and Terminals, in that order, each with an icon and a tooltip", async () => {
     installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    for (const name of ["Repos", "Terminals"] as const) {
-      const b = await railButton(name);
-      expect(b.querySelector("svg")).not.toBeNull();
-      expect(b).toHaveAttribute("title");
-    }
+    const buttons = within(await rail()).getAllByRole("button");
+    expect(buttons.map((b) => b.getAttribute("aria-label"))).toEqual(["Overview", "Repos", "Terminals"]);
+    expect(buttons.map((b) => b.title)).toEqual(["Hide Overview", "Repos", "Terminals"]);
+    for (const b of buttons) expect(b.querySelector("svg")).not.toBeNull();
+    fireEvent.click(buttons[1]!);
+    expect(buttons.map((b) => b.title)).toEqual(["Overview", "Hide Repos", "Terminals"]);
   });
 
-  it("switches views, hides the panel on the active button, and opens it again on either", async () => {
+  it("switches views, hides the panel on the active button, and opens it again on any", async () => {
     installFakeApi({ repos: [widgets], jobs: [waiting], needsYou: [{ job: "b", name: "widgets-spec-4", repo: "acme/widgets", why: "Claude needs your permission to use Bash" }] });
     openLink();
     render(<App />);
@@ -84,6 +89,14 @@ describe("the side panel's rail", () => {
     fireEvent.click(await railButton("Repos"));
     expect(side).toHaveAttribute("data-open", "true");
     expect(within(side).getByRole("region", { name: "Repos" })).toBeVisible();
+
+    fireEvent.click(await railButton("Overview"));
+    expect(within(side).getByRole("region", { name: "Overview" })).toBeVisible();
+    expect(within(side).queryByRole("region", { name: "Repos" })).not.toBeInTheDocument();
+    fireEvent.click(await railButton("Overview"));
+    expect(side).toHaveAttribute("data-open", "false");
+    expect(within(side).queryByRole("region", { name: "Overview" })).not.toBeInTheDocument();
+    expect(await railButton("Overview")).toHaveAttribute("aria-pressed", "false");
   });
 
   it("keeps a hidden view's content mounted, so a half-filled form survives", async () => {
@@ -91,13 +104,17 @@ describe("the side panel's rail", () => {
     openLink();
     render(<App />);
     const repos = await showView("Repos");
-    fireEvent.click(await railButton("Terminals"));
-    expect(repos).toBeInTheDocument();
+    fireEvent.click(within(repos).getByRole("button", { name: "Add repo" }));
+    const field = within(screen.getByRole("dialog", { name: "Add repo" })).getAllByRole("spinbutton")[0]!;
+    fireEvent.change(field, { target: { value: "7" } });
+    fireEvent.click(await railButton("Overview"));
     expect(repos).not.toBeVisible();
     fireEvent.click(await railButton("Terminals"));
-    expect(repos).toBeInTheDocument();
+    expect(repos).not.toBeVisible();
+    fireEvent.click(await railButton("Terminals"));
     fireEvent.click(await railButton("Repos"));
-    expect(await showView("Repos")).toBe(repos);
+    expect(field).toBeInTheDocument();
+    expect(field).toHaveValue(7);
   });
 
   it("remembers the view, and that the panel is hidden, across a reload", async () => {
@@ -119,21 +136,51 @@ describe("the side panel's rail", () => {
     expect(within(side).queryByRole("region", { name: "Repos" })).not.toBeInTheDocument();
   });
 
+  it("remembers Overview across a reload", async () => {
+    installFakeApi({ repos: [widgets] });
+    openLink();
+    const first = render(<App />);
+    await showView("Repos");
+    await showView("Overview");
+    first.unmount();
+    render(<App />);
+    expect(await railButton("Overview")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("region", { name: "Overview" })).toBeVisible();
+  });
+
   it.each([
-    ["open", "true"],
-    ["closed", "false"],
-  ])("reads the old %s as Repos or hidden", async (old, open) => {
-    window.localStorage.setItem("code-factory.side.v1", old);
+    ["overview", "Overview"],
+    ["repos", "Repos"],
+    ["open", "Repos"],
+    ["terminals", "Terminals"],
+    ["hidden", null],
+    ["closed", null],
+    ["something else", "Overview"],
+    ["", "Overview"],
+  ] as const)("takes a kept %j, the old words too, as %s", async (kept, view) => {
+    window.localStorage.setItem("code-factory.side.v1", kept);
     installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
     await rail();
     const side = screen.getByRole("complementary", { name: "Side panel" });
-    expect(side).toHaveAttribute("data-open", open);
-    expect(await railButton("Repos")).toHaveAttribute("aria-pressed", open);
+    expect(side).toHaveAttribute("data-open", String(view !== null));
+    for (const name of ["Overview", "Repos", "Terminals"] as const) expect(await railButton(name)).toHaveAttribute("aria-pressed", String(name === view));
   });
 
-  it("counts live jobs and open blank terminals on the Terminals button, with the needs-you dot while a job waits on you", async () => {
+  it("opens on Overview where the kept view can't be read", async () => {
+    const real = Storage.prototype.getItem;
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+      if (key === "code-factory.side.v1") throw new DOMException("denied", "SecurityError");
+      return real.call(this, key);
+    });
+    installFakeApi({ repos: [widgets] });
+    openLink();
+    render(<App />);
+    expect(await railButton("Overview")).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("counts live jobs and open blank terminals on the Terminals button, the needs-you dot being on Overview while a job waits on you", async () => {
     installFakeApi({
       repos: [widgets, gadgets],
       jobs: [waiting, job({ id: "c", numbers: [5] }), job({ id: "d", numbers: [6], status: "merged" })],
@@ -143,20 +190,25 @@ describe("the side panel's rail", () => {
     render(<App />);
     const b = await railButton("Terminals");
     expect(await within(b).findByText("3")).toHaveClass("rail-count");
-    expect(within(b).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+    expect(within(b).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
     expect(b).toHaveAccessibleName("Terminals");
-    expect(b).toHaveAccessibleDescription("3 running, a job needs you");
+    expect(b).toHaveAccessibleDescription("3 running");
+    const overview = await railButton("Overview");
+    expect(within(overview).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+    expect(overview).toHaveAccessibleName("Overview");
+    expect(overview).toHaveAccessibleDescription("a job needs you");
   });
 
   it("leaves the count out at zero, and the dot out when nothing waits", async () => {
     installFakeApi({ repos: [widgets], jobs: [job({ id: "j", numbers: [4], status: "merged" })] });
     openLink();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
     const b = await railButton("Terminals");
     expect(b.querySelector(".rail-count")).toBeNull();
-    expect(within(b).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
     expect(b).not.toHaveAttribute("aria-describedby");
+    const overview = await railButton("Overview");
+    expect(within(overview).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
+    expect(overview).not.toHaveAttribute("aria-describedby");
   });
 });
 
@@ -250,7 +302,6 @@ describe("the Terminals view", () => {
     installFakeApi({ repos: [widgets] });
     openLink();
     render(<App />);
-    await screen.findByRole("region", { name: "acme/widgets" });
     const view = await showView("Terminals");
     expect(view).toHaveTextContent(/^Nothing is running\.$/);
   });
@@ -259,7 +310,7 @@ describe("the Terminals view", () => {
     installFakeApi({ repos: [gadgets], jobs: [job({ id: "j", repo: "acme/gadgets", numbers: [4], name: "widgets-spec-4" })], terminals: [shell], remote: remoteOf({ level: "LAN", remote: true, terminal: false }) });
     openLink();
     render(<App />);
-    const card = await screen.findByRole("region", { name: "acme/gadgets" });
+    const card = await repoCard("acme/gadgets");
     expect(within(card).queryByRole("button", { name: "Open a shell in acme/gadgets" })).not.toBeInTheDocument();
     const view = await showView("Terminals");
     expect(await within(view).findByRole("list", { name: "Jobs" })).toBeInTheDocument();

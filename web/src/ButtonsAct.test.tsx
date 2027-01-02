@@ -6,7 +6,7 @@ import { account, job, repo, terminal } from "./test/builders";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
-import { needsYouList, showView } from "./test/views";
+import { needsYouList, openNeedsYouList, showView } from "./test/views";
 
 // What every button that acts on a job, a terminal or a repo does alike when its call is refused, wherever it is: it
 // stays busy until the state was read again, and why shows at the top of the page.
@@ -139,7 +139,7 @@ describe("a refused click says why at the top of the page, and is busy until the
   });
 
   it.each([merge, close, end])("but in the Needs you list while that is open: $name", (button) =>
-    refusedClick(button, needsYouList, () => screen.getByRole("region", { name: "Needs you" })),
+    refusedClick(button, needsYouList, () => openNeedsYouList()!),
   );
 });
 

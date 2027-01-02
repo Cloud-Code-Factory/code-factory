@@ -7,7 +7,7 @@ import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { refusals } from "./test/refusals";
 import { screenWidth } from "./test/screen";
 import { job, remote as remoteOf, repo, terminal } from "./test/builders";
-import { needsYouList } from "./test/views";
+import { needsYouList, repoCard } from "./test/views";
 
 // Review terminals: Review on an open pull request's row opens a Claude terminal that starts by reviewing it; while one
 // is open the row has Open its terminal instead.
@@ -20,7 +20,7 @@ async function openSection(n: number, phone = false) {
   window.history.replaceState(null, "", `/#token=${FAKE_TOKEN}`);
   render(<App />);
   if (phone) fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
-  const p = await screen.findByRole("region", { name: "acme/widgets" });
+  const p = phone ? await screen.findByRole("region", { name: "acme/widgets" }) : await repoCard("acme/widgets");
   fireEvent.click(within(p).getByRole("button", { name: `Open pull requests (${n})` }));
   return within(p).getByRole("list", { name: "Open pull requests" });
 }

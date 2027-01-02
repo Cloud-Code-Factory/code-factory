@@ -4,6 +4,7 @@ import { App } from "./App";
 import { job, repo as repoOf } from "./test/builders";
 import { FAKE_TOKEN, type FakeApi, installFakeApi } from "./test/fakeApi";
 import { screenWidth } from "./test/screen";
+import { repoCard, showView } from "./test/views";
 
 // The first start on the Mac in a repo with its own clone makes that clone, which can take minutes: what is starting
 // there says it is cloning meanwhile.
@@ -47,7 +48,7 @@ describe("a start that clones its repo", () => {
     hold(api, "/api/terminal");
     render(<App />);
     if (width < 900) fireEvent.click(await screen.findByRole("tab", { name: "Repos" }));
-    await screen.findByRole("region", { name: "acme/widgets" });
+    else await showView("Repos");
     for (const section of ["Triage (1)", "Open pull requests (1)"]) fireEvent.click(button(section));
     const starts: [string, string][] = [
       ["Start #3", "Starting…"],
@@ -88,7 +89,7 @@ describe("a start that clones its repo", () => {
     });
     hold(api, "/api/start");
     render(<App />);
-    fireEvent.click(await screen.findByRole("button", { name: "Start #3" }));
+    fireEvent.click(within(await repoCard("acme/widgets")).getByRole("button", { name: "Start #3" }));
     expect(button("Start #3")).toHaveTextContent("Starting…");
     expect(screen.getByText(NOTE)).toBeInTheDocument();
   });

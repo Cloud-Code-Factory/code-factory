@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { issueUrl, type Job, type RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows, needsYouList } from "./test/views";
+import { jobRows, needsYouList, repoCard } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 
 const repo: RepoState = repoOf("acme/widgets", {
@@ -60,7 +60,7 @@ describe("issue and spec numbers link to GitHub", () => {
   it("links a spec's number, and every number of an issue group, in the queue", async () => {
     installFakeApi({ repos: [repo] });
     open();
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     const rows = within(within(p).getByRole("list", { name: "Queue" })).getAllByRole("listitem");
     expectIssueLinks(rows[0]!, "acme/widgets", [3]);
     const group = rows[1]!;
@@ -76,7 +76,7 @@ describe("issue and spec numbers link to GitHub", () => {
   it("links the numbers held out and skipped", async () => {
     installFakeApi({ repos: [repo] });
     open();
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Held out (1)" }));
     fireEvent.click(within(p).getByRole("button", { name: "Skipped (1)" }));
     expectIssueLinks(within(p).getByRole("list", { name: "Held out" }), "acme/widgets", [15]);

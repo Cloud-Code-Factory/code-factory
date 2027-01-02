@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { repo } from "./test/builders";
+import { repoCard } from "./test/views";
 
 // A spec with no tickets yet is held out, with Start anyway; a spec whose tickets were just created waits for them to
 // settle, and says so.
@@ -27,7 +28,7 @@ describe("a spec with no tickets yet", () => {
   it("has Start anyway in Held out, which starts it alone as an issue job", async () => {
     const api = installFakeApi({ repos: [widgets] });
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.click(within(p).getByRole("button", { name: "Held out (2)" }));
     const [paint, belts] = within(within(p).getByRole("list", { name: "Held out" })).getAllByRole("listitem");
     if (!paint || !belts) throw new Error("want 2 rows");
@@ -48,7 +49,7 @@ describe("a spec whose tickets are settling", () => {
   it("says why Auto waits, and can still be started by hand", async () => {
     installFakeApi({ repos: [widgets] });
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     const [gears, cogs] = within(within(p).getByRole("list", { name: "Queue" })).getAllByRole("listitem");
     if (!gears || !cogs) throw new Error("want 2 rows");
     const badge = within(gears).getByRole("img", { name: /5 minutes after its newest ticket was created.*Click Start/ });
@@ -60,7 +61,7 @@ describe("a spec whose tickets are settling", () => {
   it("is counted apart from the ready ones in the collapsed header", async () => {
     installFakeApi({ repos: [widgets] });
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     if (!within(p).queryByLabelText("Summary")) fireEvent.click(within(p).getByRole("button", { name: "acme/widgets" }));
     const summary = within(p).getByLabelText("Summary");
     expect(summary).toHaveTextContent("1 ready");

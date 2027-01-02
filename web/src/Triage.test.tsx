@@ -5,7 +5,7 @@ import { App } from "./App";
 import { forgetSections } from "./QueueSections";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
-import { showView } from "./test/views";
+import { repoCard, showView } from "./test/views";
 import { remote as remoteOf, repo, terminal } from "./test/builders";
 
 // The triage queue: a repo's open issues with its triage label, in a Triage section of its panel, each with
@@ -27,7 +27,7 @@ function show() {
 }
 
 async function panel() {
-  return screen.findByRole("region", { name: "acme/widgets" });
+  return repoCard("acme/widgets");
 }
 
 async function openTriage() {

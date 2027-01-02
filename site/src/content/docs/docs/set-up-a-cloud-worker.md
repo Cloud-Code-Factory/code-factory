@@ -140,7 +140,7 @@ Click **Finish**, under the checklist. It shows once the worker is ready, and un
 
 ## 7. See a first job run there
 
-Close Settings and find the repo's card. Then either:
+Close Settings and find the repo's card, in the side panel's [**Repos** view](/docs/using-the-console/#the-side-panel). Then either:
 
 - **Let Auto start it**: tick **Auto**. The card says **runs on Cloud → The Mac** and names the machine the next job goes to,
   such as **next job: forge**. Auto starts the first item in the queue there.

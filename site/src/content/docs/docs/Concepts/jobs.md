@@ -183,7 +183,8 @@ you**. Click it for the list, what has waited longest first, each with why. **Sh
 can answer there; the window already in front has none. The chip flashes when something new starts waiting. While a
 window is full window, which covers the header, its title bar says why it waits; hover over a long reason for all of it.
 
-On a phone, **Needs you** is at the top of [Overview](/docs/using-the-console/#the-overview-tab): tap the job's row.
+**Needs you** is also at the top of **Overview**, in the [side panel](/docs/using-the-console/#the-side-panel) and [on a
+phone](/docs/using-the-console/#the-overview-tab): click or tap the job's row to open its window.
 
 Code Factory also shows a macOS notification when a job starts waiting on you, and when one fails (see [Failed
 jobs](#failed-jobs)). A Claude terminal you opened by hand is listed in **Needs you** too while a prompt or a question on
@@ -216,7 +217,7 @@ session that did end meanwhile is noticed once the screen can be read.
 
 Meanwhile the job is marked **Not responding**, with when its screen was last read, such as "last read 3:40:05 PM": the
 status beside the mark is from then, and may be old. A Claude terminal is marked the same way. The mark is in the window's
-title bar and in the **Terminals** view; on a phone, in **Overview** and **Windows**. It goes by itself the next time the
+title bar, in **Overview** and in the **Terminals** view (on a phone, in **Windows**). It goes by itself the next time the
 screen is read. A job or terminal whose worker can't be reached says **worker unreachable** instead.
 
 Nothing is typed into the session until then. Your **Merge** click is refused with `the session isn't responding: try again
@@ -372,5 +373,5 @@ Resuming a job doesn't lift its repo's Auto pause: click **Resume Auto** for tha
 - **Stop**, a hand icon in the job window's title bar and in the **Terminals** view, ends a running job: its window closes and its claim comes off, but its worktree and branch stay. A
   stopped job is not a failed job, and you can [resume it](#resuming-a-job).
 - **Dismiss**, an X there, takes a finished job (merged, failed or stopped) off the **Terminals** view (on a phone, a button in the **Finished**
-  section of **Windows**, and **Failed** in **Overview**), and **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
+  section of **Windows**). A failed job has it in **Overview** too. **Clear finished** does it for all of them. Neither touches the job's worktree or branch, and a dismissed failed job still counts towards the
   pause.

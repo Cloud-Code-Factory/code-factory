@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
-import { jobRows, showView } from "./test/views";
+import { jobRows, repoCard, showView } from "./test/views";
 import { job, repo as repoOf } from "./test/builders";
 import { account } from "./test/builders";
 
@@ -38,7 +38,7 @@ function openLink() {
 }
 
 async function toggle(name: string) {
-  const p = await screen.findByRole("region", { name });
+  const p = await repoCard(name);
   return within(p).getByRole("button", { name: `${name}` });
 }
 
@@ -163,7 +163,7 @@ describe("collapsing repo panels", () => {
     installFakeApi({ repos: [widgets], accounts: [personal, work] });
     openLink();
     render(<App />);
-    const p = await screen.findByRole("region", { name: "acme/widgets" });
+    const p = await repoCard("acme/widgets");
     fireEvent.change(within(p).getByRole("combobox", { name: "Account" }), {
       target: { value: "work" },
     });
