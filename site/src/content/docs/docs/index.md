@@ -28,6 +28,7 @@ Factory merge it.
 
 ### Start
 
+- [Decide whether it is for you](/docs/faq/#about-code-factory): where it runs, where your code goes and what it needs.
 - [Install Code Factory](/docs/install/) and add your first repo.
 - [Prepare your work](/docs/prepare-your-work/), from an idea to an issue that is ready to build.
 - [See what gets an issue into the queue](/docs/concepts/queue/#queue-items), and
@@ -68,4 +69,4 @@ Factory merge it.
 - [Update or uninstall Code Factory](/docs/updating/).
 - [Look up a command, a flag or a setting](/docs/reference/), with its default.
 - [See what changed in each version](/docs/release-notes/).
-- [Fix a common problem](/docs/faq/).
+- [Fix a common problem](/docs/faq/#troubleshooting).
