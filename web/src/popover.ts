@@ -78,21 +78,49 @@ export function swallowSecondClick(e: { detail: number; clientX: number; clientY
 // useSettledClicks is the onClickCapture of a list whose rows have buttons, such as Merge and End job, and come and go. A
 // click just after the rows moved does nothing, nor does a double-click's second: another row's button may have come under
 // the pointer. The keyboard's clicks (detail 0) go to what has focus. rows is a string that changes as the rows move.
-export function useSettledClicks(rows: string) {
+// With list, the list's element, the rows have also moved when one is elsewhere on the screen than it was, whatever
+// moved it: a line more in a row above, or a banner over the whole page. Scrolling and resizing don't count.
+export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | null>) {
   const last = useRef(rows);
+  const lastPlaces = useRef<string | null>(null);
   const movedAt = useRef(-Infinity);
+  // moved notes whether the rows are elsewhere than last time. None is anywhere while the list is hidden.
+  const moved = () => {
+    const at = places(list?.current);
+    const was = lastPlaces.current;
+    lastPlaces.current = at;
+    return at !== null && was !== null && at !== was;
+  };
   useLayoutEffect(() => {
-    if (last.current === rows) return;
+    const elsewhere = moved();
+    if (last.current === rows && !elsewhere) return;
     last.current = rows;
     movedAt.current = performance.now();
-  }, [rows]);
+  });
+  useEffect(() => {
+    if (!list) return;
+    const again = () => {
+      lastPlaces.current = places(list.current);
+    };
+    window.addEventListener("scroll", again, true);
+    window.addEventListener("resize", again);
+    return () => {
+      window.removeEventListener("scroll", again, true);
+      window.removeEventListener("resize", again);
+    };
+  }, [list]);
   return (e: ReactMouseEvent) => {
-    const moved = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
-    if (e.detail === 0 || (e.detail === 1 && !moved)) return;
+    if (moved()) movedAt.current = performance.now(); // by something that didn't draw the list again
+    const unsettled = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
+    if (e.detail === 0 || (e.detail === 1 && !unsettled)) return;
     e.preventDefault();
     e.stopPropagation();
   };
 }
+
+// places is where each of a list's rows is on the screen, or null with no list, or while it is hidden.
+const places = (list: HTMLElement | null | undefined): string | null =>
+  !list || list.closest("[hidden]") ? null : Array.from(list.querySelectorAll("li"), (li) => Math.round(li.getBoundingClientRect().top)).join();
 
 // useKeptOnScreen moves a chip's popover, which opens under its chip, left when it would run past the screen's right
 // edge, while on. Placed again on every render, as new content changes its width and the header's other items move the

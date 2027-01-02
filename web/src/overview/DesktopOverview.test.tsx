@@ -174,6 +174,15 @@ describe("the side panel's Overview with no repos", () => {
   });
 });
 
+// laidOut gives each row a place on the screen, which jsdom doesn't: a line lower for each paragraph, button and row before it.
+function laidOut() {
+  const real = Element.prototype.getBoundingClientRect;
+  return vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    if (this.tagName !== "LI") return real.call(this);
+    return new DOMRect(0, 20 * Array.from(document.querySelectorAll("p, button, li")).indexOf(this), 300, 20);
+  });
+}
+
 describe("the buttons on the rows of the side panel's Overview", () => {
   const built = job({ id: "j6", numbers: [11, 12], title: "Receipts", status: "nothing-to-build", waiting: "merged by hand", nothingToBuild: true, built: [11] });
 
@@ -209,6 +218,7 @@ describe("the buttons on the rows of the side panel's Overview", () => {
   });
 
   it("do nothing just after a refusal came over the panel", async () => {
+    const layout = laidOut();
     const api = open({ jobs: [merging, failed], needsYou: [waits(merging)] });
     api.dismissRefusal = { status: 409, error: "no such job" };
     const view = await showView("Overview");
@@ -218,11 +228,13 @@ describe("the buttons on the rows of the side panel's Overview", () => {
     const merge = within(view).getByRole("button", { name: /^Merge / });
     fireEvent.click(merge, { detail: 1, clientX: 600, clientY: 500 });
     clock.mockRestore();
+    layout.mockRestore();
     expect(merge).toBeEnabled();
     expect(posts(api).map((c) => c.path)).toEqual(["/api/dismiss"]);
   });
 
   it("do nothing just after a row above got its buttons", async () => {
+    const layout = laidOut();
     const api = open({ autoHeld: true, jobs: [asking, merging], needsYou: [waits(asking), waits(merging)] });
     const view = await showView("Overview");
     const merge = () => within(view).getByRole("button", { name: `Merge ${merging.name}` });
@@ -232,8 +244,19 @@ describe("the buttons on the rows of the side panel's Overview", () => {
     await within(view).findByRole("button", { name: `Merge ${asking.name}` });
     fireEvent.click(merge(), { detail: 1, clientX: 600, clientY: 600 });
     clock.mockRestore();
+    layout.mockRestore();
     expect(merge()).toBeEnabled();
     expect(posts(api).filter((c) => c.path === "/api/merge")).toEqual([]);
+  });
+
+  it("stay pending through a look at another view", async () => {
+    open({ jobs: [merging], needsYou: [waits(merging)] });
+    const view = await showView("Overview");
+    const answer = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((...args) => (String(args[0]).includes("/api/merge") ? new Promise(() => {}) : answer(...args)));
+    fireEvent.click(within(view).getByRole("button", { name: /^Merge / }));
+    await showView("Repos");
+    expect(within(await showView("Overview")).getByRole("button", { name: /^Merge|^Merging/ })).toBeDisabled();
   });
 
   it("Resume shows the job's window in front, though it was minimized, the keyboard staying where it was", async () => {

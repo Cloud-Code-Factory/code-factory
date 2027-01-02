@@ -5,8 +5,8 @@ import { type ReactNode, useEffect, useId } from "react";
 // takes the rest of the width; clicking any while hidden opens the panel on that view. Which view shows, or that
 // the panel is hidden, is this browser's choice, kept in localStorage like the desktop's arrangement; a browser that
 // keeps nothing starts on Overview, open. The console holds it, as Overview's links to Repos turn the panel too. A view
-// not showing is hidden rather than dropped, so a form half filled in is still there when it shows again; Overview,
-// which has no form, is drawn only while it shows.
+// not showing is hidden rather than dropped, so a form half filled in, or a button whose request is still on its way, is
+// as it was when it shows again.
 //
 // The Overview button carries the needs-you dot while a job or a Claude terminal waits on you, and the Terminals button
 // a count of what's running (live jobs and open blank terminals, left out at zero), so the panel can sit on another
@@ -107,7 +107,7 @@ export function SidePanel({
       )}
       {!phone && (
         <div id="side-overview" className="side-body" role="region" aria-label="Overview" hidden={shown !== "overview"}>
-          {shown === "overview" && overview}
+          {overview}
         </div>
       )}
       <div id="side-repos" className="side-body" role="region" aria-label="Repos" hidden={shown !== "repos"}>
