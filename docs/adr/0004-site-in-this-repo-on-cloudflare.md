@@ -14,11 +14,14 @@ Screenshots of the console come from `make site-shots`: Playwright opens the bui
 
 The release notes live with the site, one file per version in `site/src/content/release-notes/`, named for its tag (`v1.2.0.md`). The Release notes page shows them all, newest first, each at the anchor of its tag's name (`/docs/release-notes/#v1.2.0`), which the app links to. The release workflow puts the same file on the tap release, so the two can't drift apart, and a release needs its file (ADR 0002). Merging a notes file publishes nothing: a version's notes appear on the page with its release, a few minutes after brew has it, or later if the deploy failed; we accept that. The page starts at 0.4.0 and links the tap's releases for older versions.
 
+The dates on the site come from git when it builds, so nobody keeps them by hand (`site/src/git-dates.mjs`). A docs page shows, and the sitemap gives for every page, the last commit that touched its source: for Home and Pricing the module with their words, for a legal page its text, and for the Release notes page the newest of the version files. Each version in the release notes shows its tag's date, which isn't written in its file, as the tap release prints that file as it is. A shallow clone, such as a pull request's checkout, can't know these, so a build there leaves them all out, and a version with no tag yet has no date. Deploy site checks out the full history and the tags, and stops without them.
+
 ## Considered options
 
 - **A separate public repo:** anyone could read it and send fixes, but the docs would drift from the code, and it's a second repo to look after.
 - **In `homebrew-tap`:** it's already public, but it would mix the site with the cask that brew reads.
 - **GitHub Pages:** needs a paid plan on a private repo, and it ties the site to the repo's visibility.
 - **The release notes read from the tap's releases when the site builds:** the notes would be written after publishing, not reviewed before.
+- **Dates from Starlight's `lastUpdated` option:** in a shallow clone it shows the one commit's date on every page, and it has none for the sitemap.
 - **The version read when the site builds:** stale after a release whose site deploy failed, and reading it in the browser costs nothing.
 - **Deploying on each push to `main`:** what we did first. The site then described features nobody could install yet, and showed a version's notes before brew had it.

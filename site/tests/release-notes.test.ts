@@ -43,13 +43,19 @@ describe("withReleaseNotes", () => {
       "Before\n\n## 0.10.0\n\n### Fixed\n- ten\n\n```sh\n## a comment\n```\n\n## 0.9.0\n\n### New\n- nine\n\nAfter",
     );
   });
+
+  it("puts a version's date beside its heading, in UTC, and nothing beside one with none", () => {
+    const versions = [{ id: "v0.9.0", body: "nine" }, { id: "v0.10.0", body: "ten" }];
+    const dates = new Map([["v0.9.0", new Date("2026-12-31T23:30:00Z")]]);
+    expect(withReleaseNotes("<ReleaseNotes />", versions, dates)).toBe("## 0.10.0\n\nten\n\n## 0.9.0 (Dec 31, 2026)\n\nnine");
+  });
 });
 
 describe("The Release notes page", () => {
   it("lists every version under its anchor, newest first: 0.6.0 above 0.4.0", () => {
     const versions = [...page.querySelectorAll(".sl-markdown-content h2")].filter((h) => /^\d/.test(h.textContent!));
     expect(versions.map((h) => h.id)).toEqual(tags);
-    expect(versions.map((h) => `v${h.textContent}`)).toEqual(tags);
+    expect(versions.map((h) => `v${h.firstChild!.textContent!.trim()}`)).toEqual(tags);
     expect(tags.indexOf("v0.6.0")).toBeGreaterThanOrEqual(0);
     expect(tags.indexOf("v0.6.0")).toBeLessThan(tags.indexOf("v0.4.0"));
   });
@@ -82,10 +88,10 @@ describe("The Release notes page's Markdown copy", () => {
   it("has every version's notes, and the link to the older ones", () => {
     const copy = read("dist/docs/release-notes/index.md");
     for (const tag of tags) {
-      expect(copy).toContain(`\n## ${tag.slice(1)}\n`);
+      expect(copy.split("\n").map((l) => l.replace(/ \(.+\)$/, ""))).toContain(`## ${tag.slice(1)}`);
       for (const line of read(`${FILES}/${tag}.md`).split("\n").filter((l) => l.startsWith("- "))) expect(copy).toContain(line);
     }
-    expect(copy.indexOf("\n## 0.6.0\n")).toBeLessThan(copy.indexOf("\n## 0.4.0\n"));
+    expect(copy.search(/\n## 0\.6\.0\b/)).toBeLessThan(copy.search(/\n## 0\.4\.0\b/));
     expect(copy).toContain(`](${OLDER})`);
     expect(copy).not.toContain("ReleaseNotes");
   });
