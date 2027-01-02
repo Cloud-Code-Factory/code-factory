@@ -91,8 +91,8 @@ Code Factory reads five labels in each repo:
 | `ready-for-agent` | Marks an issue or a ticket ready to build. | **Ready label** |
 | `in-progress` | Marks what a job has claimed. Code Factory puts it on and takes it off. Nothing starts in the repo until this label exists. | **In-progress label** |
 | `needs-triage` | Lists an issue under **Triage**, and keeps a spec out of the queue. A plain issue that also has the ready label can still be built. | **Triage label** |
-| `ready-for-human` | Marks what a person has to do. No job starts on it, even with the ready label. | **Human label** |
-| `waiting` | Marks what waits for something outside the repo's issues, such as a launch. No job starts on it, even with the ready label. | **Waiting label** |
+| `ready-for-human` | Marks what a person has to do, and lists it under **Human**. No job starts on it, even with the ready label. | **Human label** |
+| `waiting` | Marks what waits for something outside the repo's issues, such as a launch, and lists it under **Waiting**. No job starts on it, even with the ready label. | **Waiting label** |
 
 When one of the first three isn't on GitHub yet, the guide and the repo's card each offer a **Create** button for it. The
 other two are yours to create if you want them. To use other names, change them in the repo's settings (the gear by its name), and in `docs/agents/triage-labels.md` for the

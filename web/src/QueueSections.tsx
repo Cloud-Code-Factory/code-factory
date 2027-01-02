@@ -1,28 +1,30 @@
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import { numbers, type QueueItem } from "./api";
+import { notify, subscribe } from "./pageStore";
 
 // The queue shows its first HEAD items (what Auto would start next) until Show all; past FILTER_FROM items in all,
-// across the queue, held out, skipped, triage and open pull requests, the panel offers a filter.
+// across the queue, held out, skipped, triage, human, waiting and open pull requests, the panel offers a filter.
 export const HEAD = 10;
 export const FILTER_FROM = 10;
 
-type Section = "queue" | "held" | "skipped" | "triage" | "pulls";
+type Section = "queue" | "held" | "skipped" | "triage" | "human" | "waiting" | "pulls";
 
 // Which of a repo's sections are open, and whether its whole queue shows, for the life of the page: a re-render, a
-// poll or the panel mounted again keeps them. The queue starts open, Held out, Skipped, Triage and Open pull
-// requests closed.
+// poll or the panel mounted again keeps them. The queue starts open, the others closed.
 const remembered = new Map<string, Partial<Record<Section | "all", boolean>>>();
 
-const DEFAULTS: Record<Section | "all", boolean> = { queue: true, held: false, skipped: false, triage: false, pulls: false, all: false };
+const DEFAULTS: Record<Section | "all", boolean> = { queue: true, held: false, skipped: false, triage: false, human: false, waiting: false, pulls: false, all: false };
+
+// setShown sets one of a repo's remembered switches, from anywhere: a card that is showing follows.
+export function setShown(repo: string, what: Section | "all", v: boolean) {
+  remembered.set(repo, { ...remembered.get(repo), [what]: v });
+  notify();
+}
 
 // useShown is one of a repo's remembered switches, with its setter.
 export function useShown(repo: string, what: Section | "all"): [boolean, (v: boolean) => void] {
-  const [v, setV] = useState(() => remembered.get(repo)?.[what] ?? DEFAULTS[what]);
-  const set = (next: boolean) => {
-    remembered.set(repo, { ...remembered.get(repo), [what]: next });
-    setV(next);
-  };
-  return [v, set];
+  const v = useSyncExternalStore(subscribe, () => remembered.get(repo)?.[what] ?? DEFAULTS[what]);
+  return [v, (next) => setShown(repo, what, next)];
 }
 
 // forgetSections drops every remembered switch, as a page load does (a test's cleanup).
@@ -30,7 +32,7 @@ export function forgetSections() {
   remembered.clear();
 }
 
-type Match = (n: number, title: string) => boolean;
+export type Match = (n: number, title: string) => boolean;
 
 // matcher is the filter as a test on a number and a title: `#123` or `123` matches that number, and any text matches
 // a title that contains it, letter case aside. An empty filter is null: nothing is filtered.

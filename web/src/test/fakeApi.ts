@@ -732,7 +732,7 @@ async function chooseFolder(api: FakeApi): Promise<Response> {
 }
 
 // openTerminal opens a blank terminal as the server does: listed in the state's terminals, apart from the jobs. With
-// an issue it is that issue's triage terminal: the one open already, if any, and its triage row names it;
+// an issue it is that issue's triage terminal: the one open already, if any, and its rows name it;
 // with a pull request, that pull request's review terminal in the same way.
 function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["kind"]; issue?: number; pullRequest?: number; worker?: string }): Response {
   if (api.terminalRefusal) return refused(api.terminalRefusal);
@@ -746,13 +746,13 @@ function openTerminal(api: FakeApi, req: { repo: string; kind: BlankTerminal["ki
   return json(200, { terminal });
 }
 
-// setRowTerminal names a triage or review terminal on its issue's or pull request's row (id undefined: none open), as the
+// setRowTerminal names a triage or review terminal on its issue's or pull request's rows (id undefined: none open), as the
 // server's state does.
 function setRowTerminal(api: FakeApi, t: BlankTerminal, id: string | undefined) {
   const named = <R extends { number: number; terminal?: string }>(rows: R[], n?: number) => rows.map((r) => (r.number === n ? { ...r, terminal: id } : r));
   api.state = {
     ...api.state,
-    repos: api.state.repos.map((r) => (r.name === t.repo ? { ...r, triage: named(r.triage, t.issue), pullRequests: named(r.pullRequests, t.pullRequest) } : r)),
+    repos: api.state.repos.map((r) => (r.name === t.repo ? { ...r, triage: named(r.triage, t.issue), human: named(r.human, t.issue), waiting: named(r.waiting, t.issue), pullRequests: named(r.pullRequests, t.pullRequest) } : r)),
   };
 }
 

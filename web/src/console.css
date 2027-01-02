@@ -736,8 +736,8 @@ section[aria-labelledby^="repo-"][data-open="false"] > .repo-head {
   color: var(--muted);
 }
 
-/* An open section (the queue, Held out, Skipped, Triage, Open pull requests) no taller than about half the window: past
-   that it scrolls inside itself, so the sections under it stay in reach. */
+/* An open section (the queue, Held out, Skipped, Triage, Human, Waiting, Open pull requests) no taller than about half
+   the window: past that it scrolls inside itself, so the sections under it stay in reach. */
 .repo-body > .section-scroll {
   max-height: 50vh;
   overflow-y: auto;
@@ -771,20 +771,20 @@ ol[aria-label="Queue"] > li {
 }
 /* an item: a spec's number before its title; a group's label above its titles */
 ol[aria-label="Queue"] > li > div,
-ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li > div {
   flex: 1;
 }
 ol[aria-label="Queue"] > li > div > span:first-child,
-ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li > div > span:first-child {
   font-family: var(--mono);
   color: var(--muted);
 }
 ol[aria-label="Queue"] > li > div > span:first-child + span,
-ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li > div > span:first-child + span {
   margin-left: var(--s2);
 }
 /* an item Auto waits on, for a change or for its tickets to settle: a small badge after its number, like a stopped
@@ -803,20 +803,22 @@ ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requ
   cursor: help;
 }
 ol[aria-label="Queue"] > li > div > ul > li,
-ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li > div > ul > li {
+ul:is([aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li > div > ul > li {
   padding: 1px 0;
 }
-/* Held out, Skipped, Triage and Open pull requests: a card per row, like the queue's */
+/* Held out, Skipped, Triage, Human, Waiting and Open pull requests: a card per row, like the queue's */
 ul[aria-label="Held out"],
 ul[aria-label="Skipped"],
 ul[aria-label="Triage"],
+ul[aria-label="Human"],
+ul[aria-label="Waiting"],
 ul[aria-label="Open pull requests"] {
   display: flex;
   flex-direction: column;
   gap: var(--s2);
 }
-.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li,
-.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Open pull requests"]) > li:first-child {
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li,
+.side-body > section ul:is([aria-label="Held out"], [aria-label="Skipped"], [aria-label="Triage"], [aria-label="Human"], [aria-label="Waiting"], [aria-label="Open pull requests"]) > li:first-child {
   padding: var(--s2) var(--s3);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -831,7 +833,7 @@ ul[aria-label="Held out"] > li > div {
   min-width: 0;
   overflow-wrap: anywhere;
 }
-/* the All / Mine switch of the triage queue and the open pull requests: two joined buttons, the one in force filled in */
+/* the All / Mine switch of the triage queue, the human and waiting issues and the open pull requests: two joined buttons, the one in force filled in */
 .repo-body > .mine-switch {
   flex-basis: 100%;
   gap: 0;

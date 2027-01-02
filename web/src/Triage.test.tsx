@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { RepoState, TriageIssue } from "./api";
+import type { RepoState, ListedIssue } from "./api";
 import { App } from "./App";
+import { forgetMine } from "./Mine";
 import { forgetSections } from "./QueueSections";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
@@ -137,7 +138,7 @@ describe("the triage queue", () => {
 
 // Mine is the server's to decide (its mine flag): the page only filters by it.
 describe("the triage queue's All / Mine switch", () => {
-  const issue = (number: number, title: string, more: Partial<TriageIssue> = {}): TriageIssue => ({ number, title, ...more });
+  const issue = (number: number, title: string, more: Partial<ListedIssue> = {}): ListedIssue => ({ number, title, ...more });
   const some = [issue(9, "Crash on save", { mine: true }), issue(12, "Dark mode?"), issue(14, "Crash on load")];
   const pulls = [
     { number: 52, title: "Add gears", author: "sam", branch: "b52", mine: true },
@@ -170,6 +171,7 @@ describe("the triage queue's All / Mine switch", () => {
     fireEvent.click(heading(await panel(), "Triage (3)"));
     fireEvent.click(button(await panel(), "Mine"));
     first.unmount();
+    forgetMine();
     forgetSections(); // as a page load does
     show();
     const p = await panel();
@@ -192,6 +194,7 @@ describe("the triage queue's All / Mine switch", () => {
     expect(heading(p, "Triage (3)")).toBeInTheDocument();
     expect(heading(p, "Open pull requests (1 of 2)")).toBeInTheDocument();
     first.unmount();
+    forgetMine();
     forgetSections();
     show();
     p = await panel();
