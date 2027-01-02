@@ -1,7 +1,7 @@
 // What Home, the product page at the site's root, says. The page (src/pages/index.astro), its Markdown copy
-// (/index.md) and its line in /llms.txt all read it from here, so they can't drift apart. Home isn't a docs page and
+// (/index.md), its structured data and the summary in /llms.txt all read it from here, so they can't drift apart. Home isn't a docs page and
 // isn't in the sidebar. Every claim here has to match the docs.
-import { sourcePublic, sourceRepo } from "./licence.mjs";
+import { maker, sourcePublic, sourceRepo } from "./licence.mjs";
 import { title } from "./site-settings.mjs";
 
 export { title };
@@ -19,7 +19,11 @@ export const installCommand = "brew install --cask cloud-code-factory/tap/code-f
 export const cost = "Free, with no Code Factory account. Jobs run on your own Claude account.";
 
 // The app's own requirement, as Install gives it; a worker can still be a Linux machine.
-export const macOnly = "Mac only: macOS 13 or later, on Apple silicon or Intel.";
+const macVersions = "macOS 13 or later";
+export const macOnly = `Mac only: ${macVersions}, on Apple silicon or Intel.`;
+
+// What /llms.txt says of the site, above its list of pages: what the app is, then that it is free.
+export const llmsSummary = `${summary} ${cost}`;
 
 export const installGuide = "/docs/install/";
 
@@ -40,6 +44,12 @@ export const steps = [
     text: "Nothing merges until checks are green and review findings are handled. Ask waits for your click. Auto doesn’t.",
   },
 ];
+
+// The picture of the busy console after the steps, the one the docs' overview shows.
+export const consolePicture = {
+  alt: "The Code Factory console: a chip in the header that says one job needs you, a repo’s queue with Start and Skip on each item, and three jobs’ sessions running in windows",
+  caption: "The console is a page in your browser. It shows each repo’s queue and every session, and says when one needs you.",
+};
 
 // What it does besides building issues, in a section after the steps. Each links to the docs section it sums up.
 export const alsoHeading = "It reviews, triages and keeps you posted.";
@@ -69,6 +79,13 @@ export const moreDocs = [
   { name: "workers", title: "Workers", path: "/docs/workers/" },
 ];
 
+// The FAQ page's first part: what people ask before they install.
+export const questions = {
+  name: "Decide whether it’s for you",
+  text: "where it runs, where your code goes and what it needs.",
+  path: "/docs/faq/#about-code-factory",
+};
+
 // The job both demos show, all of it made up. It goes through six steps, 0 to 5, one for each status.
 export const demo = {
   repo: "acme/storefront",
@@ -77,6 +94,31 @@ export const demo = {
   question: "Keep the filters in the URL?",
   statuses: ["ready", "working", "needs you", "awaiting merge", "merging", "merged"],
 };
+
+// Home's structured data, for its one JSON-LD block: the site's name, which Google reads to choose the one it shows, who is
+// behind it, and what the app is. No rating or review, as there are none.
+export function structuredData(site: string) {
+  const url = new URL("/", site).href;
+  const publisher = { "@id": `${url}#organization` };
+  return {
+    "@context": "https://schema.org",
+    "@graph": [
+      { "@type": "WebSite", "@id": `${url}#website`, name: title, url, publisher },
+      { "@type": "Organization", ...publisher, name: maker.name, url: maker.url },
+      {
+        "@type": "SoftwareApplication",
+        "@id": `${url}#app`,
+        name: title,
+        description: summary,
+        url,
+        applicationCategory: "DeveloperApplication",
+        operatingSystem: macVersions,
+        offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+        publisher,
+      },
+    ],
+  };
+}
 
 // Home's Markdown copy, /index.md.
 export function homeMarkdown(site: string): string {
@@ -103,12 +145,15 @@ ${stepsHeading}
 
 ${steps.map((step, i) => `${i + 1}. **${step.name}:** ${step.text}`).join("\n")}
 
+${consolePicture.caption}
+
 ## ${alsoHeading}
 
 ${also.map((a) => `- **[${a.name}](${url(a.path)}):** ${a.text}`).join("\n")}
 
 ## Docs
 
+- [${questions.name}](${url(questions.path)}): ${questions.text}
 - [Overview](${url(docsOverview)})
 - [Install](${url(installGuide)})
 ${moreDocs.map((d) => `- [${d.title}](${url(d.path)})`).join("\n")}

@@ -73,10 +73,35 @@ describe("Home", () => {
     }
   });
 
+  it("shows the console after the steps, described, with its size set, and loaded only when it's near", () => {
+    const pictures = [...home.querySelectorAll("main img")];
+    expect(pictures).toHaveLength(1);
+    const [picture] = pictures;
+    expect(home.querySelector("main ol")!.compareDocumentPosition(picture) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(picture.getAttribute("alt")).toMatch(/console/);
+    expect(picture.getAttribute("loading")).toBe("lazy");
+    // The screenshot's own shape, so nothing moves when it arrives.
+    expect(Number(picture.getAttribute("width")) / Number(picture.getAttribute("height"))).toBeCloseTo(3200 / 2000, 2);
+    const files = [picture.getAttribute("src")!, ...picture.getAttribute("srcset")!.split(", ").map((s) => s.split(" ")[0])];
+    for (const file of files) {
+      expect(file).toMatch(/\/console-busy\./);
+      expect(existsSync(join(DIST, file)), file).toBe(true);
+    }
+    expect(home.querySelector('link[rel="preload"][as="image"]')).toBeNull();
+  });
+
+  it("links the questions people ask before installing, which are on the FAQ page", () => {
+    expect(home.querySelector('main a[href="/docs/faq/#about-code-factory"]')).not.toBeNull();
+    const faq = new DOMParser().parseFromString(readFileSync(join(DIST, "docs/faq/index.html"), "utf8"), "text/html");
+    expect(faq.getElementById("about-code-factory")).not.toBeNull();
+  });
+
   it("never says open source, and mentions no cloud, relay or latest version, but for the footer's status link", () => {
     const body = home.body.cloneNode(true) as HTMLElement;
     body.querySelector("footer .status-line")!.remove();
-    expect(text(body)).not.toMatch(/open.source|code factory cloud|relay|waitlist|latest release/i);
+    const alts = [...body.querySelectorAll("[alt]")].map((el) => el.getAttribute("alt"));
+    const data = [...home.querySelectorAll('script[type="application/ld+json"]')].map((el) => el.textContent);
+    for (const words of [text(body), ...alts, ...data]) expect(words).not.toMatch(/open.source|code factory cloud|relay|waitlist|latest release/i);
   });
 
   it("has a title, a description and a canonical link", () => {
@@ -92,6 +117,48 @@ describe("Home", () => {
     expect(JSON.parse(beacon(home)!.getAttribute("data-cf-beacon")!)).toEqual({ token: process.env.CF_WEB_ANALYTICS_TOKEN });
     const install = new DOMParser().parseFromString(readFileSync(join(DIST, "docs/install/index.html"), "utf8"), "text/html");
     expect(beacon(install)).not.toBeNull();
+  });
+});
+
+describe("Home's structured data", () => {
+  const blocks = [...home.querySelectorAll('script[type="application/ld+json"]')].map((el) => JSON.parse(el.textContent!));
+  const graph: Record<string, any>[] = blocks[0]?.["@graph"] ?? [];
+  const thing = (type: string) => graph.find((t) => t["@type"] === type)!;
+  const visible = text(home.body);
+
+  it("is one block with the site, the organization behind it and the app", () => {
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]["@context"]).toBe("https://schema.org");
+    expect(graph.map((t) => t["@type"])).toEqual(["WebSite", "Organization", "SoftwareApplication"]);
+  });
+
+  it("gives the site's name and address", () => {
+    expect(thing("WebSite")).toMatchObject({ name: "Code Factory", url: "https://codefactory.cloud/" });
+  });
+
+  it("names the maker that the footer credits, as the publisher of the site and the app", () => {
+    const maker = home.querySelector("footer .made-by a")!;
+    expect(thing("Organization")).toMatchObject({ name: text(maker), url: maker.getAttribute("href") });
+    for (const type of ["WebSite", "SoftwareApplication"]) expect(thing(type).publisher).toEqual({ "@id": thing("Organization")["@id"] });
+  });
+
+  it("says what the app is in the page's visible words: a free developer tool for the Mac", () => {
+    const app = thing("SoftwareApplication");
+    expect(app).toMatchObject({ name: "Code Factory", url: "https://codefactory.cloud/", applicationCategory: "DeveloperApplication" });
+    expect(app.operatingSystem).toMatch(/^macOS/);
+    for (const words of [app.name, app.description, app.operatingSystem]) expect(visible).toContain(words);
+    expect(app.offers).toEqual({ "@type": "Offer", price: 0, priceCurrency: "USD" });
+    expect(visible).toContain("Free, with no Code Factory account.");
+  });
+
+  it("has no rating or review, as there are none", () => {
+    expect(JSON.stringify(blocks)).not.toMatch(/"\w*(rating|review)\w*":/i);
+  });
+
+  it("is on no other page", () => {
+    const pages = readdirSync(DIST, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".html"));
+    expect(pages.length).toBeGreaterThan(20);
+    expect(pages.filter((f) => readFileSync(join(DIST, f), "utf8").includes("application/ld+json"))).toEqual(["index.html"]);
   });
 });
 

@@ -15,7 +15,7 @@ export default defineConfig({
     // In place of the one Starlight adds. A dated version of the terms stays out: /terms/ is in (src/legal.ts).
     sitemap({ filter: (page) => !/\/terms\/./.test(page) }),
     starlight({
-      // Title, summary and sidebar live in src/site-settings.mjs, which /llms.txt and the Markdown copies read too.
+      // Title, description and sidebar live in src/site-settings.mjs; /llms.txt and the Markdown copies read the title and sidebar too.
       title,
       description,
       // The footer: Starlight's own, then the maker and licence lines.
