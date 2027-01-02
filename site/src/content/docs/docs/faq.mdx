@@ -1,11 +1,81 @@
 ---
 title: FAQ / troubleshooting
-description: Common problems with Code Factory and how to fix them.
+searchTitle: "Code Factory FAQ: before you install, and common fixes"
+description: "What Code Factory is, where it runs, where your code goes and whether it's free, then fixes for common problems with sign-ins, jobs, merges and workers."
 ---
 
 import SourceLink from "../../../components/SourceLink.astro";
 
-## tmux or gh is missing
+## About Code Factory
+
+### What is Code Factory?
+
+Code Factory is a Mac app that runs the ready issues in your GitHub repos in Claude Code sessions, each on its own branch,
+and opens the pull requests. You watch the sessions in the console, a page in your browser, answer one when it needs you, and
+merge what they finish, or let Code Factory merge it. The [Overview](/docs/) has its main ideas.
+
+### What does it add to Claude Code alone?
+
+Code Factory does the work around Claude Code sessions that you would otherwise do by hand. It reads the issues you've
+labelled ready into [a queue](/docs/concepts/queue/), and starts each in [a session](/docs/concepts/jobs/#sessions) with a
+worktree and a branch of its own, several at once if you like. It tells you when a session needs you, pauses Auto before an
+account [runs out of usage](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap), and merges a pull request only
+once it passes [the merge gate](/docs/concepts/merging/#the-merge-gate). The sessions are ordinary Claude Code, on your own
+Claude account.
+
+### How does it differ from Claude Code's GitHub Action?
+
+Code Factory runs Claude Code sessions on your own machines, from a queue of ready issues, while Claude Code's GitHub Action
+runs in a GitHub Actions workflow, on GitHub's runners.
+
+- **Code Factory** uses your Mac, and any [workers](/docs/workers/) you add. You start a job from a repo's
+  [queue](/docs/concepts/queue/), or Auto does.
+- **The GitHub Action** starts when someone mentions `@claude` in an issue or a pull request, or on a GitHub event or a
+  schedule that you set in the workflow. See [Anthropic's documentation](https://code.claude.com/docs/en/github-actions).
+
+### Does it run on Linux or Windows?
+
+No, Code Factory runs only on a Mac ([Install](/docs/install/#requirements) has the macOS versions). If you have one, other
+machines can still take part:
+
+- A Linux machine can be a [worker](/docs/workers/), which runs jobs for the Mac.
+- A browser on any system, Windows and Linux too, can open the console through [remote access](/docs/remote-access/).
+
+### Where does my code go?
+
+Your code goes to GitHub and to Anthropic, as it does when you use git and Claude Code yourself. Claude Code sessions work on
+it on your own machines: your Mac, and any [workers](/docs/worker-sign-ins/#what-a-worker-holds) you add.
+
+Until you sign in to [Code Factory Cloud](/docs/code-factory-cloud/), which is optional, the app sends nothing to it; only a
+job you run on one of its cloud workers has its code there and not on a machine of yours.
+
+### Which Claude sign-in does it need?
+
+Code Factory needs Claude Code signed in with a claude.ai account. An account signed in with an API key runs no jobs. See
+[Signing an account in](/docs/concepts/accounts-and-usage/#signing-an-account-in).
+
+### Is it free?
+
+Yes, Code Factory is free, at work too, and needs no Code Factory account. Jobs run on your own Claude account. You pay only
+for what we host: [the Relay](/docs/code-factory-cloud/#the-relay-level) and [cloud workers](/docs/code-factory-cloud/#cloud-workers). See [Pricing](/pricing/).
+
+### What do cloud workers cost?
+
+Cloud workers cost a monthly subscription plus usage, up to [a cap you
+set](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap): [Pricing](/pricing/) has the amounts. Your own workers cost
+nothing in Code Factory.
+
+### Is Code Factory open source?
+
+No, Code Factory is source available, under the [Functional Source License](https://fsl.software/), `FSL-1.1-ALv2`. You
+can read, run, self-host and change it; what you can't do is use it to build a product that competes with Code Factory
+commercially. Each release becomes Apache-2.0 two years after it ships.
+
+<SourceLink />
+
+## Troubleshooting
+
+### tmux or gh is missing
 
 Homebrew installs both, and node, with Code Factory (see [Install](/docs/install/#requirements)). If one was removed
 since, install it again:
@@ -18,7 +88,7 @@ The menu bar app uses your login shell's `PATH`, so a tool your terminal finds i
 installed something in a place only an interactive shell adds to `PATH`, add it to your login shell's profile instead,
 then quit and reopen Code Factory.
 
-## gh is not signed in
+### gh is not signed in
 
 Code Factory reads issues, puts claims on them and merges pull requests as you, with `gh`'s sign-in. If `gh` isn't signed in,
 the [queue](/docs/concepts/queue/) can't be read. Check it, and sign in if it says you aren't:
@@ -28,7 +98,7 @@ gh auth status
 gh auth login
 ```
 
-## GitHub is limiting requests
+### GitHub is limiting requests
 
 A repo's card says **GitHub is limiting requests for now. Trying again at 3:15 PM.** when GitHub has had too many requests
 from your sign-in in a short time. The limit is on your GitHub account, so other tools that use it, and the jobs' own
@@ -44,13 +114,13 @@ reads every queue again and carries on. **Refresh from GitHub** doesn't make it 
   read.
 - Running jobs carry on. One whose next step depends on GitHub waits, and takes the step by itself afterwards.
 
-## A Claude account is not signed in
+### A Claude account is not signed in
 
 Auto pauses an account's repos when its login ends, and says so beside the Auto switch. In **Settings › Accounts**, click
 **Sign in** beside the account and finish the sign-in on claude.ai: Auto resumes by itself. See
 [Signing an account in](/docs/concepts/accounts-and-usage/#signing-an-account-in).
 
-## A job asks whether to trust its folder
+### A job asks whether to trust its folder
 
 The first time an account runs Claude Code in a repo, Claude Code asks whether to trust the folder. Code Factory never
 answers that for you: the job shows in **Needs you**. Click **Show window** to bring its terminal forward and answer
@@ -63,7 +133,7 @@ the machine the job runs on, with the sign-ins it holds. For a repo you don't kn
 `.mcp.json` files first. Claude Code's docs say [what waits for your
 trust](https://code.claude.com/docs/en/permissions#project-allow-rules-and-workspace-trust).
 
-## A job asks whether to use the full-screen renderer
+### A job asks whether to use the full-screen renderer
 
 Claude Code may offer to switch to its full-screen renderer when it starts. Click **Show window** and answer in the job's
 terminal. We recommend accepting, but either answer works with Code Factory.
@@ -78,7 +148,7 @@ This isn't asked for each repo. Claude Code offers it only while no renderer cho
 machine once you choose **Not now** or it has shown the offer on three launches. See
 [Claude Code's docs](https://code.claude.com/docs/en/fullscreen) for more.
 
-## A job shows Claude Code's welcome or sign-in screen
+### A job shows Claude Code's welcome or sign-in screen
 
 The job's account hasn't finished Claude Code's first-run setup on the machine the job runs on: a theme picker, then
 **Select login method**. The job shows in **Needs you**, with a note naming the machine. Click **Show window** and finish
@@ -88,7 +158,7 @@ To skip this next time, finish the setup for that account before you start jobs 
 [on this Mac](/docs/concepts/accounts-and-usage/#finishing-a-new-accounts-setup), or
 [on a worker](/docs/worker-sign-ins/#finish-the-first-run-setup).
 
-## A job stops on its Node version
+### A job stops on its Node version
 
 A job in **Needs you** with a line such as `NEEDS NODE: node >=26.15.1, but this machine has v25.2.0` found no Node new enough
 for Code Factory's own scripts. On this Mac, install one, then **Stop** the job and start it again. Your default Node and the repo's can stay
@@ -105,7 +175,7 @@ If a job's own build or tests ran on the wrong Node, look for a notice with the 
 `.nvmrc` may name a version that nvm doesn't have. See
 [Which Node a job uses](/docs/concepts/jobs/#which-node-a-job-uses).
 
-## A job is waiting on you
+### A job is waiting on you
 
 A job that needs an answer (a permission prompt, a dialog, or something its session [stopped to ask
 you](/docs/concepts/jobs/#when-a-session-stops-to-ask-you)) shows in **Needs you**, and the browser tab's
@@ -117,7 +187,7 @@ phone](/docs/using-the-console/#the-overview-tab): click or tap the job's row.
 A Claude terminal you opened shows there the same way (see
 [When a Claude terminal needs you](/docs/concepts/terminals/#when-a-claude-terminal-needs-you)).
 
-## macOS says Code Factory "was prevented from modifying apps on your Mac"
+### macOS says Code Factory "was prevented from modifying apps on your Mac"
 
 A program running in a session most likely tried to change an installed app, and macOS names Code Factory because it
 started the session. A common example is a test that starts the Google Chrome in `/Applications`, which may then try to
@@ -130,7 +200,7 @@ modify your installed apps. To avoid it, have browser tests use a browser of the
 If an update you started from the console or the menu bar fails at the same moment, macOS may have blocked brew from
 replacing Code Factory itself. [Update by hand](/docs/updating/#update-by-hand) in a terminal instead.
 
-## macOS says "Code Factory" would like to access files in your Desktop folder
+### macOS says "Code Factory" would like to access files in your Desktop folder
 
 The same prompt can come for Documents, Downloads, Music or Photos, often several in a row. A program running in a session
 most likely reached that folder, often through a search of the whole disk such as `find /`, and macOS names Code Factory
@@ -143,20 +213,20 @@ and Downloads, and Photos and music have entries of their own.
 Code Factory [tells every Claude session](/docs/concepts/jobs/#sessions) to stay out of your personal folders. That is
 guidance, not a block, so the prompts can still appear now and then.
 
-## A stuck merge
+### A stuck merge
 
 The pull request couldn't get through the [merge gate](/docs/concepts/merging/#the-merge-gate). The job shows as **merge
 stuck** in **Needs you**, with the reason, and keeps its session. Fix what's failing, in its window or on GitHub, then
 click **Merge** again; or merge the pull request yourself on GitHub. See
 [Stuck merges](/docs/concepts/merging/#stuck-merges).
 
-## Auto paused at the usage cap
+### Auto paused at the usage cap
 
 The repo's account has used 70% of its 5-hour or weekly window, or whatever you set as its **Usage cap**. Running jobs
 carry on, and Auto resumes by itself when the window resets. To let Auto run further, raise the cap in
 **Settings › Accounts**. See [Usage and the usage cap](/docs/concepts/accounts-and-usage/#usage-and-the-usage-cap).
 
-## This Mac is slow
+### This Mac is slow
 
 The [banner](/docs/using-the-console/#when-this-mac-is-slow) means that tmux, which the sessions on this Mac run in, took
 over 5 seconds to answer, twice in a row. Usually the Mac is busy with the jobs' builds and tests, or short of memory.
@@ -177,7 +247,7 @@ give the Mac less to do at once:
 - Quit other apps that use a lot of CPU or memory.
 - [Add a worker](/docs/add-a-worker/), so that jobs run on another machine.
 
-## A repo's jobs wait, or a worker is never used
+### A repo's jobs wait, or a worker is never used
 
 With Auto on, the repo's card says why. While its jobs wait, it names each machine Auto may use and what stops it, such as
 `Waiting for a worker: box is unreachable`. When its next job goes past the first kind of machine in the repo's order, the
@@ -190,12 +260,7 @@ With Auto on, the repo's card says why. While its jobs wait, it names each machi
 
 See [Where Auto puts a job](/docs/where-jobs-run/#where-auto-puts-a-job).
 
-## What do cloud workers cost?
-
-[Pricing](/pricing/) has what they cost, and what is free. Usage stops at a monthly cap you set (see [Billing, usage and the
-spend cap](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap)). Your own workers cost nothing in Code Factory.
-
-## A job says "worker unreachable"
+### A job says "worker unreachable"
 
 Code Factory can't reach the [worker](/docs/workers/) the job runs on: the network went, or the worker or this Mac slept.
 The job isn't failed. Its session carries on there, and Code Factory catches up once the worker answers.
@@ -208,7 +273,7 @@ added by its address `ssh -F ~/.config/code-factory/ssh_config <name> true`. If 
 To give up on the job, click **Stop**. See
 [When a worker can't be reached](/docs/worker-troubleshooting/#when-a-worker-cant-be-reached).
 
-## A worker needs node, or a repo's tool
+### A worker needs node, or a repo's tool
 
 Open the worker in **Settings › Workers** and click **Install** in its **Tools** step, which installs Node and the common
 tools (see [Install the tools](/docs/add-a-worker/#install-the-tools)). Any other is listed there for you to install on the
@@ -221,23 +286,15 @@ without it (see [Tools a repo needs](/docs/where-jobs-run/#tools-a-repo-needs)).
 Worker troubleshooting has what each message means: those that [stop every job](/docs/worker-troubleshooting/#needs-you),
 and those that [hold back some](/docs/worker-troubleshooting/#ready-with-a-warning), such as a repo's missing tool.
 
-## Copying text from the console's terminal
+### Copying text from the console's terminal
 
 Drag over the text and let go: it's copied. If it isn't, as in Safari, which refuses such a copy, hold Option while you
 drag, then press Cmd-C. On other systems than a Mac, hold Shift instead, then right-click the
 selection and choose **Copy**. See
 [Copying text from a terminal](/docs/using-the-console/#copying-text-from-a-terminal).
 
-## I can't open the console from another device
+### I can't open the console from another device
 
 [Remote access](/docs/remote-access/) is off until you turn it on. If you can't forward a port to this Mac (your ISP uses
 carrier-grade NAT, or the network isn't yours), use a [Cloudflare Tunnel](/docs/cloudflare-tunnel/).
 [The Relay level](/docs/code-factory-cloud/#the-relay-level), which is paid, does it without a domain of your own.
-
-## Is Code Factory open source?
-
-Code Factory is source available under the [Functional Source License](https://fsl.software/), `FSL-1.1-ALv2`. You
-can read, run, self-host and change it; what you can't do is use it to build a product that competes with Code Factory
-commercially. Each release becomes Apache-2.0 two years after it ships.
-
-<SourceLink />

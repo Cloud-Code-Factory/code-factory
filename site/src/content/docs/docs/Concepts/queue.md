@@ -1,6 +1,7 @@
 ---
 title: The queue
-description: Where Code Factory's work comes from (specs and issue groups), how a queue item is claimed, how to steer it with labels and Skip, the triage queue, and the lists of human and waiting issues and of open pull requests.
+searchTitle: How Code Factory queues your GitHub issues and specs
+description: How specs and groups of GitHub issues become Code Factory's work, what keeps an issue out, and how to steer the queue, triage issues and see open pull requests.
 ---
 
 Code Factory finds its work in your GitHub issues. Each repo you add has a **queue**: the work in it that's ready to

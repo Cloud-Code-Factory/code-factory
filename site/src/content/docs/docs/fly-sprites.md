@@ -1,5 +1,6 @@
 ---
 title: Fly Sprites
+searchTitle: Use a Fly Sprite as a Code Factory worker
 description: Use a Fly Sprite, a hosted sandbox that sleeps when it has no jobs, as a worker, with its setup step by step and how it stays awake while jobs run.
 ---
 

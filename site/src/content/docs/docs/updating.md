@@ -1,5 +1,6 @@
 ---
 title: Updating and uninstalling
+searchTitle: Update or uninstall Code Factory on a Mac
 description: How Code Factory tells you about a new release and updates with brew, what happens to running jobs, how to uninstall it, and where it keeps its state.
 ---
 

@@ -1,6 +1,7 @@
 ---
 title: Jobs and sessions
-description: What a job is, the Claude Code session that runs it, what its status means, how slots limit what runs at once, why nothing is starting, and what a failed job is.
+searchTitle: "Code Factory jobs: Claude Code sessions, statuses and slots"
+description: What a job and its Claude Code session are, what each status means, how slots limit what runs at once, and why nothing is starting or a job failed.
 ---
 
 When a [queue item](/docs/concepts/queue/) starts, it becomes a **job**. This page covers the job and

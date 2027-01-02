@@ -1,5 +1,6 @@
 ---
 title: Add a worker
+searchTitle: Add a Mac or Linux machine as a Code Factory worker
 description: Take a Mac or Linux machine from its address to its first job, step by step, with its capacity, setting it up by hand and the CLI.
 ---
 

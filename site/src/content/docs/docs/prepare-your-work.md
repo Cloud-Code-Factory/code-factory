@@ -1,6 +1,7 @@
 ---
 title: Prepare your work
-description: "From an idea to an issue Code Factory can build: the mattpocock-skills plugin, adding and setting up a repo and its labels, specs and tickets, triage, and what an issue needs without the plugin."
+searchTitle: Write GitHub issues and specs that Code Factory can build
+description: "Get issues ready for Code Factory to build: set up a repo and its labels, write specs and tickets, and triage, with or without the recommended plugin."
 ---
 
 Code Factory builds issues that are already written and labelled ready on GitHub. Writing them is your part, and the

@@ -1,5 +1,6 @@
 ---
 title: Worker troubleshooting
+searchTitle: Fix a Code Factory worker that takes no jobs
 description: What a worker's state, problems and warnings mean and how to fix each one, from Needs you, Unreachable and Asleep to outdated encryption and a locked Keychain.
 ---
 

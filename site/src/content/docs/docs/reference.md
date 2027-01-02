@@ -1,6 +1,7 @@
 ---
 title: Reference
-description: Every code-factory command and its flags, the startup flags, each field of the config file and each of a repo's settings, with defaults and where each is in Settings.
+searchTitle: Code Factory commands, flags, config file and repo settings
+description: Every code-factory command and flag, each field of the config file and each of a repo's settings, with its default and where it is in Settings.
 ---
 
 Look up a command, a flag or a setting here. You need none of it to use Code Factory: the console's **Settings** (the gear

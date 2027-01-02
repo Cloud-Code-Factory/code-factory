@@ -703,6 +703,43 @@ test("Deploy site with no ref takes the latest plain version on the tap, and sto
   }
 });
 
+test("Deploy site has the full history and the tags, which the pages' dates come from, and stops without them", () => {
+  const { jobs } = parseWorkflow(readFileSync(join(workflowsDir, "site.yml"), "utf8"));
+  const { steps } = jobs.get("deploy");
+  const checkout = steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.equal(steps[checkout].with["fetch-depth"], 0);
+  const check = steps.findIndex((s) => s.name === "Check the history and the tags");
+  assert.ok(checkout < check && check < steps.findIndex((s) => s.name === "Build"));
+
+  const temp = mkdtempSync(join(tmpdir(), "site-history-"));
+  try {
+    const env = { PATH: process.env.PATH, HOME: temp, GIT_CONFIG_NOSYSTEM: "1" };
+    const git = (...args) => {
+      const { status, stderr } = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: temp, env, encoding: "utf8" });
+      assert.equal(status, 0, stderr);
+    };
+    const run = (dir) => {
+      const { status, stdout } = spawnSync("bash", ["-e", "-c", steps[check].run], { cwd: join(temp, dir), env, encoding: "utf8" });
+      return [status, stdout];
+    };
+    git("init", "-q", "full");
+    for (const message of ["one", "two"]) git("-C", "full", "commit", "-q", "--allow-empty", "-m", message);
+    const untagged = run("full");
+    assert.equal(untagged[0], 1);
+    assert.match(untagged[1], /^::error::.*tags/);
+
+    git("-C", "full", "tag", "v1.0.0");
+    assert.deepEqual(run("full"), [0, ""]);
+
+    git("clone", "-q", "--depth", "1", "--branch", "v1.0.0", `file://${join(temp, "full")}`, "shallow");
+    const shallow = run("shallow");
+    assert.equal(shallow[0], 1);
+    assert.match(shallow[1], /^::error::.*history/);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
 test("a workflow others call may read secrets, but not an environment's, which its caller never passes", () => {
   const wf = (job) => `${TRUSTED}on: {workflow_call: }\njobs:\n  a: ${JSON.stringify(job)}\n`;
   const steps = [{ run: "x", env: { T: "${{ secrets.T }}" } }];

@@ -1,6 +1,7 @@
 ---
 title: Terminals
-description: The terminals you open by hand in a repo (a shell, a Claude session, or one that triages or explains an issue or reviews a pull request), and what happens when one needs you.
+searchTitle: Open a shell or Claude Code terminal in Code Factory
+description: Open a shell or a Claude session in a repo by hand, or a terminal that triages an issue or reviews a pull request, and see what happens when one needs you.
 ---
 
 A **terminal** is a window you open by hand in a repo, beside the [jobs](/docs/concepts/jobs/) Code Factory runs there.

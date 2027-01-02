@@ -3,10 +3,10 @@
 // line: "Source available under FSL-1.1-ALv2", with "Source" linking the repo only once `sourcePublic` in
 // src/licence.mjs is on, then a link to Code Factory Cloud's status page (src/cloud.mjs). For the docs' footer (Footer.astro) and the product pages' (layouts/ProductPage.astro), which style it.
 import { cloudStatus } from "../cloud.mjs";
-import { licence, sourcePublic, sourceRepo } from "../licence.mjs";
+import { licence, maker, sourcePublic, sourceRepo } from "../licence.mjs";
 ---
 
-<p class="made-by">Made by <a href="https://bksoftwaredevelopment.com">BK Software Development</a></p>
+<p class="made-by">Made by <a href={maker.url}>{maker.name}</a></p>
 <p class="licence-line">
   {sourcePublic ? <a href={sourceRepo}>Source</a> : "Source"} available under <a href={licence.url}>{licence.id}</a>
 </p>

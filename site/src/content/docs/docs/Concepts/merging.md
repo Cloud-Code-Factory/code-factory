@@ -1,5 +1,6 @@
 ---
 title: Merging
+searchTitle: "How Code Factory merges pull requests: the merge gate"
 description: When a job's pull request merges, what it must pass first, and what to do when a merge gets stuck.
 ---
 
