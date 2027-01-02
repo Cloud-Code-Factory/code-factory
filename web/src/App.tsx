@@ -631,6 +631,7 @@ export function App() {
                   overview={
                     <PanelOverview
                       state={load.state}
+                      problem={problem}
                       onOpen={showKey}
                       onResumed={resumed}
                       onRepos={() => setSide("repos")}

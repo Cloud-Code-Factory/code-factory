@@ -208,6 +208,34 @@ describe("the buttons on the rows of the side panel's Overview", () => {
     await waitFor(() => expect(posts(api)).toContainEqual({ method: "POST", path: "/api/merge", token: FAKE_TOKEN, body: { id: "j3" } }));
   });
 
+  it("do nothing just after a refusal came over the panel", async () => {
+    const api = open({ jobs: [merging, failed], needsYou: [waits(merging)] });
+    api.dismissRefusal = { status: 409, error: "no such job" };
+    const view = await showView("Overview");
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1e6);
+    fireEvent.click(within(view).getByRole("button", { name: /^Dismiss / }));
+    await screen.findByText(/no such job/);
+    const merge = within(view).getByRole("button", { name: /^Merge / });
+    fireEvent.click(merge, { detail: 1, clientX: 600, clientY: 500 });
+    clock.mockRestore();
+    expect(merge).toBeEnabled();
+    expect(posts(api).map((c) => c.path)).toEqual(["/api/dismiss"]);
+  });
+
+  it("do nothing just after a row above got its buttons", async () => {
+    const api = open({ autoHeld: true, jobs: [asking, merging], needsYou: [waits(asking), waits(merging)] });
+    const view = await showView("Overview");
+    const merge = () => within(view).getByRole("button", { name: `Merge ${merging.name}` });
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1e6);
+    api.state = { ...api.state, jobs: [{ ...asking, canMerge: true }, merging] };
+    fireEvent.click(screen.getByRole("button", { name: "Pause all starting" })); // reads the state again
+    await within(view).findByRole("button", { name: `Merge ${asking.name}` });
+    fireEvent.click(merge(), { detail: 1, clientX: 600, clientY: 600 });
+    clock.mockRestore();
+    expect(merge()).toBeEnabled();
+    expect(posts(api).filter((c) => c.path === "/api/merge")).toEqual([]);
+  });
+
   it("Resume shows the job's window in front, though it was minimized, the keyboard staying where it was", async () => {
     const api = open({ jobs: [{ ...failed, status: "working", live: true, failed: false, canResume: false }, running] });
     const view = await showView("Overview");
