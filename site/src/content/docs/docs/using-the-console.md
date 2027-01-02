@@ -232,7 +232,7 @@ window's link (a reload, a notification's tap), it opens on that window, with **
 
 ### The Overview tab
 
-![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
+![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, three human issues from two repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
 
 **Overview** is one page to scroll, and the same as the side panel's view on the desktop. It names
 work by the title of its spec, issue or pull request, and leaves out a section with nothing in it. From top to bottom:

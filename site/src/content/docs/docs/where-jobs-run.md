@@ -86,7 +86,7 @@ workers](#which-jobs-run-on-a-worker):
   listed under **Install by hand**, with the repo that needs it: Code Factory doesn't guess where it comes from. Install it on
   the worker, then click **Check again**.
 
-![A repo's settings with workers: Where jobs run with My workers first, then The Mac, Never use workers off, and Commands its jobs need on a worker set to just, go, make and protoc, under it the hint that jobs go only to workers that have them and the commands the workers already have; below it the open Install commands section, 1 needed, with a line for just, which has a command, and one for protoc, which mini lacks](../../../assets/shots/repo-settings.png)
+![A repo's settings with workers: Where jobs run with My workers first, then The Mac, Never use workers off, and Commands its jobs need on a worker set to just, go, make and protoc, under it the hint that jobs go only to workers that have them and the commands the workers already have; below it the open Install commands section, 1 needed, with a line for just, which has a command, and one for protoc, which mini lacks; and under those the repo's labels, the human and waiting ones with a hint each, its skip labels, Merge and Model](../../../assets/shots/repo-settings.png)
 
 ### Your own install commands
 
