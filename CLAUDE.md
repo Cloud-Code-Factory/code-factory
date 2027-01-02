@@ -50,7 +50,7 @@ The public site's pages (Home, the product page at `/`, whose words are in `site
 - **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
 - **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the By hand on menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.
 - **Code Factory Cloud**: everything that needs it: signing in, subscribing, the Relay level and cloud workers. Other pages keep at most a sentence and a link, except Reference, which has its commands and fields, **Pricing**, and the next page. **Set up a cloud worker**: the steps from signing in to a first job on one, with a picture of each; what isn't a step stays on Code Factory Cloud.
-- **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: a common problem and its fix.
+- **Updating and uninstalling**: these, and where state is kept. **Reference**: every command, flag, config field and repo setting, with its default. **FAQ / troubleshooting**: the questions people ask before installing, then a common problem and its fix.
 - **Pricing**: what is free, and what Code Factory Cloud costs (ADR 0023). It is the one home for prices: no other page states one, only links to it.
 - Home, when something it says stops being true.
 
