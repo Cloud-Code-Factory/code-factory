@@ -16,7 +16,7 @@ const dates = tagDates();
       <>
         <h2 id={id}>
           {heading(id)}
-          {date && <time datetime={date.toISOString()}>{day(date)}</time>}
+          {date && <> <time datetime={date.toISOString()}>{day(date)}</time></>}
         </h2>
         <Fragment set:html={nestedHtml(id, rendered!.html)} />
       </>
@@ -26,7 +26,7 @@ const dates = tagDates();
 
 <style>
   time {
-    margin-inline-start: 0.5rem;
+    margin-inline-start: 0.25rem;
     font-size: var(--sl-text-sm);
     font-weight: normal;
     color: var(--sl-color-gray-3);
