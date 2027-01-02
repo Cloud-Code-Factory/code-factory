@@ -53,17 +53,17 @@ describe("a Claude terminal waiting on you", () => {
     await waitFor(() => expect(win).toContainElement(document.activeElement as HTMLElement));
   });
 
-  it("marks its window, its taskbar button, its Terminals and Triage rows, the Terminals button and the tab's icon, and flashes as it starts", async () => {
+  it("marks its window, its taskbar button, its Terminals and Triage rows, the Overview button and the tab's icon, and flashes as it starts", async () => {
     const api = installFakeApi({ repos: [widgets(false)], jobs: [], terminals: [idle] });
     open();
     const win = await screen.findByRole("article", { name: "widgets-triage-9" });
     const bar = screen.getByRole("toolbar", { name: "Windows" });
-    const terminals = screen.getByRole("button", { name: "Terminals" });
+    const overview = screen.getByRole("button", { name: "Overview" });
     const icon = () => document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href;
     const plainIcon = icon();
     expect(win.querySelector("[data-badge]")).toBeNull();
     expect(within(win).queryByText("needs you")).not.toBeInTheDocument();
-    expect(within(terminals).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
+    expect(within(overview).queryByRole("img", { name: "Needs you" })).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", { name: "Triage (1)" }));
     const row = within(screen.getByRole("list", { name: "Triage" })).getByRole("listitem");
     expect(row).not.toHaveTextContent("needs you");
@@ -74,8 +74,9 @@ describe("a Claude terminal waiting on you", () => {
     expect(win.querySelector("[data-badge]")).not.toBeNull();
     expect(within(win).getByText("needs you")).toHaveAttribute("data-status", "needs-you");
     expect(within(bar).getByRole("button", { name: "widgets-triage-9, needs you" })).toHaveAttribute("data-flash");
-    expect(within(terminals).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
-    expect(terminals).toHaveAccessibleDescription("1 running, a terminal needs you");
+    expect(within(overview).getByRole("img", { name: "Needs you" })).toBeInTheDocument();
+    expect(overview).toHaveAccessibleDescription("a terminal needs you");
+    expect(screen.getByRole("button", { name: "Terminals" })).toHaveAccessibleDescription("1 running");
     expect(icon()).not.toBe(plainIcon);
     const waiting = within(screen.getByRole("list", { name: "Triage" })).getByRole("listitem");
     expect(waiting).toHaveTextContent("needs you");

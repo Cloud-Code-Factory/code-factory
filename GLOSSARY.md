@@ -36,11 +36,11 @@ _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 A way the desktop arranges its windows, on until turned off: the window in front is big, and the others are small in a column beside it. A click on a small one makes them trade places. When there are more than the column holds, those used longest ago are minimized, and they come back when there is room or when Spotlight is turned off; one minimized by hand stays minimized. Only one of Spotlight and Auto tile is on at a time. A phone has none.
 
 **Overview**:
-The first tab of the console on a phone, and where it opens: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. The Windows tab beside it lists every window instead. The desktop has none.
+The first tab of the console on a phone, and where it opens there, and the first view of the desktop's side panel: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap or click opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. A phone's Windows tab and the desktop's Terminals view list every job and terminal by its window's name instead.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Needs you**:
-Every job and Claude terminal waiting on you, the longest waiting first, each with why. The desktop shows it as a chip in the header that opens the list; a phone, at the top of Overview; a wall display, over all of its screen but the foot (the accounts, the workers and any graph).
+Every job and Claude terminal waiting on you, the longest waiting first, each with why. The console shows it at the top of Overview, and the desktop also as a chip in the header that opens the list; a wall display, over all of its screen but the foot (the accounts, the workers and any graph).
 _Avoid_: banner, alerts
 
 **Not responding**:
@@ -306,7 +306,7 @@ _Avoid_: remote password, device key
 
 **Wall display**:
 A page that only shows what Code Factory is doing (what needs you, what is running and when it should finish, what failed, what is up next), for a screen that is always on, and the screen showing it. It has nothing to press, and works at the LAN level alone. The finish is the **finish estimate** over all repos, worked out by the Mac as the console's is, and shows only while jobs run that don't wait on you. The Mac's console can set one up on the screen of a worker that runs Raspberry Pi OS, as the worker's own user, and then repairs or removes it (ADR 0020). It shows every machine's resource use now, and on a worker's own screen a graph of that worker's last 30 minutes; the Mac knows which worker that is by the address the display asks from. It also shows what each cloud worker has used this month, in dollars, to anyone who can see the screen; never the account's total or spend cap. One choice covers every wall display: light, dark, or each as its device is. While the Mac is slow to answer, its last data stays up, with its age once that is over 15 seconds; after 75 seconds without an answer, a message that the Mac can't be reached takes over. That goes by the answers the display gets, not by whether the Mac counts as a **slow Mac**.
-_Avoid_: dashboard, kiosk, status page, overview (a phone's tab of the console)
+_Avoid_: dashboard, kiosk, status page, overview (a phone's tab and the desktop side panel's view, in the console)
 
 **Night hours**:
 The daily hours, by the Mac's clock, in which every wall display may be dimmed: one setting for all of them, off until the operator turns it on. Outside them a wall display is never dimmed, but for one that was as the Mac stopped answering: it stays so until the Mac answers.
@@ -353,5 +353,5 @@ The link a remote device opens the console with: the Mac's LAN address with the 
 _Avoid_: share link, invite link
 
 **Resource use**:
-Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them. The console shows it now (a phone's Overview, the machines' alone), and the wall display shows the machines' now, never a job's. Only the last 30 minutes of each worker's are kept, in memory, for the graph on a wall display on that worker.
+Each machine's CPU and memory (this one's and each worker's), and each job's or blank terminal's share of them. The console shows it now (Overview, the machines' alone), and the wall display shows the machines' now, never a job's. Only the last 30 minutes of each worker's are kept, in memory, for the graph on a wall display on that worker.
 _Avoid_: stats, metrics, load

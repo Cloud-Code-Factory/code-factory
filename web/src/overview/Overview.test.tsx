@@ -155,14 +155,6 @@ describe("the console on a phone: the Overview tab", () => {
     expect(await items()).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Go to Repos" })).not.toBeInTheDocument();
   });
-
-  it("isn't on the desktop", async () => {
-    screenWidth(1400);
-    open({ jobs: [asking], needsYou: [waits(asking)] });
-    expect(await screen.findByRole("article", { name: "widgets-spec-2" })).toBeInTheDocument();
-    expect(screen.queryByText("Gift cards at checkout")).not.toBeInTheDocument();
-    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
-  });
 });
 
 describe("a window opened from Overview", () => {

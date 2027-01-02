@@ -2,7 +2,7 @@ import type { WorkerHealth } from "./generated/server";
 import { MachineIcon, type WorkerKind } from "./MachineIcon";
 import { healthWords } from "./sharedWords";
 
-// MachineName is a machine's name behind a dot for how it is and the icon of its kind, in a phone's Overview and on the
+// MachineName is a machine's name behind a dot for how it is and the icon of its kind, in Overview and on the
 // wall display. No worker says the Mac. The dot's colour is the stylesheet's (console.css, display.css), by the
 // data-health of the element it is in. A worker that is OK has only its dot to say so, so a screen reader hears it there;
 // the caller has a word for any other health. kind is as MachineIcon's.

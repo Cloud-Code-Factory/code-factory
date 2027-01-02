@@ -1,7 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/react";
 
 // The side panel's views: showView presses a rail button unless its view already shows, and returns the view.
-export async function showView(name: "Repos" | "Terminals"): Promise<HTMLElement> {
+export async function showView(name: "Overview" | "Repos" | "Terminals"): Promise<HTMLElement> {
   const rail = await screen.findByRole("navigation", { name: "Side panel views" });
   const button = within(rail).getByRole("button", { name });
   if (button.getAttribute("aria-pressed") !== "true") fireEvent.click(button);

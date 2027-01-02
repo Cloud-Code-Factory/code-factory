@@ -61,7 +61,7 @@ export function RepoPanel({
   repo: RepoState;
   paused?: boolean; // the global Pause
   defaultOpen?: boolean; // open unless toggled by hand
-  // Given while the card is asked for from elsewhere (a phone's Overview): the card opens if it is collapsed, as its
+  // Given while the card is asked for from elsewhere (Overview): the card opens if it is collapsed, as its
   // header does it, then this is called with it, once.
   onReveal?: (card: HTMLElement) => void;
   jobs?: Job[]; // its jobs, for the collapsed summary
