@@ -5,7 +5,8 @@
 import { describe, expect, it } from "vitest";
 import worker from "../worker/index";
 
-// The built site, as ASSETS serves it: a page's index.html and index.md, and a 404 for anything else.
+// The built site, as ASSETS serves it: a page's index.html and index.md, a temporary redirect to a page from its other
+// forms, and a 404 for anything else.
 const files: Record<string, [string, string]> = {
   "/docs/": ["<h1>Overview</h1>", "text/html; charset=utf-8"],
   "/docs/index.md": ["# Overview", "application/octet-stream"],
@@ -13,10 +14,21 @@ const files: Record<string, [string, string]> = {
   "/docs/install/index.md": ["# Install", "application/octet-stream"],
   "/": ["<h1>Code Factory</h1>", "text/html; charset=utf-8"],
   "/index.md": ["# Code Factory", "application/octet-stream"],
+  "/404": ["<h1>404</h1>", "text/html; charset=utf-8"],
+};
+const redirects: Record<string, string> = {
+  "/pricing": "/pricing/",
+  "/pricing.html": "/pricing/",
+  "/pricing/index": "/pricing/",
+  "/pricing/index.html": "/pricing/",
+  "/%70ricing/": "/pricing/",
+  "/docs": "/docs/",
+  "/404.html": "/404",
 };
 const assets = {
   fetch: async (req: Request) => {
-    const path = new URL(req.url).pathname;
+    const { pathname: path, search } = new URL(req.url);
+    if (redirects[path]) return new Response(null, { status: 307, headers: { Location: redirects[path] + search } });
     const file = files[path];
     if (!file) return new Response("<h1>404</h1>", { status: 404, headers: { "Content-Type": "text/html" } });
     if (req.headers.get("If-None-Match") === `"${path}"`) return new Response(null, { status: 304 });
@@ -175,6 +187,57 @@ describe("the docs root", () => {
       expect(res.headers.get("content-type")).toBe("text/markdown; charset=utf-8");
       expect(await res.text()).toBe("# Overview");
     }
+  });
+});
+
+describe("a Markdown copy's canonical address", () => {
+  const ask = (path: string, headers: Record<string, string>) =>
+    worker.fetch(new Request(`https://codefactory.cloud${path}`, { headers }), { ASSETS: assets });
+
+  it.each([
+    ["/", "/index.md"],
+    ["/docs/", "/docs/index.md"],
+    ["/docs/install/", "/docs/install/index.md"],
+  ])("is the HTML page %s, asked for by its address or by Accept, and on a 304", async (path, copy) => {
+    const asks: [string, Record<string, string>][] = [
+      [copy, {}],
+      [`${copy}?a=1`, {}],
+      [path, { Accept: "text/markdown" }],
+    ];
+    for (const [asked, headers] of asks) {
+      for (const status of [200, 304]) {
+        const res = await ask(asked, status === 304 ? { ...headers, "If-None-Match": `"${copy}"` } : headers);
+        expect(res.status, asked).toBe(status);
+        expect(res.headers.get("link"), asked).toBe(`<https://codefactory.cloud${path}>; rel="canonical"`);
+        expect(res.headers.get("x-robots-tag"), asked).toBeNull();
+      }
+    }
+  });
+
+  it("isn't named for a copy that isn't there", async () => {
+    expect((await ask("/nope/index.md", {})).headers.get("link")).toBeNull();
+  });
+});
+
+describe("a page's other forms", () => {
+  it.each(["/pricing", "/pricing.html", "/pricing/index", "/pricing/index.html", "/%70ricing/"])(
+    "301-redirects %s to the page, keeping the query",
+    async (path) => {
+      for (const accept of [BROWSER, "text/markdown", undefined]) {
+        await expectRedirect(path, 301, "/pricing/", accept);
+        await expectRedirect(`${path}?x=1&b=%20x`, 301, "/pricing/?x=1&b=%20x", accept);
+      }
+    },
+  );
+
+  it("301-redirects /docs to the overview", async () => {
+    await expectRedirect("/docs", 301, "/docs/");
+  });
+
+  it("leaves a redirect to something other than a page's address as it is", async () => {
+    const res = await get("https://codefactory.cloud/404.html");
+    expect(res.status).toBe(307);
+    expect(res.headers.get("location")).toBe("/404");
   });
 });
 

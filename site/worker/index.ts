@@ -4,7 +4,8 @@
 //
 // Each page also has a Markdown copy, /<page>/index.md. A page request whose Accept prefers text/markdown to
 // text/html gets that copy; a browser gets the HTML, with a Link header naming the copy. Both send Vary: Accept. A
-// direct request for an index.md is Markdown whatever Accept says.
+// direct request for an index.md is Markdown whatever Accept says. A copy's Link header names the HTML page as canonical,
+// so that search engines keep that one.
 interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
@@ -42,20 +43,20 @@ export default {
 
     if (url.pathname.endsWith("/index.md")) {
       const res = await env.ASSETS.fetch(request);
-      return found(res) ? withHeaders(res, { "Content-Type": MARKDOWN }) : res;
+      return found(res) ? withHeaders(res, { "Content-Type": MARKDOWN, Link: canonical(url.pathname) }) : res;
     }
 
-    if (!url.pathname.endsWith("/")) return env.ASSETS.fetch(request);
+    if (!url.pathname.endsWith("/")) return permanent(await env.ASSETS.fetch(request), url);
 
     const copy = new URL(`${url.pathname}index.md`, url.origin);
     if (prefersMarkdown(request.headers.get("Accept"))) {
       const res = await env.ASSETS.fetch(new Request(copy, request));
       // A 304 is the copy too: the client revalidating the Markdown it holds.
-      if (found(res)) return withHeaders(res, { "Content-Type": MARKDOWN, Vary: "Accept" });
+      if (found(res)) return withHeaders(res, { "Content-Type": MARKDOWN, Vary: "Accept", Link: canonical(copy.pathname) });
       // No copy (not a page): fall through to the HTML, and so the 404 page.
     }
     const res = await env.ASSETS.fetch(request);
-    if (!found(res)) return res;
+    if (!found(res)) return permanent(res, url);
     return withHeaders(res, { Vary: "Accept", Link: `<${copy.href}>; rel="alternate"; type="text/markdown"` });
   },
 };
@@ -67,6 +68,22 @@ function redirectFor(path: string): string | null {
   const [, page, form] = path.match(/^(.*?)(\/|\.html|\/index(?:\.html|\.md)?)?$/)!;
   const rest = form === "/index.md" ? form : "/";
   return MOVED.has(page) ? `/docs${page}${rest}` : null;
+}
+
+// ASSETS answers a page's other forms (/pricing, /pricing.html) with a temporary redirect to its address, which ends in a
+// slash. That address is for good, so the redirect is made a 301, with the query. Any other answer stays as it is.
+function permanent(res: Response, url: URL): Response {
+  const location = res.headers.get("Location");
+  if ((res.status !== 307 && res.status !== 302) || !location) return res;
+  const page = new URL(location, url);
+  if (page.origin !== url.origin || !page.pathname.endsWith("/")) return res;
+  page.search = url.search;
+  return Response.redirect(page.href, 301);
+}
+
+// The Link header of the Markdown copy at a path: its HTML page is the original.
+function canonical(copy: string): string {
+  return `<https://${HOST}${copy.slice(0, -"index.md".length)}>; rel="canonical"`;
 }
 
 // Whether ASSETS found the file: a 2xx, or a 304 to a conditional request for it.
