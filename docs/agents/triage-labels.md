@@ -16,6 +16,10 @@ One more label is our own, with no role in the skills:
   `ready-for-agent` or `ready-for-human`, so no job starts on it; once that has happened, the maintainer puts the ready label back.
   When the wait is for another issue in this repo, keep the ready label and block the issue with that one instead.
 
+**Code Factory keeps `ready-for-human` and `waiting` out of its queue**, even with the ready label on: an issue, spec or ticket
+with either is never picked for a job, and what it blocks is held out. They are the repo's **Human label** and **Waiting label** in
+its settings there, so a rename goes in both places.
+
 **A spec doesn't get the ready label** in this repo, whatever a skill such as `/to-spec` says: its tickets' labels decide when it is
 built. Publish the spec without `ready-for-agent`, and put the label on the tickets `/to-tickets` makes. The queue holds out a ready
 issue that has no sub-issues and reads as a spec (both a `User Stories` and an `Implementation Decisions` heading), but a spec written

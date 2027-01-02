@@ -45,7 +45,7 @@ export function repo(name: string, more: Partial<RepoState> = {}): RepoState {
     sessionsAtOnce: 1,
     issuesPerGroup: 5,
     onlyAssignedToMe: false,
-    labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+    labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
     skipLabels: [],
     merge: "ask",
     autoRunsOn: ["mac"],

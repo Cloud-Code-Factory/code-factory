@@ -26,6 +26,12 @@ export interface Labels {
    * Triage marks the issues waiting for triage: the repo's triage queue. Nothing in it is started by Auto.
    */
   triage: string; // needs-triage
+  /**
+   * Human marks the issues a person has to do, and Waiting those that wait for something outside the repo's issues: no job
+   * is started on either, whatever other labels they have. They aren't looked for on GitHub, so one it hasn't got gives no warning.
+   */
+  human: string; // ready-for-human
+  waiting: string; // waiting
 }
 /**
  * ClaudeFolder is a Claude config folder found on the machine, offered as a named account: its ConfigDir as the

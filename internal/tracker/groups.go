@@ -109,6 +109,10 @@ func (t *tracker) whyNot(n int) string {
 func (t *tracker) unfit(n int) string {
 	is := t.open[n]
 	l := t.repo.Labels
+	// First, so that what it blocks says what has to happen: a human or waiting issue seldom has the ready label.
+	if why := t.aside(n); why != "" {
+		return why
+	}
 	if why := t.places[n].why(); why != "" {
 		return why
 	}
@@ -168,7 +172,8 @@ func (t *tracker) chain(n int) []int {
 
 // readBlockers reads the blockers of ns, side by side (readsAtOnce at a time): every open issue that could go in a
 // group by itself (every issue blockedBecause looks at the blockers of, since it goes no further than a blocker that
-// couldn't), and every ready ticket of a spec that could be picked (every one buildable looks at).
+// couldn't), and every ready ticket of a spec that could be picked but the human and waiting ones (every one buildable
+// looks at the blockers of).
 func (t *tracker) readBlockers(ns []int) error {
 	bss := make([][]int, len(ns))
 	if err := fanOut(t.ctx, len(ns), func(ctx context.Context, i int) error {
@@ -210,10 +215,10 @@ func (t *tracker) noneBuildable(tickets, ready []int) (why string, outside bool)
 }
 
 // buildable says why the spec ticket n can't start, by implement-spec's rule, or is "" when it can: it has the ready
-// label, none of its open blockers is outside the spec (tickets), and each inside it can start itself. path is the
+// label and is no human or waiting issue, none of its open blockers is outside the spec (tickets), and each inside it can start itself. path is the
 // chain of tickets being checked, to find a cycle; seen is the answers so far, so a web of tickets blocking each other
 // is walked once (a ticket that meets a cycle is in one, or waits on one, whatever path reached it). readBlockers has
-// read every ready ticket's blockers.
+// read the blockers of every ready ticket that is no human or waiting issue.
 func (t *tracker) buildable(n int, tickets, path []int, seen map[int]string) string {
 	if why, ok := seen[n]; ok {
 		return why
@@ -224,6 +229,9 @@ func (t *tracker) buildable(n int, tickets, path []int, seen map[int]string) str
 }
 
 func (t *tracker) buildableNow(n int, tickets, path []int, seen map[int]string) string {
+	if why := t.aside(n); why != "" {
+		return why
+	}
 	if l := t.repo.Labels.Ready; !t.open[n].has(l) {
 		return "isn't labelled " + l
 	}
@@ -231,6 +239,9 @@ func (t *tracker) buildableNow(n int, tickets, path []int, seen map[int]string) 
 	for _, b := range t.blockers[n] {
 		switch {
 		case !slices.Contains(tickets, b):
+			if why := t.aside(b); why != "" {
+				return fmt.Sprintf("is blocked by #%d, which %s%s", b, why, outsideTheSpec)
+			}
 			return fmt.Sprintf("is blocked by #%d%s", b, outsideTheSpec)
 		case slices.Contains(path, b):
 			return fmt.Sprintf("is blocked by #%d%s", b, aCycle)

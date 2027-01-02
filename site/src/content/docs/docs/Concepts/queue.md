@@ -53,20 +53,21 @@ error and nothing in that repo is picked, since nothing would say which issues a
 
 **What a job builds.** One job does the spec's tickets on one branch, and ends in one pull request. It builds only the
 tickets with the ready label: one that still needs information (labelled `needs-info`, say) is left open for later, and
-so is the spec until its last ticket is built. It also leaves out a ticket that waits on an open blocker outside the
+so is the spec until its last ticket is built. It also leaves out a ticket with the repo's
+[human or waiting label](#human-and-waiting-issues), one that waits on an open blocker outside the
 spec, and every ticket that waits on one left out.
 
-**When a spec is picked.** At least one of its tickets must be able to start: the ticket has the ready label, none of its
-open blockers is outside the spec, and each open blocker inside the spec can start itself. Until then the spec is held,
+**When a spec is picked.** At least one of its tickets must be able to start: the ticket has the ready label and neither
+the human nor the waiting label, none of its open blockers is outside the spec, and each open blocker inside the spec can start itself. Until then the spec is held,
 with why:
 
 - "has no ticket labelled ready-for-agent" when the spec has the ready label but none of its open tickets does. A spec
   without the label and with no ready ticket isn't listed at all;
-- "no ready ticket can start: …" when each ready ticket waits on a blocker, naming one, such as
+- "no ready ticket can start: …" when each ready ticket waits on a blocker or has the human or waiting label, naming one, such as
   `no ready ticket can start: #110 is blocked by #106, outside the spec`. Tickets whose blockers form a cycle are
   held the same way.
 
-Once the blocker closes, the spec is back in the queue.
+Once the blocker closes, or the label is taken off, the spec is back in the queue.
 
 **A spec with the repo's triage label** is neither queued nor held, even if it has the ready label too: it stays under
 [Triage](#the-triage-queue) until you take the triage label off.
@@ -146,18 +147,33 @@ An open issue isn't picked, as a spec or in a group, when:
 - it's a plain issue without the ready label, or a spec with no ticket that has it (the spec's own label doesn't
   matter);
 - it's a spec with the triage label;
+- it has the repo's [human or waiting label](#human-and-waiting-issues), as a plain issue, a spec or a ticket;
 - it's claimed by a job already (it has the in-progress label);
 - you skipped it;
-- it has one of the repo's **Skip labels**, set in the repo's settings (`waiting`, say);
+- it has one of the repo's **Skip labels**, set in the repo's settings (`blocked`, say);
 - the repo is set to **Only assigned to me**, and it isn't assigned to you (the account `gh` is signed in as);
 - it's [a spec with no tickets yet](#a-spec-with-no-tickets-yet);
 - one of its blockers is kept out for any of these reasons;
-- for a spec, none of its ready tickets can start, since each waits on an open blocker outside the spec, or on a
-  ticket that can't start ("no ready ticket can start: …", see [Specs](#specs)).
+- for a spec, none of its ready tickets can start, since each has the human or waiting label, or
+  waits on an open blocker outside the spec or on a ticket that can't start ("no ready ticket can start: …", see [Specs](#specs)).
 
 The labels' names are set per repo, in the repo's settings (the gear by its name): **Ready label**,
-**In-progress label** and **Triage label**. When one of them isn't on GitHub yet, the card says so, with a **Create**
-button. Nothing starts in a repo until its in-progress label exists.
+**In-progress label**, **Triage label**, **Human label** and **Waiting label**. When one of the first three isn't on
+GitHub yet, the card says so, with a **Create** button. Nothing starts in a repo until its in-progress label exists.
+
+### Human and waiting issues
+
+Some issues aren't for a job. The **human label** (`ready-for-human`) marks what a person has to do, and the **waiting
+label** (`waiting`) what waits for something outside the repo's issues, such as a launch. Nothing with either is picked,
+even with the ready label on. A spec is held back whole. A ticket is left out of its spec's job, with the tickets that wait on
+it, and the rest of the spec is still built.
+
+An issue that one of them blocks is held out, and the reason names the label, such as
+`blocked by #31, which has the human label ready-for-human`. A job that is already running carries on when its issue gets
+one of the labels.
+
+A repo with neither label needs no setup: Code Factory doesn't ask for them. Neither can have the same name as the repo's
+ready or in-progress label, or as the other, and the settings refuse one that does.
 
 ## Starting: the claim
 
@@ -213,7 +229,7 @@ After a restart, Auto keeps waiting: it looks for a change from the first time i
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
   the groups from the issues left.
 - **Labels** steer it from GitHub: take the ready label off an issue to keep it out (for a spec, off its tickets), add
-  a skip label to hold it there for everyone, or link blockers to set the order work is done in.
+  the waiting label or a skip label to hold it there for everyone, or link blockers to set the order work is done in.
 
 And in the repo's settings:
 

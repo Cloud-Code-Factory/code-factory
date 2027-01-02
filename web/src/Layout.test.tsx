@@ -17,7 +17,7 @@ const repo: RepoState = repoOf("acme/widgets", {
   slotsHeld: 0,
   pauses: [],
   onlyAssignedToMe: false,
-  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
   skipLabels: [],
   merge: "ask",
 });
@@ -50,6 +50,8 @@ describe("form layout", () => {
       within(dialog).getByRole("checkbox", { name: "Only assigned to me" }),
       within(dialog).getByLabelText("Ready label"),
       within(dialog).getByLabelText("In-progress label"),
+      within(dialog).getByLabelText("Human label"),
+      within(dialog).getByLabelText("Waiting label"),
       within(dialog).getByLabelText("Skip labels"),
       within(dialog).getByRole("combobox", { name: "Merge" }),
     ];

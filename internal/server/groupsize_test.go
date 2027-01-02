@@ -112,7 +112,7 @@ func TestAJobIsToldThisMachinesImplementers(t *testing.T) {
 	}
 	s.WaitFor("claude to start", func() bool { return len(s.ClaudeRuns()) == 1 })
 	a := s.ClaudeRuns()[0].Args
-	if got := a[len(a)-1]; got != "/code-factory:implement-spec 3 --ready ready-for-agent --implementers 7" {
+	if got := a[len(a)-1]; got != "/code-factory:implement-spec 3 --ready ready-for-agent --human ready-for-human --waiting waiting --implementers 7" {
 		t.Errorf("first prompt %q", got)
 	}
 }

@@ -12,7 +12,7 @@ const accounts: Account[] = [
   account({ name: "work", configDir: "/Users/me/.claude-work", checked: false, loggedIn: false }),
 ];
 
-const labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
+const labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" };
 const gears: RepoState = repo("acme/gears", { folder: "/code/gears", labels, queue: [], missingLabels: [] });
 const widgets: RepoState = repo("acme/widgets", {
   folder: "/code/widgets",
