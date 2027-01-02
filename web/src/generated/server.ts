@@ -157,7 +157,13 @@ export interface RepoState extends RepoConfig {
    * terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
    * terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
    */
-  triage: TriageIssue[];
+  triage: ListedIssue[];
+  /**
+   * Human and Waiting are its human and its waiting issues, oldest first: every open issue with the label, but one with
+   * both only in Waiting. Empty while its queue isn't read. Not work left, and no job starts on any of them.
+   */
+  human: ListedIssue[];
+  waiting: ListedIssue[];
   /**
    * PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
    * why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. While they aren't
@@ -217,10 +223,10 @@ export interface QueueItem extends tracker.Item {
   settling?: boolean;
 }
 /**
- * TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether
- * that terminal waits on you.
+ * ListedIssue is one issue of a repo's triage queue, or one of its human or waiting issues, and the id of the issue's
+ * terminal while one is open, with whether that terminal waits on you.
  */
-export interface TriageIssue {
+export interface ListedIssue {
   number: number /* int */;
   title: string;
   terminal?: string;

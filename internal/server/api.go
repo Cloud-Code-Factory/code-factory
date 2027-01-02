@@ -107,7 +107,11 @@ type RepoState struct {
 	// Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage
 	// terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
 	// terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
-	Triage []TriageIssue `json:"triage"`
+	Triage []ListedIssue `json:"triage"`
+	// Human and Waiting are its human and its waiting issues, oldest first: every open issue with the label, but one with
+	// both only in Waiting. Empty while its queue isn't read. Not work left, and no job starts on any of them.
+	Human   []ListedIssue `json:"human"`
+	Waiting []ListedIssue `json:"waiting"`
 	// PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
 	// why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. While they aren't
 	// read (being read, or that error), only those with an open review terminal, by number and branch. Not work left, and
@@ -150,9 +154,9 @@ type QueueItem struct {
 	Settling bool `json:"settling,omitempty"`
 }
 
-// TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether
-// that terminal waits on you.
-type TriageIssue struct {
+// ListedIssue is one issue of a repo's triage queue, or one of its human or waiting issues, and the id of the issue's
+// terminal while one is open, with whether that terminal waits on you.
+type ListedIssue struct {
 	Number   int    `json:"number"`
 	Title    string `json:"title"`
 	Terminal string `json:"terminal,omitempty"`

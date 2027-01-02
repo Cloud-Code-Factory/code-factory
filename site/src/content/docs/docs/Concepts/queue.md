@@ -1,6 +1,6 @@
 ---
 title: The queue
-description: Where Code Factory's work comes from (specs and issue groups), how a queue item is claimed, how to steer it with labels and Skip, the triage queue, and the list of open pull requests.
+description: Where Code Factory's work comes from (specs and issue groups), how a queue item is claimed, how to steer it with labels and Skip, the triage queue, and the lists of human and waiting issues and of open pull requests.
 ---
 
 Code Factory finds its work in your GitHub issues. Each repo you add has a **queue**: the work in it that's ready to
@@ -108,8 +108,8 @@ every one of them could be picked too. When one couldn't, the issue is **held ou
 
 ## A big queue
 
-A repo's card splits into sections: **Queue**, **Held out**, **Skipped**, [**Triage**](#the-triage-queue) and
-[**Open pull requests**](#open-pull-requests). Each heading shows how many items it has, such as **Queue (240)**, and a
+A repo's card splits into sections: **Queue**, **Held out**, **Skipped**, [**Triage**](#the-triage-queue),
+[**Human** and **Waiting**](#the-human-and-waiting-sections), and [**Open pull requests**](#open-pull-requests). Each heading shows how many items it has, such as **Queue (240)**, and a
 click on it opens or closes the section. The queue starts open and the others closed, and the console keeps each as you
 left it until you reload the page.
 
@@ -123,9 +123,11 @@ left it until you reload the page.
 
 ### All and Mine
 
-The **Triage** and **Open pull requests** sections each have a switch at the top, between **All** and **Mine**:
+The **Triage**, **Human**, **Waiting** and **Open pull requests** sections each have a switch of their own at the top,
+between **All** and **Mine**:
 
-- In **Triage**, **Mine** is each issue that you opened or that is assigned to you. Being mentioned on one doesn't count.
+- In **Triage**, **Human** and **Waiting**, **Mine** is each issue that you opened or that is assigned to you. Being
+  mentioned on one doesn't count.
 - In **Open pull requests**, **Mine** is each one that you opened (your jobs' pull requests are among them, since jobs act
   as you), that is assigned to you, or whose review is requested from you, by name or through a team you're in. When your
   `gh` sign-in can't read your teams, a review requested only from a team isn't counted.
@@ -136,7 +138,7 @@ one at once. When a check fails because GitHub doesn't answer, the last account 
 issue counts as yours.
 
 While **Mine** is on, the heading counts yours out of them all, such as **Triage (2 of 14)**, and the filter searches
-only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. Neither has anything to
+only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. None has anything to
 do with the repo's **Only assigned to me** setting, which is about which issues jobs pick, and has **Start triage**
 [assign you an issue that is nobody's](/docs/concepts/terminals/#triage-terminals).
 
@@ -165,7 +167,8 @@ GitHub yet, the card says so, with a **Create** button. Nothing starts in a repo
 
 Some issues aren't for a job. The **human label** (`ready-for-human`) marks what a person has to do, and the **waiting
 label** (`waiting`) what waits for something outside the repo's issues, such as a launch. Nothing with either is picked,
-even with the ready label on. A spec is held back whole. A ticket is left out of its spec's job, with the tickets that wait on
+even with the ready label on. The repo's card lists them in
+[sections of their own](#the-human-and-waiting-sections), and not under **Held out**. A spec is held back whole. A ticket is left out of its spec's job, with the tickets that wait on
 it, and the rest of the spec is still built.
 
 An issue that one of them blocks is held out, and the reason names the label, such as
@@ -265,6 +268,17 @@ says to install it, unless the worker's own account has it.
 Auto never starts triage, and the triage queue isn't work left: it doesn't change a repo's finish estimate. On a
 remote device, **Start triage** and **Open its terminal** show only where the live terminal is
 [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do); the rows and links show either way.
+
+## The Human and Waiting sections
+
+The card's **Human** section lists the repo's [human issues](#human-and-waiting-issues), what only a person can do, and
+its **Waiting** section the waiting ones. Each has every open issue with its label, oldest first, whatever other labels it
+has, specs and their tickets too. An issue with both labels is under **Waiting** alone. One that also has the triage label is under
+**Triage** as well. A section with no issues isn't there.
+
+Each row links its issue on GitHub, and [**All** and **Mine**](#all-and-mine) switch between every issue and yours. An issue
+leaves its section at the next read after its label comes off. Neither list is work left: they don't change a repo's
+finish estimate. They show on a remote device too.
 
 ## Open pull requests
 

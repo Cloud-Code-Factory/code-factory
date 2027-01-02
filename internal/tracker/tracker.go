@@ -62,7 +62,11 @@ type Queue struct {
 	MissingLabels []MissingLabel
 	// Triage is its triage queue: every open issue with its triage label, oldest first, whatever other labels it has.
 	// None of it is work left, and Auto never starts any of it.
-	Triage []TriageIssue
+	Triage []ListedIssue
+	// Human and Waiting are its human and its waiting issues: every open issue with the label, oldest first, whatever other
+	// labels it has and wherever it is among sub-issues; one with both is in Waiting alone (config.Labels.Aside). None of
+	// either is work left.
+	Human, Waiting []ListedIssue
 	// Pulls are its open pull requests, newest first, read on the same pass. None of it is work left, and Auto never
 	// starts any of it. PullsErr is why they couldn't be read (Pulls is empty then): it says nothing of the rest of the
 	// queue, and a queue that couldn't be read still has its Pulls.
@@ -78,9 +82,9 @@ type Queue struct {
 // last one that was.
 func (q Queue) Known(err error) bool { return err == nil || !q.ReadAt.IsZero() }
 
-// TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
+// ListedIssue is one issue of the triage queue, or a human or waiting issue. Mine: the login gh is signed in as on the Mac opened it or is assigned
 // to it; false for every issue when that login isn't known.
-type TriageIssue struct {
+type ListedIssue struct {
 	Issue
 	Mine bool
 }
@@ -186,7 +190,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		// The reads beside it may have found that gh is signed in as someone else since: it is remembered otherwise.
 		me, userErr = github.Login(ctx)
 	}
-	// Without "only assigned to me" the login only says which triage issues are Mine: none is, until a later read.
+	// Without "only assigned to me" the login only says which listed issues are Mine: none is, until a later read.
 	if userErr != nil && (r.OnlyAssignedToMe || github.IsRateLimit(userErr)) {
 		return Queue{}, userErr
 	}
@@ -211,8 +215,15 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	t.places = Places(t.nodes())
 	q := Queue{Started: started}
 	for _, is := range list {
+		listed := ListedIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me)}
 		if is.has(r.Labels.Triage) {
-			q.Triage = append(q.Triage, TriageIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me)})
+			q.Triage = append(q.Triage, listed)
+		}
+		switch role, _ := is.aside(r.Labels); role {
+		case config.AsideHuman:
+			q.Human = append(q.Human, listed)
+		case config.AsideWaiting:
+			q.Waiting = append(q.Waiting, listed)
 		}
 	}
 	tickets := map[int][]int{} // each spec's open sub-issues, oldest first

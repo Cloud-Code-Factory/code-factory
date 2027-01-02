@@ -40,7 +40,7 @@ describe("the test builders", () => {
     expect(repo("acme/widgets")).toMatchObject({
       sessionsAtOnce: 1, issuesPerGroup: 5, onlyAssignedToMe: false, skipLabels: [], merge: "ask", autoRunsOn: ["mac"], neverUseWorkers: true, workerTools: [], workerToolInstalls: {},
       labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
-      held: [], skipped: [], queueReading: false, missingLabels: [], triage: [], machines: [],
+      held: [], skipped: [], queueReading: false, missingLabels: [], triage: [], human: [], waiting: [], machines: [],
     });
     expect(state()).toMatchObject({
       config: { status: "loaded" }, terminals: [], paused: false, autoHeld: false, accounts: [], canChooseFolder: false,

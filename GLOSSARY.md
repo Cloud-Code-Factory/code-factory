@@ -147,19 +147,19 @@ A blank terminal opened by hand for one issue in the triage queue, whose Claude 
 _Avoid_: triage session, triage job
 
 **Human issue**:
-An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out.
+An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out. A repo's are listed in its card's Human section, oldest first; none is work left.
 _Avoid_: for you, needs you (those are jobs and terminals waiting on an answer)
 
 **Waiting issue**:
-An open issue that carries its repo's waiting label (`waiting` by default): specified, but something outside the repo's issues has to happen first. No job is started on one, as on a human issue; one with both labels is a waiting issue.
+An open issue that carries its repo's waiting label (`waiting` by default): specified, but something outside the repo's issues has to happen first. No job is started on one, as on a human issue; one with both labels is a waiting issue. A repo's are listed in its card's Waiting section, oldest first; none is work left.
 _Avoid_: blocked issue (it waits on another issue), waiting for a change (a queue item whose last job ended with no pull request)
 
 **Open pull requests**:
 A repo's pull requests that are open on GitHub, whoever opened them: drafts, forks', bots' and jobs' own among them. None of it is work left, and Auto never starts any of it.
 _Avoid_: pending PRs, PR queue
 
-**Mine** (of a triage issue or an open pull request):
-One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
+**Mine** (of a triage, human or waiting issue, or an open pull request):
+One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue, the human issues, the waiting issues and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
 _Avoid_: assigned to me
 
 **Review terminal**:
