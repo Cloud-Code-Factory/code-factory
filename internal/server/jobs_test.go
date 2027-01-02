@@ -137,7 +137,7 @@ func TestStartClaimsASpecAndRunsClaude(t *testing.T) {
 		t.Errorf("claude ran in %q, want %q", run.Dir, j.Worktree)
 	}
 	a := run.Args
-	if got := a[len(a)-1]; got != "/code-factory:implement-spec 3 --ready ready-for-agent --implementers 5" {
+	if got := a[len(a)-1]; got != "/code-factory:implement-spec 3 --ready ready-for-agent --human ready-for-human --waiting waiting --implementers 5" {
 		t.Errorf("first prompt %q", got)
 	}
 	if id := flagValue(a, "--session-id"); !uuidPattern.MatchString(id) || id != j.SessionID {

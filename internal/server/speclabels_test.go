@@ -16,8 +16,8 @@ func spec1With(labels []string, tickets ...testharness.Issue) []testharness.Issu
 	return issues
 }
 
-// A spec's tickets decide whether it is queued, held out or left out of both, not its own ready label; its triage
-// label keeps it out of both.
+// A spec's tickets decide whether it is queued, held out or left out of both, not its own ready label; its triage,
+// human or waiting label keeps it out of both.
 func TestASpecsTicketsDecideWhetherItIsQueued(t *testing.T) {
 	testharness.Parallel(t)
 	const blocked = "no ready ticket can start: #2 is blocked by #9, outside the spec"
@@ -37,17 +37,20 @@ func TestASpecsTicketsDecideWhetherItIsQueued(t *testing.T) {
 		{"no label, a ticket can start", nil, canStart, true, ""},
 		{"no label, no ready ticket can start", nil, waits, false, blocked},
 		{"no label, no ready ticket", nil, notReady, false, ""},
-		{"other labels, a ticket can start", []string{"needs-info", "ready-for-human"}, canStart, true, ""},
+		{"other labels, a ticket can start", []string{"needs-info"}, canStart, true, ""},
+		{"human, a ticket can start", []string{"ready-for-human"}, canStart, false, ""},
+		{"human and ready, no ready ticket can start", []string{"ready-for-human", "ready-for-agent"}, waits, false, ""},
+		{"waiting, a ticket can start", []string{"waiting"}, canStart, false, ""},
 		{"triage, a ticket can start", []string{"needs-triage"}, canStart, false, ""},
 		{"triage and ready, a ticket can start", []string{"needs-triage", "ready-for-agent"}, canStart, false, ""},
 		{"triage and ready, no ready ticket can start", []string{"needs-triage", "ready-for-agent"}, waits, false, ""},
 		{"triage and ready, no ready ticket", []string{"needs-triage", "ready-for-agent"}, notReady, false, ""},
 		{"in progress", []string{"in-progress"}, canStart, false, ""},
-		{"skip label", []string{"waiting"}, canStart, false, ""},
+		{"skip label", []string{"blocked"}, canStart, false, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s := issuesRepo(t, append(spec1With(c.labels, c.ticket), outside), testharness.Options{
-				Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), SkipLabels: []string{"waiting"}}}})
+				Repos: []testharness.Repo{{Name: "acme/widgets", Folder: testharness.GitRepo(t), SkipLabels: []string{"blocked"}}}})
 			q, held := queueOf(t, s)
 			// The spec is the only thing that can be queued: its ticket never goes in an issue group.
 			if queued := len(q) == 1 && q[0].Kind == "spec" && q[0].Number == 1; queued != c.queued || !queued && len(q) != 0 {

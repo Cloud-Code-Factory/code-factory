@@ -219,7 +219,7 @@ func TestCustomLabelsAndSkipLabelsChangeTheQueue(t *testing.T) {
 			testharness.Issue{Number: 1, Title: "Spec: default labels", Labels: []string{"ready-for-agent"}},
 			testharness.Issue{Number: 2, Title: "Spec: custom labels", Labels: []string{"agent-ready"}},
 			testharness.Issue{Number: 3, Title: "Spec: custom, claimed", Labels: []string{"agent-ready", "doing"}},
-			testharness.Issue{Number: 4, Title: "Spec: custom, waiting", Labels: []string{"agent-ready", "waiting"}},
+			testharness.Issue{Number: 4, Title: "Spec: custom, blocked", Labels: []string{"agent-ready", "blocked"}},
 		)},
 	})
 	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2, 3, 4}) {
@@ -230,9 +230,9 @@ func TestCustomLabelsAndSkipLabelsChangeTheQueue(t *testing.T) {
 	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2, 4}) {
 		t.Errorf("custom labels: queue %v, want [1 2 4]", got)
 	}
-	mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets", "skipLabels": []string{"waiting"}})
+	mustPost(t, s, "/api/repo", map[string]any{"name": "acme/widgets", "skipLabels": []string{"blocked"}})
 	if got := specNumbers(repoOf(t, s, "acme/widgets").Queue); !slices.Equal(got, []int{1, 2}) {
-		t.Errorf("skip label waiting: queue %v, want [1 2]", got)
+		t.Errorf("skip label blocked: queue %v, want [1 2]", got)
 	}
 }
 

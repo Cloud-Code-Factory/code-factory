@@ -1071,7 +1071,7 @@ scenes.push({
 // worker over their hints, and its Install commands open: one given, and one needed.
 scenes.push({
   name: "repo-settings",
-  viewport: { width: 1100, height: 1500 },
+  viewport: { width: 1100, height: 1700 },
   state: state({
     repos: [
       repo("storefront", {

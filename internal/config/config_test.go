@@ -223,7 +223,7 @@ func TestAnOldSpecLabelLoadsAndGoesAtTheNextSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, ok := c.Repo("acme/widgets")
-	if !ok || r.Labels != (config.Labels{Ready: "agent-ready", InProgress: "doing", Triage: "needs-triage"}) {
+	if !ok || r.Labels != (config.Labels{Ready: "agent-ready", InProgress: "doing", Triage: "needs-triage", Human: "ready-for-human", Waiting: "waiting"}) {
 		t.Fatalf("repo %+v", r)
 	}
 	if _, err := c.UpdateRepo("acme/widgets", func(r *config.Repo) error { r.SessionsAtOnce = 2; return nil }); err != nil {

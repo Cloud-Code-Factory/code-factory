@@ -12,3 +12,6 @@ and may be too old for them (#280).
 
 While building, implementers and mergers run the tests a change affects, where the repo's docs say how to choose them,
 in place of its full commands; the full suite then runs once, in the pull-request skill (#328).
+
+A ticket with the repo's human or waiting label (`--human` and `--waiting`, passed by the dispatcher) is left out even
+with the ready label, as the queue does (`config.Labels.Aside`), so that no spec is picked with nothing to build (#442).

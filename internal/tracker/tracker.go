@@ -25,8 +25,8 @@ func (it Item) Numbers() []int {
 	return ns
 }
 
-// NoTicketCanStart starts the Reason of a spec held because none of its ready tickets can start: each waits on an open
-// blocker outside the spec, or on a ticket that can't start itself.
+// NoTicketCanStart starts the Reason of a spec held because none of its ready tickets can start: each is a human
+// or waiting issue, or waits on an open blocker outside the spec or on a ticket that can't start itself.
 const NoTicketCanStart = "no ready ticket can start: "
 
 // Heading is the spec's title, or the title of the group's first issue.
@@ -113,6 +113,14 @@ type ghUser struct {
 }
 
 func (is ghIssue) has(label string) bool { return slices.Contains(is.Labels, ghLabel{label}) }
+
+// aside is whether it is a human or a waiting issue, as config.Labels.Aside says: no job starts on one. GitHub has one
+// label for a name in any case, and nothing warns of one set in another case than GitHub's.
+func (is ghIssue) aside(l config.Labels) (role, label string) {
+	return l.Aside(func(label string) bool {
+		return slices.ContainsFunc(is.Labels, func(on ghLabel) bool { return strings.EqualFold(on.Name, label) })
+	})
+}
 
 func (is ghIssue) assignedTo(login string) bool { return slices.Contains(is.Assignees, ghUser{login}) }
 
@@ -214,7 +222,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		}
 	}
 	// The specs that could be picked, whether or not they have the ready label themselves, with their ready tickets, and
-	// the blockers to read: every ready ticket of theirs (buildable says why), and every issue that could go in a group
+	// the blockers to read: every ready ticket of theirs that isn't a human or waiting issue (buildable says why), and every issue that could go in a group
 	// by itself (blockedBecause), all side by side. A spec still in the triage queue stays there.
 	var specs []ghIssue
 	ready := map[int][]int{} // each of specs' ready tickets, oldest first
@@ -230,9 +238,11 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		for _, n := range tickets[is.Number] {
 			if t.open[n].has(r.Labels.Ready) {
 				ready[is.Number] = append(ready[is.Number], n)
+				if t.aside(n) == "" {
+					toRead = append(toRead, n)
+				}
 			}
 		}
-		toRead = append(toRead, ready[is.Number]...)
 	}
 	slices.Sort(toRead)
 	if err := t.readBlockers(slices.Compact(toRead)); err != nil {
@@ -458,11 +468,22 @@ type tracker struct {
 	blockers map[int][]int    // issue -> its open blockers, as read so far
 }
 
+// aside says that open issue n is a human or waiting issue, naming its label, or is "".
+func (t *tracker) aside(n int) string {
+	role, label := t.open[n].aside(t.repo.Labels)
+	if role == "" {
+		return ""
+	}
+	return "has the " + role + " label " + label
+}
+
 // unavailable says why an open issue or spec can't be picked, or is "" when it can (its blockers aside).
 func (t *tracker) unavailable(is ghIssue) string {
-	l := t.repo.Labels
+	if why := t.aside(is.Number); why != "" {
+		return why
+	}
 	switch {
-	case is.has(l.InProgress):
+	case is.has(t.repo.Labels.InProgress):
 		return "is in progress"
 	case slices.Contains(t.skipped, is.Number):
 		return "is skipped"

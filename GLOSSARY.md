@@ -9,7 +9,7 @@ One spec, or one issue group, waiting in a repo's queue to be started.
 _Avoid_: task, work item
 
 **Spec**:
-The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue. A ready issue that never had a sub-issue, but whose body has both a `User Stories` and an `Implementation Decisions` heading, is a spec with no tickets yet: it is held out of the queue, and only Start anyway, by hand, starts it, whole, as an issue job of its own. Auto starts a spec only once its tickets have settled: 5 minutes after its newest open ticket was created.
+The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, neither the human nor the waiting label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage, human or waiting label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue. A ready issue that never had a sub-issue, but whose body has both a `User Stories` and an `Implementation Decisions` heading, is a spec with no tickets yet: it is held out of the queue, and only Start anyway, by hand, starts it, whole, as an issue job of its own. Auto starts a spec only once its tickets have settled: 5 minutes after its newest open ticket was created.
 _Avoid_: epic, PRD
 
 **Container**:
@@ -145,6 +145,14 @@ _Avoid_: inbox, backlog
 **Triage terminal**:
 A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
+
+**Human issue**:
+An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out.
+_Avoid_: for you, needs you (those are jobs and terminals waiting on an answer)
+
+**Waiting issue**:
+An open issue that carries its repo's waiting label (`waiting` by default): specified, but something outside the repo's issues has to happen first. No job is started on one, as on a human issue; one with both labels is a waiting issue.
+_Avoid_: blocked issue (it waits on another issue), waiting for a change (a queue item whose last job ended with no pull request)
 
 **Open pull requests**:
 A repo's pull requests that are open on GitHub, whoever opened them: drafts, forks', bots' and jobs' own among them. None of it is work left, and Auto never starts any of it.

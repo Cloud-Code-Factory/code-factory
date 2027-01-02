@@ -16,7 +16,7 @@ const repo: RepoState = repoOf("acme/widgets", {
   slotsHeld: 0,
   pauses: [],
   onlyAssignedToMe: false,
-  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
   skipLabels: [],
   merge: "ask",
 });
@@ -171,6 +171,10 @@ describe("A repo's settings", () => {
     fireEvent.change(within(form).getByLabelText("In-progress label"), { target: { value: "doing" } });
     expect(within(form).getByLabelText("Triage label")).toHaveValue("needs-triage");
     fireEvent.change(within(form).getByLabelText("Triage label"), { target: { value: "to-triage" } });
+    expect(within(form).getByLabelText("Human label")).toHaveValue("ready-for-human");
+    fireEvent.change(within(form).getByLabelText("Human label"), { target: { value: "by-hand" } });
+    expect(within(form).getByLabelText("Waiting label")).toHaveValue("waiting");
+    fireEvent.change(within(form).getByLabelText("Waiting label"), { target: { value: "on-hold" } });
     fireEvent.change(within(form).getByLabelText("Skip labels"), { target: { value: "waiting, blocked" } });
     fireEvent.change(within(form).getByRole("combobox", { name: "Merge" }), { target: { value: "auto" } });
     fireEvent.click(within(form).getByRole("button", { name: "Save" }));
@@ -187,7 +191,7 @@ describe("A repo's settings", () => {
         issuesPerGroup: 2,
         account: "work",
         onlyAssignedToMe: true,
-        labels: { ready: "agent-ready", inProgress: "doing", triage: "to-triage" },
+        labels: { ready: "agent-ready", inProgress: "doing", triage: "to-triage", human: "by-hand", waiting: "on-hold" },
         skipLabels: ["waiting", "blocked"],
         merge: "auto",
         autoRunsOn: ["mac"],

@@ -60,7 +60,7 @@ type Repo struct {
 	Labels  Labels `json:"labels"`
 	// OnlyAssignedToMe picks only specs and issues assigned to the signed-in gh user.
 	OnlyAssignedToMe bool `json:"onlyAssignedToMe"`
-	// SkipLabels keep an issue or spec out of the queue, such as trip-eagle's `waiting`.
+	// SkipLabels keep an issue or spec out of the queue, beside the human and waiting labels (Labels).
 	SkipLabels []string `json:"skipLabels"`
 	// SessionsAtOnce is how many of its jobs hold a slot at once, across every machine (the scheduler's limit for
 	// Auto); 0 is 1.
@@ -717,8 +717,53 @@ func (l Labels) withDefaults() Labels {
 	if l.Triage == "" {
 		l.Triage = "needs-triage"
 	}
+	if l.Human == "" {
+		l.Human = "ready-for-human"
+	}
+	if l.Waiting == "" {
+		l.Waiting = "waiting"
+	}
 	return l
 }
+
+// CheckClashes refuses (Invalid) a human or waiting label that is also the ready or in-progress label, or the other of the
+// two, empty ones taken as their defaults. GitHub has one label for a name in any case. It is for an edit to call: a file
+// saved before these labels may have one of their defaults as its ready label, and must go on loading (Aside).
+func (l Labels) CheckClashes() error {
+	l = l.withDefaults()
+	for _, c := range []struct{ role, name, otherRole, other, why string }{
+		{"human", l.Human, "ready", l.Ready, "nothing would be picked"},
+		{"human", l.Human, "in-progress", l.InProgress, "each issue a job claims would count as one for a person"},
+		{"waiting", l.Waiting, "ready", l.Ready, "nothing would be picked"},
+		{"waiting", l.Waiting, "in-progress", l.InProgress, "each issue a job claims would count as one that waits"},
+		{"human", l.Human, "waiting", l.Waiting, "nothing would tell the two apart"},
+	} {
+		if strings.EqualFold(c.name, c.other) {
+			return Invalid{fmt.Sprintf("the %s label and the %s label are both %q, so %s: give one of them another name", c.role, c.otherRole, c.name, c.why)}
+		}
+	}
+	return nil
+}
+
+// Aside is which of the two labels that keep every job off an issue it has, when has says which labels it carries: "waiting" or
+// "human" (waiting when it has both), with the label's name; "" for neither. One that is also the ready label, which only
+// a file not saved since can have (CheckClashes), doesn't count, or nothing in the repo would be picked.
+// implement-spec leaves tickets out by the same rule.
+func (l Labels) Aside(has func(label string) bool) (role, label string) {
+	switch counts := func(label string) bool { return !strings.EqualFold(label, l.Ready) && has(label) }; {
+	case counts(l.Waiting):
+		return AsideWaiting, l.Waiting
+	case counts(l.Human):
+		return AsideHuman, l.Human
+	}
+	return "", ""
+}
+
+// What Aside says an issue is.
+const (
+	AsideHuman   = "human"
+	AsideWaiting = "waiting"
+)
 
 // checkUsageCap refuses a usage cap outside min–100. A config file may leave it 0 (not set: DefaultUsageCap), so
 // Load checks from 0; an edit sets one, so it checks from 1.

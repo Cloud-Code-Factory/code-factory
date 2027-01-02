@@ -74,8 +74,8 @@ Only nvm's versions and `.nvmrc` are read, not those of other version managers. 
 
 Each job has exactly one **session**: a Claude Code session in a tmux window of its own, which runs the job from its
 first prompt through its merge. A job you [resume](#resuming-a-job) goes on in the same one. It starts with `/code-factory:implement-spec` for a spec, or
-`/code-factory:implement-issues` for an issue group. The spec's command names the repo's ready label, since the session
-builds only the tickets that have it; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is
+`/code-factory:implement-issues` for an issue group. The spec's command names the repo's ready, human and waiting labels,
+since the session builds only the tickets that have the first and neither of the others; the spec itself [doesn't need it](/docs/concepts/queue/#specs). When its work is
 done and it has no pull request yet, Code Factory types `/code-factory:pull-request` into it; when the pull request is
 to be merged, `/code-factory:merge`.
 The session starts with a UTF-8 locale when Code Factory has none to pass on, as [every terminal

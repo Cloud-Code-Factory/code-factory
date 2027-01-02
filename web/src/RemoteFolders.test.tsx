@@ -18,7 +18,7 @@ const repo: RepoState = repoOf("acme/widgets", {
   slotsHeld: 0,
   pauses: [],
   onlyAssignedToMe: false,
-  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
   skipLabels: [],
   merge: "ask",
 });
