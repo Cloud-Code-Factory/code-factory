@@ -114,6 +114,10 @@ describe.each([
     expect(words).toContain("Prices are in US dollars, before tax.");
   });
 
+  it("says how much the Relay carries each month", () => {
+    expect(words).toContain("50 GB a month at full speed, then slowed until the next month.");
+  });
+
   it("never says open source, that a price may change, or to sign up", () => {
     expect(words).not.toMatch(/open.source|planned|subject to change|sign up|waitlist|e-?mail/i);
   });

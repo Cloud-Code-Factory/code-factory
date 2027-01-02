@@ -51,7 +51,7 @@ export const plans: Plan[] = [
     name: "Relay",
     price: "$5 a month",
     what: "The console from anywhere, with no port opened on your router.",
-    details: [],
+    details: [{ text: "50 GB a month at full speed, then slowed until the next month." }],
     link: { text: "Read about the Relay", href: "/docs/code-factory-cloud/#the-relay-level" },
   },
   {
