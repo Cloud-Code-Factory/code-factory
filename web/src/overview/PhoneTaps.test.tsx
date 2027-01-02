@@ -43,9 +43,10 @@ type Spot = { x: number; y: number };
 // tap is a finger's tap as a browser sends it. detail and pointerType are the click's: a browser may count a second tap as
 // a first, and may give a click no pointerType.
 function tap(el: Element, { x, y }: Spot, { detail = 1, pointerType = "touch" as string | null } = {}) {
+  const pressedBy = pointerType ?? "touch";
   const at = { clientX: x, clientY: y };
-  fireEvent.pointerDown(el, { ...at, pointerType: "touch" });
-  fireEvent.pointerUp(el, { ...at, pointerType: "touch" });
+  fireEvent.pointerDown(el, { ...at, pointerType: pressedBy });
+  fireEvent.pointerUp(el, { ...at, pointerType: pressedBy });
   if (!el.isConnected) return;
   const init = { ...at, detail, bubbles: true, cancelable: true };
   fireEvent(el, pointerType === null ? new MouseEvent("click", init) : new PointerEvent("click", { ...init, pointerType }));
@@ -147,6 +148,7 @@ describe("a double tap on a phone's Overview", () => {
     ["on the same spot", 0, 2, "touch"],
     ["counted as a first tap", 0, 1, "touch"],
     ["some 15px off", 15, 1, "touch"],
+    ["some 15px off, with a pen", 15, 1, "pen"],
     ["some 15px off, in a browser whose clicks have no pointerType", 15, 1, null],
   ])("starts nothing on the repo's card, its second tap %s", async (_, off, detail, pointerType) => {
     const api = open(gears);
