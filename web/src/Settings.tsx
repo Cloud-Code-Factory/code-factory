@@ -47,6 +47,7 @@ export function Settings({
   accountEditing,
   onSignedIn,
   push,
+  version,
   level,
   mac,
   cloudAvailable = false,
@@ -65,6 +66,7 @@ export function Settings({
   accountEditing: AccountEditing;
   onSignedIn?: () => Promise<void> | void;
   push?: boolean; // this device came through the Internet level: Remote access offers its push notifications
+  version?: string; // Code Factory's, as the server says: shown under every tab, as a narrow screen's header leaves it out
   level?: ConsoleLevel; // where the page came from: Remote access offers to install the console, but not at the LAN level
   mac?: boolean; // this page is the Mac's own console: its Cloud tab signs in and out
   cloudAvailable?: boolean; // Code Factory Cloud has an address, as the server says: without one, nothing mentions it
@@ -120,6 +122,7 @@ export function Settings({
         }}
       </SettingsPanels>
       <div className="actions modal-actions">
+        {version && <span className="settings-version">Code Factory {version}</span>}
         <button type="button" onClick={onClose}>
           Close
         </button>

@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   addPasskey,
   type Enrollment,
@@ -8,8 +8,7 @@ import {
   revokePasskey,
   signOutPasskeyDevices,
 } from "./api";
-import { Modal } from "./Modal";
-import { HeaderCovered, useChipPopover } from "./popover";
+import { useChipPopover } from "./popover";
 import { token } from "./token";
 
 // RemoteChip says remote access is on, and at which level, on every device: this machine's console and a remote one
@@ -18,13 +17,10 @@ import { token } from "./token";
 // new tab, which the API never carries (the page's scripts never see the remote token). The link carries the local
 // token in its query, which the server asks for there: another process on this machine can't open it. While the
 // Internet level is on, the popover also offers this machine's passkeys (ADR 0005). On a remote device there is
-// nothing more to show, so the chip is a plain label.
-export function RemoteChip({ remote }: { remote: RemoteStatus }) {
+// nothing more to show, so the chip is a plain label. onPasskeys opens the Passkeys modal, which is the page's: the chip
+// is made anew when the screen's width moves it to the header's other side, and a modal of its own would go with it.
+export function RemoteChip({ remote, onPasskeys }: { remote: RemoteStatus; onPasskeys: () => void }) {
   const { open, wrap, popoverId, close, button } = useChipPopover();
-  const [passkeys, setPasskeys] = useState(false);
-  // A window covering the header closes the Passkeys modal too, which would lie over the window.
-  const covered = useContext(HeaderCovered);
-  if (covered && passkeys) setPasskeys(false);
   const sentence = `Remote access is on: ${remote.level}.`;
   const name = `Remote access: ${remote.level}`;
 
@@ -70,7 +66,7 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
                 type="button"
                 onClick={() => {
                   close();
-                  setPasskeys(true);
+                  onPasskeys();
                 }}
               >
                 Passkeys
@@ -78,11 +74,6 @@ export function RemoteChip({ remote }: { remote: RemoteStatus }) {
             </p>
           )}
         </div>
-      )}
-      {remote.internet && (
-        <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
-          <Passkeys cloudAvailable={remote.cloudAvailable} onClose={() => setPasskeys(false)} />
-        </Modal>
       )}
     </div>
   );
