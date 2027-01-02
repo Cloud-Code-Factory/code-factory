@@ -70,7 +70,8 @@ import { Settings } from "./Settings";
 import { JobDetails, jobWindow, unownedKey, unownedWindow } from "./JobWindow";
 import { blankKey, blankWindow, FinishedJobs, SkipCloseConfirm, TerminalDetails, TerminalsView } from "./Terminals";
 import { takeToken } from "./token";
-import { RemoteChip } from "./Remote";
+import { Modal } from "./Modal";
+import { Passkeys, RemoteChip } from "./Remote";
 import { TerminalAllowed } from "./Terminal";
 import { useFavicon } from "./favicon";
 import { MachineFigures } from "./Resources";
@@ -93,6 +94,7 @@ export function App() {
   // A phone: the Overview, Repos and Windows tabs in place of the desktop and side panel. It opens on Overview, unless the
   // page loads at a window's route: that window is full screen with the Windows list behind it, for Back to land on.
   const narrow = useNarrow();
+  const [passkeys, setPasskeys] = useState(false); // the Remote chip's Passkeys modal is open
   const [tab, setTab] = useState<PhoneTab>(() => (parseFull(window.location.hash) !== null ? "windows" : "overview"));
   // What the desktop's side panel shows: kept in this browser by the panel.
   const [side, setSide] = useState<SideState>(loadState);
@@ -445,6 +447,16 @@ export function App() {
   // The live terminal, and Sign in (ADR 0009), work on this device: until the state says so, they don't.
   const terminalAllowed = load.kind === "ok" && load.state.remote.terminal;
 
+  // Remote access, while it is on: on every screen, so it is always plain that the console is reachable.
+  const remoteChip = load.kind === "ok" && load.state.remote.level && (
+    <RemoteChip remote={load.state.remote} onPasskeys={() => setPasskeys(true)} />
+  );
+  // The chip's Passkeys modal, closed for good once there are no passkeys to offer, and by a window covering the header,
+  // as it would lie over the window.
+  const offersPasskeys =
+    load.kind === "ok" && !!load.state.remote.level && load.state.remote.internet && !load.state.remote.remote;
+  if (passkeys && (fullOn !== null || !offersPasskeys)) setPasskeys(false);
+
   return (
     <ConsoleProvider value={actions}>
     <NamesFolders.Provider value={namesFolders}>
@@ -457,11 +469,13 @@ export function App() {
       <HeaderCovered.Provider value={fullOn !== null}>
         <header className="top" inert={phoneFull}>
           {/* Three zones: the machine at the left, what waits on you in the middle, Auto's state and the buttons at the
-              right. A slow Mac and what Auto can't do go on lines of their own under them. */}
+              right. On a narrow screen the sides are a line each, with Remote at the end of the first and no version,
+              which Settings has too: so a phone's header takes two lines. A slow Mac and what Auto can't do go on lines of
+              their own under them. */}
           <div className="header-left">
             <div className="title">
               <h1>Code Factory</h1>
-              {load.kind === "ok" && load.state.version && (
+              {load.kind === "ok" && load.state.version && !narrow && (
                 <span className="version">{load.state.version}</span>
               )}
             </div>
@@ -472,6 +486,7 @@ export function App() {
                 workers={load.state.workerMachines}
               />
             )}
+            {narrow && remoteChip}
           </div>
           {/* What waits on you, wherever the desktop shows; its place is kept while nothing does. */}
           {load.kind === "ok" && configured && !guide && !narrow && (
@@ -488,10 +503,7 @@ export function App() {
             {load.kind === "ok" && configured && (
               <GlobalFinish estimate={load.state.estimate} />
             )}
-            {/* Remote access, while it is on: on every screen, so it is always plain that the console is reachable. */}
-            {load.kind === "ok" && load.state.remote.level && (
-              <RemoteChip remote={load.state.remote} />
-            )}
+            {!narrow && remoteChip}
             {/* The global Pause, the guide's ? and the Settings gear, side by side at the header's end. */}
             {(load.kind !== "ok" || configured) && (
               <div className="header-icons">
@@ -536,6 +548,11 @@ export function App() {
           )}
         </header>
       </HeaderCovered.Provider>
+      {load.kind === "ok" && offersPasskeys && (
+        <Modal open={passkeys} onClose={() => setPasskeys(false)} title="Passkeys">
+          <Passkeys cloudAvailable={load.state.remote.cloudAvailable} onClose={() => setPasskeys(false)} />
+        </Modal>
+      )}
       {/* Without a token, when the load failed, or with no config loaded, the page's own message or setup shows instead. */}
       <CanChooseFolder.Provider
         value={load.kind === "ok" && load.state.canChooseFolder}
@@ -555,6 +572,7 @@ export function App() {
           accountEditing={accountEditing}
           onSignedIn={refresh}
           push={load.kind === "ok" && load.state.remote.push === true}
+          version={load.kind === "ok" ? load.state.version : undefined}
           level={load.kind === "ok" ? consoleLevel(load.state.remote) : undefined}
           mac={load.kind === "ok" && !load.state.remote.remote}
           cloudAvailable={load.kind === "ok" && load.state.remote.cloudAvailable}

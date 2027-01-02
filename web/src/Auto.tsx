@@ -137,10 +137,11 @@ export function AutoStatus({
   );
 }
 
-// EstimateChip is when all repos should finish, with the time left: "~11:17 PM (in 45m)". Its popover says the rest, a
-// fact a line, leaving out what doesn't apply; at least one does, as a finish comes from a rate or from the running jobs
-// of repos that are paused, have Auto off or have no rate yet. On a narrow screen the popover spans the screen;
-// on a wider one it opens under the chip, moved left when it would run past the screen's right edge.
+// EstimateChip is when all repos should finish, with the time left: "~11:17 PM (in 45m)". On a narrow screen a finish that
+// isn't today is the date and time alone, "~Dec 18, 9:05 AM", so the header keeps to two lines: the time left is then in
+// its name and the popover's first line. Its popover says the rest, a fact a line, leaving out what doesn't apply; at
+// least one does, as a finish comes from a rate or from the running jobs of repos that are paused, have Auto off or have
+// no rate yet. On a narrow screen the popover spans the screen; on a wider one it opens under the chip, moved left when it would run past the screen's right edge.
 function EstimateChip({
   estimate,
   finish,
@@ -152,7 +153,9 @@ function EstimateChip({
   const { open, wrap, popoverId, button } = useChipPopover();
   const popover = useRef<HTMLDivElement>(null);
   useKeptOnScreen(popover, open && !narrow);
-  const at = finishAt(finish, new Date());
+  const now = new Date();
+  const at = finishAt(finish, now);
+  const short = narrow && !isToday(finish, now);
   const name = `All repos should finish around ${at.slice(1)}`; // "around" says the "~"
   const { rate, noRate, pausedRunning, paused, autoOff, notEstimated } = estimate;
   return (
@@ -163,7 +166,7 @@ function EstimateChip({
         aria-label={name}
         title={`${name}. ${narrow ? "Tap" : "Click"} for details.`}
       >
-        {at}
+        {short ? `~${finishTime(finish, now)}` : at}
       </button>
       {open && (
         <div
@@ -171,6 +174,7 @@ function EstimateChip({
           id={popoverId}
           className={`estimate-popover${narrow ? " compact" : ""}`}
         >
+          {short && <p>{timeLeft(finish, now)} left</p>}
           {rate !== undefined && <p>{rateFigure(rate)} issues/h</p>}
           {noRate > 0 && (
             <p>{repoCount(noRate)} with no rate yet, running jobs only</p>
@@ -320,13 +324,17 @@ function finishAt(finish: Date, now: Date): string {
   return `~${finishTime(finish, now)} (in ${timeLeft(finish, now)})`;
 }
 
+function isToday(finish: Date, now: Date): boolean {
+  return finish.toDateString() === now.toDateString();
+}
+
 // finishTime is "3:40 PM", or "Dec 18, 9:05 AM" when it isn't today.
 function finishTime(finish: Date, now: Date): string {
   const time = finish.toLocaleTimeString("en-US", {
     hour: "numeric",
     minute: "2-digit",
   });
-  return finish.toDateString() === now.toDateString()
+  return isToday(finish, now)
     ? time
     : `${finish.toLocaleDateString("en-US", { month: "short", day: "numeric" })}, ${time}`;
 }

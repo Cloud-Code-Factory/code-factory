@@ -1238,6 +1238,12 @@ fieldset.found-folder {
   padding-top: var(--s4);
   border-top: 1px solid var(--border);
 }
+/* Settings' line with Code Factory's version, across from Close */
+.settings-version {
+  margin-right: auto;
+  color: var(--muted);
+  font-size: 0.85em;
+}
 /* a destructive action (Remove repo) in an area of its own, below the form */
 .danger-zone {
   margin-top: var(--s5);
@@ -2373,14 +2379,23 @@ button.terminal-live {
   header.top {
     padding: var(--s3) var(--s4);
   }
-  /* no Needs you between them: each side as wide as what it holds, wrapping within itself on the narrowest */
+  /* no Needs you between them: each side is a line of its own, wrapping within itself when its text is too long, with
+     Remote at the right end of the first and the icons at the right end of the second, whatever else is there */
   header.top .header-left,
   header.top .header-right {
-    flex: 0 1 auto;
+    flex: 1 0 100%;
     flex-wrap: wrap;
+    gap: var(--s2);
     min-width: 0;
   }
+  header.top .header-right:empty {
+    display: none;
+  }
   header.top .header-right {
+    justify-content: flex-start;
+  }
+  header.top .header-left > :is(.remote-chip, .remote-chip-wrap),
+  header.top .header-icons {
     margin-left: auto;
   }
   main > section,

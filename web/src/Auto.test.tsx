@@ -525,6 +525,27 @@ describe("the finish estimate over all repos", () => {
     expect(c).toHaveAccessibleName(
       "All repos should finish around Dec 18, 9:05 AM (in 19h 35m)",
     );
+    fireEvent.click(c);
+    expect([...popoverOf(c)!.children].map((l) => l.textContent)).toEqual(["1.0 issues/h"]);
+  });
+
+  it("leaves the time left to its name and its popover's first line on a narrow screen when the finish isn't today", async () => {
+    const resize = screenWidth(390);
+    const c = await chip({ ...none, rate: 1, finish: at(18, 9, 5) });
+    const facts = () => [...popoverOf(c)!.children].map((l) => l.textContent);
+    expect(c.textContent).toBe("~Dec 18, 9:05 AM");
+    expect(c).toHaveAccessibleName("All repos should finish around Dec 18, 9:05 AM (in 19h 35m)");
+    expect(c.title).toContain("All repos should finish around Dec 18, 9:05 AM (in 19h 35m)");
+    fireEvent.click(c);
+    expect(facts()).toEqual(["19h 35m left", "1.0 issues/h"]);
+    resize(1280);
+    expect(c.textContent).toBe("~Dec 18, 9:05 AM (in 19h 35m)");
+    expect(facts()).toEqual(["1.0 issues/h"]);
+  });
+
+  it("has no line for the time left on a narrow screen while the chip says it", async () => {
+    screenWidth(390);
+    expect(await lines({ ...none, rate: 6, finish: at(17, 16, 30) })).toEqual(["6.0 issues/h"]);
   });
 
   it("opens to every fact on a line of its own", async () => {
