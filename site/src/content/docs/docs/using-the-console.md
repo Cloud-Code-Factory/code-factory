@@ -259,6 +259,9 @@ work by the title of its spec, issue or pull request, and leaves out a section w
 With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
 points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**.
 
+Rows move as work comes and goes, so for half a second after they do, a tap on **Overview** does nothing, and neither
+does a double tap's second tap. A tap meant for one job then doesn't land on another's **Merge**. If a tap seems ignored, tap again.
+
 ### Repos and Windows
 
 **Repos** holds the side panel's **Repos** view: each repo's card, with its queue, **Start**, **Shell** and **Claude**.

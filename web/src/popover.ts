@@ -59,13 +59,47 @@ export function useChipPopover() {
 // How long a double-click's second click can come after its first: macOS and Windows allow 500 ms.
 export const DOUBLE_CLICK_MS = 500;
 
-// swallowSecondClick has a double-click's second click, on what e's click just closed, do nothing: it would land on
-// whatever was under that. A click elsewhere in that time works, as does one from the keyboard.
-export function swallowSecondClick(e: { detail: number; clientX: number; clientY: number }) {
+// How far from the first click (px) the second can be: a finger's second tap lands further off than a mouse's click.
+const MOUSE_REACH = 8;
+const TOUCH_REACH = 40;
+
+// The last press on the page and the one before it. Not every browser gives a click's pointerType, but the press it came
+// from always has one; and a browser may count as a double tap's second one further off than TOUCH_REACH.
+type Press = { touch: boolean; clientX: number; clientY: number };
+let press: Press | null = null;
+let pressBefore: Press | null = null;
+window.addEventListener(
+  "pointerdown",
+  (e) => {
+    pressBefore = press;
+    press = { touch: e.pointerType === "touch", clientX: e.clientX, clientY: e.clientY };
+  },
+  true,
+);
+
+// byTouch is whether a click came from a finger.
+function byTouch(e: ReactMouseEvent): boolean {
+  const type = (e.nativeEvent as Partial<PointerEvent>).pointerType;
+  return type ? type === "touch" : !!press?.touch;
+}
+
+type Spot = { clientX: number; clientY: number };
+const apart = (a: Spot, b: Spot) => Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
+
+// isSecond is whether the browser counts a click as a double-click's second, and it is within reach of the first.
+const isSecond = (e: ReactMouseEvent) => e.detail > 1 && !(byTouch(e) && pressBefore && apart(e, pressBefore) > TOUCH_REACH);
+
+// swallowSecondClick has a double-click's or double tap's second click, on what e's click just closed, do nothing: it
+// would land on whatever was under that. It goes by time and distance, as a browser may count a second tap as a first. A
+// click elsewhere in that time works, as does one from the keyboard.
+export function swallowSecondClick(e: ReactMouseEvent) {
   if (e.detail === 0) return; // the keyboard's
+  const first = { clientX: e.clientX, clientY: e.clientY };
+  const reach = byTouch(e) ? TOUCH_REACH : MOUSE_REACH;
   const kinds = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"] as const;
   const swallow = (next: MouseEvent) => {
-    if (Math.hypot(next.clientX - e.clientX, next.clientY - e.clientY) > 8) return;
+    if (next.type === "click" && next.detail === 0) return; // the keyboard's
+    if (apart(next, first) > reach) return;
     next.preventDefault();
     next.stopPropagation();
   };
@@ -112,7 +146,7 @@ export function useSettledClicks(rows: string, list?: RefObject<HTMLElement | nu
   return (e: ReactMouseEvent) => {
     if (moved()) movedAt.current = performance.now(); // by something that didn't draw the list again
     const unsettled = performance.now() - movedAt.current < DOUBLE_CLICK_MS;
-    if (e.detail === 0 || (e.detail === 1 && !unsettled)) return;
+    if (e.detail === 0 || (!unsettled && !isSecond(e))) return;
     e.preventDefault();
     e.stopPropagation();
   };

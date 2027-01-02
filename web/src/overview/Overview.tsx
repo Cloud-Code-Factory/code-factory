@@ -1,4 +1,7 @@
+import { useRef } from "react";
 import type { Job, State } from "../api";
+import { waitKey } from "../NeedsYou";
+import { swallowSecondClick, useSettledClicks } from "../popover";
 import { ALL_QUIET } from "../sharedWords";
 import { AccountsSection } from "./AccountsSection";
 import { FailedSection } from "./FailedSection";
@@ -8,9 +11,10 @@ import { RunningSection } from "./RunningSection";
 import { UpNextSection } from "./UpNextSection";
 
 // Overview, a phone's first tab and the first view of the desktop's side panel: the state of the work, from the state the
-// page already polls, laid out to scroll, with every row shown. The two differ in what their actions do. Each section is a component of its own, in a file of its own, that shows nothing when it has nothing to
-// list. The wall display (display/WallDisplay.tsx) says much the same to a screen across the room: the two share words
-// (sharedWords.ts, statusWords.ts), not components or styles.
+// page already polls, laid out to scroll, with every row shown. The two differ in what their actions do. Each section is a
+// component of its own, in a file of its own, that shows nothing when it has nothing to list. The wall display
+// (display/WallDisplay.tsx) says much the same to a screen across the room: the two share words (sharedWords.ts,
+// statusWords.ts), not components or styles.
 export interface OverviewActions {
   onOpen: (key: string) => void; // opens the window of that key: full screen with Overview behind it on a phone, in front on the desktop
   onRepos: () => void; // goes to Repos, the tab or the view
@@ -18,7 +22,27 @@ export interface OverviewActions {
   onResumed?: (job: Job) => void; // Resume was clicked on the job here, and it is working again; a phone opens nothing
 }
 
+// A click or tap just after the rows moved does nothing, as in the header's Needs you list, nor does a double-click's or
+// double tap's second: another row's Merge, or Start on the repo's card the first one turned to, may have come under it.
 export function Overview({ state, ...actions }: { state: State } & OverviewActions) {
+  const list = useRef<HTMLDivElement>(null);
+  // Which rows there are, in order; where they are on the screen says the rest.
+  const rows = [state.needsYou.map(waitKey), state.jobs.map((j) => [j.id, j.live, j.failed]), state.upNext.map((n) => [n.repo, n.title])];
+  const settledClicks = useSettledClicks(JSON.stringify(rows), list);
+  return (
+    <div
+      ref={list}
+      onClickCapture={(e) => {
+        settledClicks(e);
+        if (!e.defaultPrevented) swallowSecondClick(e);
+      }}
+    >
+      <Sections state={state} {...actions} />
+    </div>
+  );
+}
+
+function Sections({ state, ...actions }: { state: State } & OverviewActions) {
   const now = Date.parse(state.answeredAt); // the Mac's clock, not this device's; each poll moves it on
   // A job that waits on you is in Needs you alone, so none shows twice.
   const others = state.jobs.filter((j) => !state.needsYou.some((n) => n.job === j.id));
