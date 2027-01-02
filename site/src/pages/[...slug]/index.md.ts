@@ -4,6 +4,7 @@ import type { APIRoute, GetStaticPaths, ImageMetadata } from "astro";
 import { getImage } from "astro:assets";
 import { getCollection, getEntry } from "astro:content";
 import { posix } from "node:path";
+import { tagDates } from "../../git-dates.mjs";
 import { withSourceLink } from "../../licence.mjs";
 import { hasScheme, imageRefs, markdownCopy, sidebarIds } from "../../markdown-copy";
 import { withReleaseNotes } from "../../release-notes";
@@ -30,7 +31,7 @@ export const GET: APIRoute = async ({ props, site }) => {
     images[ref] = (await getImage({ src: meta })).src;
   }
 
-  const body = withReleaseNotes(withSourceLink(entry.body), await getCollection("releaseNotes"));
+  const body = withReleaseNotes(withSourceLink(entry.body), await getCollection("releaseNotes"), tagDates());
   const text = markdownCopy({ site: site.href, id, title: entry.data.title, body, images });
   return new Response(text, { headers: { "Content-Type": "text/markdown; charset=utf-8" } });
 };
