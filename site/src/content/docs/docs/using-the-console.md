@@ -11,10 +11,10 @@ and windows, [installing it](#installing-the-console) like an app, what it shows
 
 The side panel, beside the desktop, has a rail of three buttons at its left edge:
 
-- **Overview** shows the state of all the work in one place: what needs you, what is running, what failed and what is up
-  next, then your accounts and machines. It has the same sections as [on a phone](#the-overview-tab). Click what waits or
-  runs to bring its window to the front, ready to type in; the panel stays on **Overview**. Click an item in **Up next** to
-  go to its repo's card in **Repos**, where **Start** is.
+- **Overview** shows the state of all the work in one place: what needs you, what is running, what failed, what is up
+  next and what only a person can do, then your accounts and machines. It has the same sections as [on a phone](#the-overview-tab). Click what waits or
+  runs to bring its window to the front, ready to type in; the panel stays on **Overview**. Click an item in **Up next** or
+  **Human** to go to its repo's card in **Repos**.
 - **Repos** shows each repo's card, with its queue, Auto, settings, and **Shell** and **Claude** terminals, then **Add repo**.
 - **Terminals** shows everything running in Code Factory's tmux session, grouped by repo: each repo's jobs, then its
   [terminals](/docs/concepts/terminals/). **Clear finished** is at the top while a job has finished, and **[Other windows](/docs/concepts/terminals/#other-windows)** at the bottom.
@@ -234,7 +234,7 @@ window's link (a reload, a notification's tap), it opens on that window, with **
 
 ![Overview on a phone: two jobs that need you, one of them with Merge, two running, one failed with Resume and Dismiss, what is up next in three repos, an account at its usage cap, and the Mac and two workers with their CPU and memory](../../../assets/shots/overview-phone.png)
 
-**Overview** is one page to scroll, with every row shown, and the same as the side panel's view on the desktop. It names
+**Overview** is one page to scroll, and the same as the side panel's view on the desktop. It names
 work by the title of its spec, issue or pull request, and leaves out a section with nothing in it. From top to bottom:
 
 - **Needs you**: every job and Claude terminal waiting on you, the longest waiting first, with why and for how long. Tap
@@ -248,6 +248,10 @@ work by the title of its spec, issue or pull request, and leaves out a section w
 - **Up next**: the next queue item of each repo that has one, with whether the repo's Auto is on, off or paused, and a line
   above them when Auto is paused in every repo. Tap one to go to the repo's card in **Repos**, where **Start** is. The tap itself starts
   nothing.
+- **Human**: every repo's [human issues](/docs/concepts/queue/#the-human-and-waiting-sections), which only a person can
+  do, in one list, the oldest first, each with its repo. It shows the first 5, and **Show all** shows the rest. For a repo whose card has its **Human** section on
+  [**Mine**](/docs/concepts/queue/#all-and-mine), only yours are here. Tap one to go to the repo's card in **Repos** with
+  that section open; the tap starts nothing.
 - **Accounts**: what is left of each account's [usage](/docs/concepts/accounts-and-usage/) windows, such as
   `5 h 62%, 7 d 48% left`. One at its usage cap, or that can't start jobs, is marked in amber and says why.
 - **Machines**: a line for this Mac and for each [worker](/docs/workers/), with its CPU and memory, amber or red as in the
@@ -256,7 +260,7 @@ work by the title of its spec, issue or pull request, and leaves out a section w
   By **The Mac**, the dot is green, or grey while the Mac is slow. A worker whose figures can't be read, such as one that's asleep, shows `–` in their place. A line for a
   [cloud worker](/docs/code-factory-cloud/#billing-usage-and-the-spend-cap) also has its usage this month.
 
-With nothing running, waiting on you or failed, a line at the top says all is quiet. Before you add a repo, the page
+With nothing running, waiting on you or failed, a line at the top says all is quiet, whatever **Human** lists. Before you add a repo, the page
 points you to **Repos**. Shells, reviews that don't wait on you and finished jobs are in **Windows**.
 
 Rows move as work comes and goes, so for half a second after they do, a tap on **Overview** does nothing, and neither

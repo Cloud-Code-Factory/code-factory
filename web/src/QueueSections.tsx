@@ -27,6 +27,9 @@ export function useShown(repo: string, what: Section | "all"): [boolean, (v: boo
   return [v, (next) => setShown(repo, what, next)];
 }
 
+// useAllHuman is whether Overview's Human section shows every issue, remembered as a repo's switches are: under no repo.
+export const useAllHuman = () => useShown("", "all");
+
 // forgetSections drops every remembered switch, as a page load does (a test's cleanup).
 export function forgetSections() {
   remembered.clear();
