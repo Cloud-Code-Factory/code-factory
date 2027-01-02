@@ -8,7 +8,7 @@ import { repoCard } from "./test/views";
 
 const repo: RepoState = repoOf("acme/widgets", {
   queue: [{ kind: "spec", number: 3, title: "Spec: gears" }],
-  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" },
+  labels: { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" },
   missingLabels: [{ role: "inProgress", name: "in-progress" }],
 });
 

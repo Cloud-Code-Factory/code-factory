@@ -2,6 +2,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { forgetMine } from "../Mine";
 import { forgetSections } from "../QueueSections";
 import { FakeSocket, resetTerminals } from "./fakeTerminal";
 
@@ -53,6 +54,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   window.localStorage.clear();
+  forgetMine();
   forgetSections();
   window.history.replaceState(null, "", "/");
 });

@@ -9,7 +9,7 @@ One spec, or one issue group, waiting in a repo's queue to be started.
 _Avoid_: task, work item
 
 **Spec**:
-The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue. A ready issue that never had a sub-issue, but whose body has both a `User Stories` and an `Implementation Decisions` heading, is a spec with no tickets yet: it is held out of the queue, and only Start anyway, by hand, starts it, whole, as an issue job of its own. Auto starts a spec only once its tickets have settled: 5 minutes after its newest open ticket was created.
+The lowest level of a sub-issue tree that has sub-issues: an open issue with at least one open sub-issue, none of which has open sub-issues of its own. No label makes an issue a spec. Its open sub-issues are its tickets, and stay out of issue groups; its job builds only the ones that can start (the ready label, neither the human nor the waiting label, no open blocker outside the spec, and each open blocker inside it able to start), so it is picked only when it has one, whether or not it has the ready label itself. While it has the triage, human or waiting label it isn't picked. A container is never picked itself, and neither is an issue below it that isn't under a spec; an issue whose sub-issues are all closed is a plain issue. A ready issue that never had a sub-issue, but whose body has both a `User Stories` and an `Implementation Decisions` heading, is a spec with no tickets yet: it is held out of the queue, and only Start anyway, by hand, starts it, whole, as an issue job of its own. Auto starts a spec only once its tickets have settled: 5 minutes after its newest open ticket was created.
 _Avoid_: epic, PRD
 
 **Container**:
@@ -36,7 +36,7 @@ _Avoid_: session (for the list; a blank terminal can be a shell), tab, pane
 A way the desktop arranges its windows, on until turned off: the window in front is big, and the others are small in a column beside it. A click on a small one makes them trade places. When there are more than the column holds, those used longest ago are minimized, and they come back when there is room or when Spotlight is turned off; one minimized by hand stays minimized. Only one of Spotlight and Auto tile is on at a time. A phone has none.
 
 **Overview**:
-The first tab of the console on a phone, and where it opens there, and the first view of the desktop's side panel, which a browser new to the console opens on: the state of the work, by title (what needs you, what is running, what failed, what is up next, and the accounts and machines). A tap or click opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. A phone's Windows tab and the desktop's Terminals view list every job and terminal by its window's name instead.
+The first tab of the console on a phone, and where it opens there, and the first view of the desktop's side panel, which a browser new to the console opens on: the state of the work, by title (what needs you, what is running, what failed, what is up next, the human issues of every repo, and the accounts and machines). A tap or click opens a window or a repo's card, and Merge, Resume and Dismiss are on the rows. It says much of what a wall display says, but it is part of the console: signed in to as the console is, at every remote access level. A phone's Windows tab and the desktop's Terminals view list every job and terminal by its window's name instead.
 _Avoid_: dashboard, home, summary; wall display (a read-only page for a screen that is always on)
 
 **Needs you**:
@@ -123,7 +123,7 @@ A Fly Sprite worker's own hold on itself while it has jobs (`fly sprites keep-aw
 _Avoid_: keepalive, wake lock
 
 **Blank terminal**:
-A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage or review terminal's. It opens on the machine the repo panel's By hand on menu picks (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from origin's default branch, fetched first; on the Mac from the checkout's HEAD instead when that is the default branch with all of origin's commits), removed when it ends with nothing unsaved and no commits of its own (a review terminal's, unless for a fork's pull request, is on its pull request's branch instead, and goes when nothing is unsaved or unpushed). Not a job: no claim, no slot, on any machine. A Claude session's screen is still checked, never a shell's: while a permission prompt, a question in a dialog, the folder-trust check or the first-run setup waits there, or its finished turn's last message ends in a question mark, it is in Needs you, with one notification a wait.
+A shell or a Claude Code session opened by hand in a repo, in a tmux window of its own, with no prompt but a triage, explain or review terminal's. It opens on the machine the repo panel's By hand on menu picks (the Mac without workers). A shell works in the repo's checkout (on a worker, the repo's clone there, fetched first); a Claude session works in a worktree and branch of its own (`.claude/worktrees/term-<id>` on the branch `code-factory/term-<id>` on every machine, from origin's default branch, fetched first; on the Mac from the checkout's HEAD instead when that is the default branch with all of origin's commits), removed when it ends with nothing unsaved and no commits of its own (a review terminal's, unless for a fork's pull request, is on its pull request's branch instead, and goes when nothing is unsaved or unpushed). Not a job: no claim, no slot, on any machine. A Claude session's screen is still checked, never a shell's: while a permission prompt, a question in a dialog, the folder-trust check or the first-run setup waits there, or its finished turn's last message ends in a question mark, it is in Needs you, with one notification a wait.
 _Avoid_: scratch session, ad-hoc job
 
 **Live terminal**:
@@ -143,15 +143,27 @@ A repo's open issues that carry its triage label (`needs-triage` by default), wh
 _Avoid_: inbox, backlog
 
 **Triage terminal**:
-A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one open, on any machine; it stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
+A blank terminal opened by hand for one issue in the triage queue, whose Claude Code session starts with `/triage <n>`, a skill of the `mattpocock-skills` plugin of its account on the Mac, which code-factory copies to a worker. It is named `<repo>-triage-<n>`, such as `code-factory-triage-9`, in tmux, the console and Remote Control. An issue has at most one triage or explain terminal open, on any machine: the two share one place, and asking for either brings forward the one that is open. It stays open after the issue leaves the triage queue, until you close it. In a repo set to "only assigned to me", opening one assigns the issue to you when it has no assignee, you being the GitHub login gh is signed in as on the Mac. While it waits on you it is in Needs you, as any blank Claude terminal is, and its issue's row in the triage queue says so.
 _Avoid_: triage session, triage job
+
+**Explain terminal**:
+A blank terminal opened by hand for one human or waiting issue, whose Claude Code session starts with `/code-factory:explain-issue <n>`, a skill of Code Factory's own plugin, and whether the issue is a human or a waiting one. It says what the person has to do, or what the issue waits for and whether that has happened, then stops, and changes nothing until asked. It is named `<repo>-explain-<n>`, such as `code-factory-explain-9`. It never assigns the issue. It shares the issue's one place with a triage terminal, and stays open after the issue loses its label, until you close it. While the queue can't be read, its issue is still listed in the section it was opened from. While it waits on you it is in Needs you, and its issue's rows say so.
+_Avoid_: explain session, explain job
+
+**Human issue**:
+An open issue that carries its repo's human label (`ready-for-human` by default): specified, but for a person to do. No job is started on one, whatever other labels it has, and what it blocks is held out. A repo's are listed in its card's Human section, oldest first, and every repo's together on Overview; none is work left, and none counts as needing you.
+_Avoid_: for you, needs you (those are jobs and terminals waiting on an answer)
+
+**Waiting issue**:
+An open issue that carries its repo's waiting label (`waiting` by default): specified, but something outside the repo's issues has to happen first. No job is started on one, as on a human issue; one with both labels is a waiting issue. A repo's are listed in its card's Waiting section, oldest first; none is work left.
+_Avoid_: blocked issue (it waits on another issue), waiting for a change (a queue item whose last job ended with no pull request)
 
 **Open pull requests**:
 A repo's pull requests that are open on GitHub, whoever opened them: drafts, forks', bots' and jobs' own among them. None of it is work left, and Auto never starts any of it.
 _Avoid_: pending PRs, PR queue
 
-**Mine** (of a triage issue or an open pull request):
-One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
+**Mine** (of a triage, human or waiting issue, or an open pull request):
+One you opened or are assigned to, you being the GitHub login gh is signed in as on the Mac, which Code Factory remembers for an hour or until Refresh; a pull request is also yours when you are asked to review it (by name or through a team). A mention doesn't make it yours. A job's own pull request is yours, as jobs act as you. The triage queue, the human issues, the waiting issues and the open pull requests each have their own All / Mine switch. Wider than a repo's "only assigned to me", which is about which issues jobs pick and means their assignee alone.
 _Avoid_: assigned to me
 
 **Review terminal**:
@@ -174,7 +186,7 @@ One of a repo's "sessions at once", which caps its jobs across every machine; a 
 _Avoid_: concurrency, capacity
 
 **Default model**:
-The model, Opus or Sonnet, that the sessions of every repo with no model of its own start on: jobs, blank Claude terminals and triage terminals, on any machine. Opus unless set, always the latest version. A repo's own model, Opus or Sonnet, pins it: a change of the default model doesn't move it.
+The model, Opus or Sonnet, that the sessions of every repo with no model of its own start on: jobs, blank, triage and explain Claude terminals, on any machine. Opus unless set, always the latest version. A repo's own model, Opus or Sonnet, pins it: a change of the default model doesn't move it.
 _Avoid_: global model, preferred model
 
 **Implementers at once**:

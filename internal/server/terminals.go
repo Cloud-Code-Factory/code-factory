@@ -21,10 +21,12 @@ func (s *Server) terminalView(t state.Terminal) BlankTerminal {
 
 // openTerminal opens a blank terminal (a shell in a repo's checkout, a Claude in a worktree of its own): POST /api/terminal {repo, kind: shell|claude}. With issue
 // (kind claude), it is that issue's triage terminal, its first prompt /triage <issue>: Start triage, which answers
-// the one already open for the issue, if any, rather than open a second. In a repo set to only assigned to me, a new one
+// the one already open for the issue, if any, rather than open a second. With explain (human or waiting, the list its row is in) it is the issue's explain
+// terminal instead, its first prompt code-factory's own explain-issue: Explain, which assigns nobody. Either answers the
+// one open, of whichever kind. In a repo set to only assigned to me, a new triage terminal
 // also assigns its issue to you when it is nobody's; a failure to is in the terminal's notice. With pullRequest (kind claude) it is that pull request's review terminal in the same way:
 // Review, whose session starts by reviewing it, on its own branch (a fork's only as a diff, from the default branch), or with fix Review & fix, which also pushes fixes there (refused for a fork's). 404 for a repo the config hasn't got, 400 for
-// another kind, a shell for triage or a review, a negative number or an issue and a pull request together, or fix with no pull request, 409 when the repo's folder is missing or a Claude's worktree can't be
+// another kind, a shell for triage, explaining or a review, an explain that is neither list or has no issue, a negative number or an issue and a pull request together, or fix with no pull request, 409 when the repo's folder is missing or a Claude's worktree can't be
 // made, or on a worker when it isn't in the config, can't be reached, or (for a Claude) fails its readiness check for
 // the repo's account (nothing opens), and for a pull request that can't be reviewed (jobs.Manager's readForReview). With worker, it opens on that worker (jobs.Manager.OpenTerminal).
 func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
@@ -32,6 +34,9 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		Repo  string `json:"repo"`
 		Kind  string `json:"kind"`
 		Issue int    `json:"issue,omitempty"`
+		// Explain opens an explain terminal for issue, and is the list its row is in: human or waiting. Left out, an
+		// issue's is a triage terminal.
+		Explain string `json:"explain,omitempty"`
 		// PullRequest opens this pull request's review terminal.
 		PullRequest int `json:"pullRequest,omitempty"`
 		// Fix has that review fix what it finds and push it to the pull request's branch: Review & fix.
@@ -45,10 +50,10 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	// It opens even if the page goes away meanwhile, as a job's start does (start).
 	t, err := s.Jobs.OpenTerminal(context.WithoutCancel(r.Context()), jobs.TerminalOpening{Repo: req.Repo, Kind: req.Kind,
-		Issue: req.Issue, PullRequest: req.PullRequest, Fix: req.Fix, Worker: req.Worker})
+		Issue: req.Issue, Explain: req.Explain, PullRequest: req.PullRequest, Fix: req.Fix, Worker: req.Worker})
 	var unknown jobs.UnknownRepo
 	var bad jobs.BadKind
-	var badTriage jobs.BadTriage
+	var badIssue jobs.BadIssueTerminal
 	var badReview jobs.BadReview
 	var refused jobs.Refused
 	switch {
@@ -59,7 +64,7 @@ func (s *Server) openTerminal(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"terminal": s.terminalView(t)})
 	case errors.As(err, &unknown):
 		httpError(w, http.StatusNotFound, err.Error())
-	case errors.As(err, &bad), errors.As(err, &badTriage), errors.As(err, &badReview):
+	case errors.As(err, &bad), errors.As(err, &badIssue), errors.As(err, &badReview):
 		httpError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &refused):
 		refuse(w, err, refused.Msg)

@@ -1,7 +1,7 @@
 ---
 title: The queue
 searchTitle: How Code Factory queues your GitHub issues and specs
-description: How specs and groups of GitHub issues become Code Factory's work, what keeps an issue out, and how to steer the queue, triage issues and see open pull requests.
+description: How specs and groups of GitHub issues become Code Factory's work, what keeps an issue out, and how to steer the queue, triage issues, and see human and waiting issues and open pull requests.
 ---
 
 Code Factory finds its work in your GitHub issues. Each repo you add has a **queue**: the work in it that's ready to
@@ -17,7 +17,7 @@ A repo you've just added says **Reading issues from GitHub…** until its queue 
 whose queue couldn't be read shows the error in its card, except while
 [GitHub is limiting requests](/docs/faq/#github-is-limiting-requests).
 
-![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
+![A repo's card: a filter box, then its queue's first 10 items, a spec and issue groups, each with Start and Skip, one marked waiting for a change, with Show all 12 under them; Held out opened, listing the issues held out and why; Skipped collapsed under its count; Triage opened under its All and Mine switch, each issue with Start triage; Human and Waiting opened under switches of their own, each issue with Explain; and Open pull requests opened under a switch of its own, each with its author, its marks for a draft or a fork, its checks and its review, one with the window icon that opens its job, the others with Review and Review & fix, but the fork's with Review alone](../../../../assets/shots/queue.png)
 
 ## Queue items
 
@@ -54,20 +54,21 @@ error and nothing in that repo is picked, since nothing would say which issues a
 
 **What a job builds.** One job does the spec's tickets on one branch, and ends in one pull request. It builds only the
 tickets with the ready label: one that still needs information (labelled `needs-info`, say) is left open for later, and
-so is the spec until its last ticket is built. It also leaves out a ticket that waits on an open blocker outside the
+so is the spec until its last ticket is built. It also leaves out a ticket with the repo's
+[human or waiting label](#human-and-waiting-issues), one that waits on an open blocker outside the
 spec, and every ticket that waits on one left out.
 
-**When a spec is picked.** At least one of its tickets must be able to start: the ticket has the ready label, none of its
-open blockers is outside the spec, and each open blocker inside the spec can start itself. Until then the spec is held,
+**When a spec is picked.** At least one of its tickets must be able to start: the ticket has the ready label and neither
+the human nor the waiting label, none of its open blockers is outside the spec, and each open blocker inside the spec can start itself. Until then the spec is held,
 with why:
 
 - "has no ticket labelled ready-for-agent" when the spec has the ready label but none of its open tickets does. A spec
   without the label and with no ready ticket isn't listed at all;
-- "no ready ticket can start: …" when each ready ticket waits on a blocker, naming one, such as
+- "no ready ticket can start: …" when each ready ticket waits on a blocker or has the human or waiting label, naming one, such as
   `no ready ticket can start: #110 is blocked by #106, outside the spec`. Tickets whose blockers form a cycle are
   held the same way.
 
-Once the blocker closes, the spec is back in the queue.
+Once the blocker closes, or the label is taken off, the spec is back in the queue.
 
 **A spec with the repo's triage label** is neither queued nor held, even if it has the ready label too: it stays under
 [Triage](#the-triage-queue) until you take the triage label off.
@@ -108,8 +109,8 @@ every one of them could be picked too. When one couldn't, the issue is **held ou
 
 ## A big queue
 
-A repo's card splits into sections: **Queue**, **Held out**, **Skipped**, [**Triage**](#the-triage-queue) and
-[**Open pull requests**](#open-pull-requests). Each heading shows how many items it has, such as **Queue (240)**, and a
+A repo's card splits into sections: **Queue**, **Held out**, **Skipped**, [**Triage**](#the-triage-queue),
+[**Human** and **Waiting**](#the-human-and-waiting-sections), and [**Open pull requests**](#open-pull-requests). Each heading shows how many items it has, such as **Queue (240)**, and a
 click on it opens or closes the section. The queue starts open and the others closed, and the console keeps each as you
 left it until you reload the page.
 
@@ -123,9 +124,11 @@ left it until you reload the page.
 
 ### All and Mine
 
-The **Triage** and **Open pull requests** sections each have a switch at the top, between **All** and **Mine**:
+The **Triage**, **Human**, **Waiting** and **Open pull requests** sections each have a switch of their own at the top,
+between **All** and **Mine**:
 
-- In **Triage**, **Mine** is each issue that you opened or that is assigned to you. Being mentioned on one doesn't count.
+- In **Triage**, **Human** and **Waiting**, **Mine** is each issue that you opened or that is assigned to you. Being
+  mentioned on one doesn't count.
 - In **Open pull requests**, **Mine** is each one that you opened (your jobs' pull requests are among them, since jobs act
   as you), that is assigned to you, or whose review is requested from you, by name or through a team you're in. When your
   `gh` sign-in can't read your teams, a review requested only from a team isn't counted.
@@ -136,7 +139,7 @@ one at once. When a check fails because GitHub doesn't answer, the last account 
 issue counts as yours.
 
 While **Mine** is on, the heading counts yours out of them all, such as **Triage (2 of 14)**, and the filter searches
-only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. Neither has anything to
+only yours. Each switch starts on **All**, and each browser remembers your choice for each repo. None has anything to
 do with the repo's **Only assigned to me** setting, which is about which issues jobs pick, and has **Start triage**
 [assign you an issue that is nobody's](/docs/concepts/terminals/#triage-terminals).
 
@@ -147,18 +150,34 @@ An open issue isn't picked, as a spec or in a group, when:
 - it's a plain issue without the ready label, or a spec with no ticket that has it (the spec's own label doesn't
   matter);
 - it's a spec with the triage label;
+- it has the repo's [human or waiting label](#human-and-waiting-issues), as a plain issue, a spec or a ticket;
 - it's claimed by a job already (it has the in-progress label);
 - you skipped it;
-- it has one of the repo's **Skip labels**, set in the repo's settings (`waiting`, say);
+- it has one of the repo's **Skip labels**, set in the repo's settings (`blocked`, say);
 - the repo is set to **Only assigned to me**, and it isn't assigned to you (the account `gh` is signed in as);
 - it's [a spec with no tickets yet](#a-spec-with-no-tickets-yet);
 - one of its blockers is kept out for any of these reasons;
-- for a spec, none of its ready tickets can start, since each waits on an open blocker outside the spec, or on a
-  ticket that can't start ("no ready ticket can start: …", see [Specs](#specs)).
+- for a spec, none of its ready tickets can start, since each has the human or waiting label, or
+  waits on an open blocker outside the spec or on a ticket that can't start ("no ready ticket can start: …", see [Specs](#specs)).
 
 The labels' names are set per repo, in the repo's settings (the gear by its name): **Ready label**,
-**In-progress label** and **Triage label**. When one of them isn't on GitHub yet, the card says so, with a **Create**
-button. Nothing starts in a repo until its in-progress label exists.
+**In-progress label**, **Triage label**, **Human label** and **Waiting label**. When one of the first three isn't on
+GitHub yet, the card says so, with a **Create** button. Nothing starts in a repo until its in-progress label exists.
+
+### Human and waiting issues
+
+Some issues aren't for a job. The **human label** (`ready-for-human`) marks what a person has to do, and the **waiting
+label** (`waiting`) what waits for something outside the repo's issues, such as a launch. Nothing with either is picked,
+even with the ready label on. The repo's card lists them in
+[sections of their own](#the-human-and-waiting-sections), and not under **Held out**. A spec is held back whole. A ticket is left out of its spec's job, with the tickets that wait on
+it, and the rest of the spec is still built.
+
+An issue that one of them blocks is held out, and the reason names the label, such as
+`blocked by #31, which has the human label ready-for-human`. A job that is already running carries on when its issue gets
+one of the labels.
+
+A repo with neither label needs no setup: Code Factory doesn't ask for them. Neither can have the same name as the repo's
+ready or in-progress label, or as the other, and the settings refuse one that does.
 
 ## Starting: the claim
 
@@ -214,7 +233,7 @@ After a restart, Auto keeps waiting: it looks for a change from the first time i
   GitHub, and lasts until you take it off. Skipping an issue group skips each of its issues, so the next read builds
   the groups from the issues left.
 - **Labels** steer it from GitHub: take the ready label off an issue to keep it out (for a spec, off its tickets), add
-  a skip label to hold it there for everyone, or link blockers to set the order work is done in.
+  the waiting label or a skip label to hold it there for everyone, or link blockers to set the order work is done in.
 
 And in the repo's settings:
 
@@ -237,7 +256,8 @@ yours.
 Each row links its issue on GitHub. **Start triage** opens a
 [triage terminal](/docs/concepts/terminals/#triage-terminals) for it: a Claude Code session, on the repo's account, that
 starts with `/triage` and the issue's number. It isn't a job, so it holds no slot and claims nothing. While it is open the
-row has a window icon, **Open its terminal**, instead, and says **needs you** while it
+row has a window icon, **Open its terminal**, instead (as it has while the issue's
+[explain terminal](/docs/concepts/terminals/#explain-terminals) is open), and says **needs you** while it
 [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). It stays open after the issue leaves
 the triage queue, until you close it. While the card shows an error in place of the queue, the section still lists each
 issue whose triage terminal is open, by number only, under **Mine** too.
@@ -250,6 +270,28 @@ says to install it, unless the worker's own account has it.
 Auto never starts triage, and the triage queue isn't work left: it doesn't change a repo's finish estimate. On a
 remote device, **Start triage** and **Open its terminal** show only where the live terminal is
 [allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do); the rows and links show either way.
+
+## The Human and Waiting sections
+
+The card's **Human** section lists the repo's [human issues](#human-and-waiting-issues), what only a person can do, and
+its **Waiting** section the waiting ones. Each has every open issue with its label, oldest first, whatever other labels it
+has, specs and their tickets too. An issue with both labels is under **Waiting** alone. One that also has the triage label is under
+**Triage** as well. A section with no issues isn't there.
+
+Each row links its issue on GitHub, and [**All** and **Mine**](#all-and-mine) switch between every issue and yours. An issue
+leaves its section at the next read after its label comes off. Neither list is work left: they don't change a repo's
+finish estimate. [**Overview**](/docs/using-the-console/#the-overview-tab) lists the human issues of every repo together.
+
+**Explain** on a row opens an [explain terminal](/docs/concepts/terminals/#explain-terminals): a Claude Code session, on the
+repo's account, that says what you have to do, or what the issue waits for and whether that has happened. It changes nothing
+until you ask, holds no slot and claims nothing. While it is open the row has a window icon, **Open its terminal**, instead,
+and says **needs you** while it [waits for your answer](/docs/concepts/terminals/#when-a-claude-terminal-needs-you). So does a
+row whose issue has a [triage terminal](#the-triage-queue) open: an issue has one of the two at a time. While the card shows
+an error in place of the queue, each section still lists the issues whose explain terminal was opened from it, by number
+only, under **Mine** too.
+
+On a remote device, the lists and links always show, **Explain** and **Open its terminal** only where the live terminal is
+[allowed](/docs/remote-access/#what-a-remote-device-can-and-cant-do).
 
 ## Open pull requests
 

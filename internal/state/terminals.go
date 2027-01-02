@@ -8,11 +8,11 @@ import (
 // Blank terminal kinds.
 const (
 	TermShell  = "shell"  // the user's login shell
-	TermClaude = "claude" // the claude binary with no prompt (a triage or review terminal's aside), on the repo's account
+	TermClaude = "claude" // the claude binary with no prompt (a triage, explain or review terminal's aside), on the repo's account
 )
 
 // Terminal is a blank terminal: a shell or a Claude Code session opened by hand in a repo's checkout, in a tmux window
-// of its own, with no prompt but a triage or review terminal's. Not a job: no claim, no slot.
+// of its own, with no prompt but a triage, explain or review terminal's. Not a job: no claim, no slot.
 type Terminal struct {
 	ID      string    `json:"id"`
 	Repo    string    `json:"repo"`
@@ -22,8 +22,12 @@ type Terminal struct {
 	// WindowRecord is its window, and the machine that is on. A terminal closed while its worker couldn't be reached is
 	// off the list, and its entry stays only until what is still to end there has.
 	WindowRecord
-	// Issue is the issue a triage terminal is for: its Claude Code session started with /triage <Issue>. 0: none.
+	// Issue is the issue a triage or explain terminal is for: its Claude Code session started with /triage <Issue>, or by
+	// explaining it. 0: none.
 	Issue int `json:"issue,omitempty"`
+	// Explain makes it an explain terminal, and is which of its repo's lists it was opened from: config.AsideHuman or
+	// config.AsideWaiting. "": Issue's is a triage terminal, as is every one saved before there were explain terminals.
+	Explain string `json:"explain,omitempty"`
 	// PullRequest is the pull request a review terminal is for: its Claude Code session started by reviewing it, in a
 	// worktree with the pull request's own branch checked out, unless Fork or Apart. 0: none.
 	PullRequest int `json:"pullRequest,omitempty"`
@@ -46,7 +50,7 @@ type Terminal struct {
 	// no prompt on its screen, and no background tasks (agents, shells, monitors) still running.
 	Worked bool `json:"worked,omitempty"`
 	Idle   bool `json:"idle,omitempty"`
-	// PluginDir is the plugin folder a review terminal's session runs with, kept while it is open.
+	// PluginDir is the plugin folder an explain or review terminal's session runs with, kept while it is open.
 	PluginDir string `json:"pluginDir,omitempty"`
 	// Worktree, Branch and Base are a Claude terminal's own worktree, the branch checked out there, and the commit it
 	// started at. Empty for a shell, and for a terminal opened before Claude terminals had worktrees.

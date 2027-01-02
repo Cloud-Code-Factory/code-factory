@@ -24,7 +24,7 @@ type Kind int
 const (
 	// Shell is a blank terminal's shell, in the repo's checkout.
 	Shell Kind = iota
-	// Claude is a blank terminal's claude (a triage or review terminal's too), in a worktree of its own.
+	// Claude is a blank terminal's claude (a triage, explain or review terminal's too), in a worktree of its own.
 	Claude
 	// Job is a job's session.
 	Job
@@ -147,7 +147,7 @@ func (s *Start) Done() { s.done() }
 type Opening struct {
 	Name string // the window's name (tmux.WindowName)
 	Dir  string
-	// Prompt is its first prompt: a job's session's, or a triage or review terminal's; "" none.
+	// Prompt is its first prompt: a job's session's, or a triage, explain or review terminal's; "" none.
 	Prompt string
 	// A job's session: the job's id, its session's id and its hook token.
 	JobID, SessionID, HookToken string
@@ -157,7 +157,7 @@ type Opening struct {
 	// A blank terminal: its id, which marks its window as its own (tmux.TerminalOption).
 	Terminal string
 	// Plugin has a blank terminal's claude load code-factory's plugin, as a job's session does: a review terminal's, as
-	// Merge types one of its commands.
+	// Merge types one of its commands, and an explain terminal's, whose first prompt is one.
 	Plugin bool
 }
 

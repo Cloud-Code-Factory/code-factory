@@ -153,11 +153,18 @@ export interface RepoState extends RepoConfig {
    */
   missingLabels: tracker.MissingLabel[];
   /**
-   * Triage is its triage queue: the open issues with its triage label, oldest first, each with its open triage
+   * Triage is its triage queue: the open issues with its triage label, oldest first, each with its open
    * terminal's id, if any. While its queue isn't read (being read, or Error), only the issues with an open triage
-   * terminal, untitled (openTriage). Not work left, and Auto never starts any of it.
+   * terminal, untitled (openIssues). Not work left, and Auto never starts any of it.
    */
-  triage: TriageIssue[];
+  triage: ListedIssue[];
+  /**
+   * Human and Waiting are its human and its waiting issues, oldest first: every open issue with the label, but one with
+   * both only in Waiting. While its queue isn't read, only the issues with an open explain
+   * terminal, in the list that was opened from, untitled (openIssues). Not work left, and no job starts on any of them.
+   */
+  human: ListedIssue[];
+  waiting: ListedIssue[];
   /**
    * PullRequests are its open pull requests, newest first, read with its queue but on their own: PullRequestsError is
    * why they couldn't be read, which leaves the queue alone, as the queue's Error leaves them. While they aren't
@@ -217,10 +224,10 @@ export interface QueueItem extends tracker.Item {
   settling?: boolean;
 }
 /**
- * TriageIssue is one issue of a repo's triage queue, and the id of its triage terminal while one is open, with whether
- * that terminal waits on you.
+ * ListedIssue is one issue of a repo's triage queue, or one of its human or waiting issues, and the id of the issue's
+ * terminal while one is open, with whether that terminal waits on you.
  */
-export interface TriageIssue {
+export interface ListedIssue {
   number: number /* int */;
   title: string;
   terminal?: string;
@@ -229,6 +236,10 @@ export interface TriageIssue {
    * Mine: the login gh is signed in as on the Mac opened it or is assigned to it.
    */
   mine?: boolean;
+  /**
+   * CreatedAt is when it was opened, which orders the issues of several repos; left out while its queue isn't read.
+   */
+  createdAt?: string;
 }
 /**
  * OpenPullRequest is one of a repo's open pull requests, the id of the running job that has it, if any, and the id of its
@@ -614,7 +625,8 @@ export interface BlankTerminal {
   title: string;
   created: string;
   /**
-   * Issue is the issue a triage terminal is for (its session started with /triage <issue>); 0: a plain one.
+   * Issue is the issue a triage terminal (its session started with /triage <issue>) or an explain terminal (it started by
+   * explaining the issue) is for; 0: a plain one.
    */
   issue?: number /* int */;
   /**

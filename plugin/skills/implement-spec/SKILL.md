@@ -1,6 +1,6 @@
 ---
 name: implement-spec
-description: "Implement a spec issue and its ready tickets on one integration branch, then open its pull request. Use when /code-factory:implement-spec <spec number> [--ready <label>] [--implementers <n>] is typed."
+description: "Implement a spec issue and its ready tickets on one integration branch, then open its pull request. Use when /code-factory:implement-spec <spec number> [--ready <label>] [--human <label>] [--waiting <label>] [--implementers <n>] is typed."
 disable-model-invocation: true
 ---
 
@@ -9,6 +9,11 @@ disable-model-invocation: true
 The arguments are one spec issue number and, after `--ready`, the repo's **ready label** (the
 dispatcher always passes it; it may be quoted). Without `--ready`, the ready label is the
 `ready-for-agent` role's label in `docs/agents/triage-labels.md`, else `ready-for-agent`. After
+`--human` and `--waiting` come the repo's **human label**, on what a person has to do, and **waiting
+label**, on what waits for something outside the repo's issues: no ticket with either is built. The
+dispatcher always passes both, quoted the same way. Without one, it is the label
+`docs/agents/triage-labels.md` gives for it (the `ready-for-human` role's, and `waiting`), and when that file has
+none for it, there is no such label. After
 `--implementers`, the **implementers at once** of the machine (this one or a worker) the job runs
 on: how many implementer subagents run together, 1 to 10. The dispatcher always passes it, from that
 machine's setting in code-factory; without it (started by hand), it is 5. The goal
@@ -79,15 +84,19 @@ commit or branch. Each subagent reads `CLAUDE.md` and its ticket itself.
   leave it open, whatever else it says. The same goes for the spec itself when it is the one
   ticket: build it only when it has the ready label. The dispatcher picks a spec by its tickets, so
   being picked doesn't make the spec ready. Without the label there is nothing left to build.
+- **A human or waiting ticket is never built**, even with the ready label: leave out a ticket that has
+  the human or the waiting label, in any letter case, and leave it open. A spec that has
+  either label is held back whole: build none of its tickets, and there is nothing left to build. A human or waiting label that
+  is the same as the ready label doesn't count. The dispatcher's queue goes by this same rule.
 - **Only tickets with a trusted brief are built.** A ticket the script says has no brief to build
   from is left out too, and left open, like one that isn't ready; the plan says why.
 - **Build the graph** from each ticket's blockers: GitHub's native dependencies
   (`gh api repos/{owner}/{repo}/issues/<n>/dependencies/blocked_by --jq '.[] | [.repository_url, .number, .state]'`,
   repos, numbers and states only (one in another repo is outside, whatever its number): a blocker's title and body reach you only through the script) and any
   `Blocked by` line in the body. A blocker that is another ready ticket is an edge. A ticket with an **open blocker
-  outside the spec**, or blocked by a ticket left out (not ready, or with no trusted brief), can't be built here: leave it
+  outside the spec**, or blocked by a ticket left out (not ready, human or waiting, or with no trusted brief), can't be built here: leave it
   out, with every ticket that depends on it.
-- **Nothing left to build** (no ready ticket, every ready one left out, or no tickets and a spec
+- **Nothing left to build** (a human or waiting spec, no ready ticket, every ready one left out, or no tickets and a spec
   without the ready label): say so and stop, with no pull request, ending as "Nothing to build"
   below says. The same when every ticket that could be built is already built on the default branch.
 - **Show the plan** in a few lines: the tickets, which waits on which, the first frontier, and what
@@ -215,7 +224,7 @@ request:
 - has the title `Spec #<spec>: <your own short summary>`: the number and your own words, never the
   spec's title or a ticket's, which must not reach a quoted command;
 - has a body with `Closes #<spec>` (only when every open ticket was built: none was left out as
-  not ready, or dropped) and one `Closes #<n>` line per merged ticket, a sentence each on what
+  not ready, human or waiting, or dropped) and one `Closes #<n>` line per merged ticket, a sentence each on what
   changed, the tickets left out or dropped and why, and the questions left for the operator.
 
 The pull request skill's review is this spec's review across all the tickets. The merge is a later
@@ -226,5 +235,5 @@ step of the job (`/code-factory:merge`), not this skill's.
 - Remove each implementer worktree (`git worktree remove <path>`) and its local `ticket/<n>`
   branch (`git branch -D ticket/<n>`). Leave this session's own worktree alone.
 - Delete the scratchpad notes directory.
-- Report: the pull request link; per ticket, merged, left out as not ready, or dropped and why;
+- Report: the pull request link; per ticket, merged, left out as not ready, human or waiting, or dropped and why;
   what is left for the operator.

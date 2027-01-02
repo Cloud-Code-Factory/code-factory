@@ -221,7 +221,9 @@ Open a repo's settings with the gear by its name, or in **Settings › Repos**. 
 | `repos[].labels.ready` | **Ready label** | `ready-for-agent` | The [label](/docs/prepare-your-work/) on issues that are ready to build. |
 | `repos[].labels.inProgress` | **In-progress label** | `in-progress` | The label Code Factory puts on what it is building. |
 | `repos[].labels.triage` | **Triage label** | `needs-triage` | The label on issues waiting for [triage](/docs/concepts/queue/#the-triage-queue). |
-| `repos[].skipLabels` | **Skip labels** | None | Labels that [keep an issue out](/docs/concepts/queue/#what-keeps-an-issue-out) of the queue, such as `["waiting"]`. |
+| `repos[].labels.human` | **Human label** | `ready-for-human` | The label on issues [a person has to do](/docs/concepts/queue/#human-and-waiting-issues). No job starts on one. It can't be the ready, in-progress or waiting label. |
+| `repos[].labels.waiting` | **Waiting label** | `waiting` | The label on issues that [wait for something outside the repo's issues](/docs/concepts/queue/#human-and-waiting-issues). No job starts on one. It can't be the ready, in-progress or human label. |
+| `repos[].skipLabels` | **Skip labels** | None | Labels that [keep an issue out](/docs/concepts/queue/#what-keeps-an-issue-out) of the queue, such as `["blocked"]`. |
 | `repos[].merge` | **Merge** | `ask` | `ask` waits for your **Merge** click, and `auto` merges once the gate passes ([Ask or Auto](/docs/concepts/merging/#ask-or-auto)). |
 | `repos[].model` | **Model** | Empty: **Default** | `opus` or `sonnet` for this repo, instead of `defaultModel`. |
 

@@ -85,24 +85,30 @@ and test commands in full each time.
 
 ## The labels
 
-Code Factory reads three labels in each repo:
+Code Factory reads five labels in each repo:
 
 | Label | What it does | Setting |
 | --- | --- | --- |
 | `ready-for-agent` | Marks an issue or a ticket ready to build. | **Ready label** |
 | `in-progress` | Marks what a job has claimed. Code Factory puts it on and takes it off. Nothing starts in the repo until this label exists. | **In-progress label** |
 | `needs-triage` | Lists an issue under **Triage**, and keeps a spec out of the queue. A plain issue that also has the ready label can still be built. | **Triage label** |
+| `ready-for-human` | Marks what a person has to do, and lists it under **Human**. No job starts on it, even with the ready label. | **Human label** |
+| `waiting` | Marks what waits for something outside the repo's issues, such as a launch, and lists it under **Waiting**. No job starts on it, even with the ready label. | **Waiting label** |
 
-When one of them isn't on GitHub yet, the guide and the repo's card each offer a **Create** button for it. To use
-other names, change them in the repo's settings (the gear by its name), and in `docs/agents/triage-labels.md` for the
+When one of the first three isn't on GitHub yet, the guide and the repo's card each offer a **Create** button for it. The
+other two are yours to create if you want them. To use other names, change them in the repo's settings (the gear by its name), and in `docs/agents/triage-labels.md` for the
 skills.
 
-The skills have three more: `needs-info` (waiting for the reporter), `ready-for-human` (a person should build it) and
-`wontfix`. Code Factory doesn't read these. A plain issue or a ticket with one of them isn't built, because it doesn't have
-the ready label. On a spec they hold nothing back: it is picked by its tickets' labels.
+The human and waiting labels hold back a plain issue, a whole spec or one ticket of a spec, and
+[whatever it blocks](/docs/concepts/queue/#human-and-waiting-issues). When an issue waits for another issue in the repo,
+link that one as its blocker instead.
 
-To hold ready issues or a spec back with a label of your own, such as `waiting`, add it to **Skip labels** in the repo's
-settings.
+The skills have two more: `needs-info` (waiting for the reporter) and `wontfix`. Code Factory doesn't read these. A plain
+issue or a ticket with one of them isn't built, because it doesn't have the ready label. On a spec they hold nothing back:
+it is picked by its tickets' labels.
+
+To hold ready issues or a spec back with another label of your own, such as `blocked`, add it to **Skip labels** in the
+repo's settings.
 [Steering the queue](/docs/concepts/queue/#steering-the-queue) has the other ways to choose what runs.
 
 ## From an idea to a spec and its tickets
@@ -147,7 +153,7 @@ Code Factory looks only at what is on GitHub, not at how it was written.
 - is open and has the ready label;
 - has no open blocker that couldn't be picked itself. A blocker is one you link on GitHub, or name on a `Blocked by #12` line in the
   issue's text;
-- isn't [kept out](/docs/concepts/queue/#what-keeps-an-issue-out) another way, such as by a skip label.
+- isn't [kept out](/docs/concepts/queue/#what-keeps-an-issue-out) another way, such as by the human or waiting label or a skip label.
 
 **A spec** is an open issue with its tickets as GitHub sub-issues. No label makes it a spec, and it doesn't need the ready
 label itself:
@@ -155,7 +161,7 @@ label itself:
 - Put the ready label on each ticket to build. The spec is picked once
   [one of them can start](/docs/concepts/queue/#specs).
 - Link the tickets that wait on others as blocked by them.
-- Take the triage label off the spec, if it has it.
+- Take the triage, human and waiting labels off the spec, if it has them.
 - Until it has tickets, leave the ready label off, or it may be built as a plain issue.
 
 **The text** is what the job builds from, so say what should change and how to tell that it's done. It has to come from

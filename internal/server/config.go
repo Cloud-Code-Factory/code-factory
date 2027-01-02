@@ -91,7 +91,11 @@ func (e RepoEdit) apply(r *config.Repo) error {
 	}
 	if e.Labels != nil {
 		r.Labels = config.Labels{Ready: strings.TrimSpace(e.Labels.Ready),
-			InProgress: strings.TrimSpace(e.Labels.InProgress), Triage: strings.TrimSpace(e.Labels.Triage)}
+			InProgress: strings.TrimSpace(e.Labels.InProgress), Triage: strings.TrimSpace(e.Labels.Triage),
+			Human: strings.TrimSpace(e.Labels.Human), Waiting: strings.TrimSpace(e.Labels.Waiting)}
+		if err := r.Labels.CheckClashes(); err != nil {
+			return err
+		}
 	}
 	if e.SkipLabels != nil {
 		r.SkipLabels = cleanLabels(*e.SkipLabels)

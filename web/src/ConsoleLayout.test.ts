@@ -329,6 +329,11 @@ describe("the Settings modal's layout", () => {
     expect(rule(".machine-line")).toMatchObject({ "white-space": "normal" });
   });
 
+  it("wraps a long title or repo name on an Overview row at the panel's narrowest", () => {
+    for (const part of [".overview-title", ".overview .win-row-meta"]) expect(rule(part)).toMatchObject({ "overflow-wrap": "anywhere" });
+    expect(rule(".overview .win-row")).toMatchObject({ "grid-template-columns": "minmax(0, 1fr) auto auto", "white-space": "normal" });
+  });
+
   it("spaces Settings' controls with the spacing scale only", () => {
     const flat = css.replace(/\/\*[\s\S]*?\*\//g, "");
     const settingsy = /modal|tab|worker|machine|tip-|remote-pending|passkeys|\.field|\.actions|danger|account-actions|fieldset\.plain/;

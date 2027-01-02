@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { OpenPullRequest, RepoState } from "./api";
 import { App } from "./App";
 import { FAKE_TOKEN, installFakeApi } from "./test/fakeApi";
+import { forgetMine } from "./Mine";
 import { forgetSections } from "./QueueSections";
 import { resetTerminals, sizeTheDesk } from "./test/fakeTerminal";
 import { screenWidth } from "./test/screen";
@@ -174,6 +175,7 @@ describe("the All / Mine switch", () => {
     await openSection(3);
     fireEvent.click(button(await panel(), "Mine"));
     first.unmount();
+    forgetMine();
     forgetSections(); // as a page load does
     show();
     const p = await panel();

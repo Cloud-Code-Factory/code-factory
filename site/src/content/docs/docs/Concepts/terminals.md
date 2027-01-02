@@ -1,17 +1,18 @@
 ---
 title: Terminals
 searchTitle: Open a shell or Claude Code terminal in Code Factory
-description: Open a shell or a Claude session in a repo by hand, or a terminal that triages an issue or reviews a pull request, and see what happens when one needs you.
+description: Open a shell or a Claude session in a repo by hand, or a terminal that triages or explains an issue or reviews a pull request, and see what happens when one needs you.
 ---
 
 A **terminal** is a window you open by hand in a repo, beside the [jobs](/docs/concepts/jobs/) Code Factory runs there.
-It is a **blank terminal**: a shell or a Claude Code session with no prompt. Two kinds start with a prompt, and have
+It is a **blank terminal**: a shell or a Claude Code session with no prompt. Three kinds start with a prompt, and have
 names of their own:
 
 | | Opens with | What it is |
 | --- | --- | --- |
 | [Shell or Claude terminal](#blank-terminals) | **Shell** or **Claude** in the repo's card, beside **Open terminal** or, with workers, **By hand on** | A shell, or a Claude Code session with no prompt |
 | [Triage terminal](#triage-terminals) | **Start triage** in the card's Triage section | A Claude session that triages one issue |
+| [Explain terminal](#explain-terminals) | **Explain** in the card's Human or Waiting section | A Claude session that explains one issue that isn't for a job |
 | [Review terminal](#review-terminals) | **Review** or **Review & fix** on a row of the card's **Open pull requests** | A Claude session that reviews one pull request |
 
 None of them is a job: a terminal has no claim, holds no slot, never counts as failed, and Code Factory doesn't move it
@@ -25,7 +26,7 @@ either way.
 A Claude session in any of them runs on the repo's account and [model](/docs/concepts/jobs/#which-model-a-session-runs-on),
 and starts with Remote Control on, as a job's does, so you can reach it from your phone. It shows up there under its
 window's name: such as `code-factory-claude-7079` for a blank one, `code-factory-triage-9` for issue 9's triage terminal,
-and `code-factory-review-20` for pull request 20's review terminal.
+`code-factory-explain-31` for issue 31's explain terminal, and `code-factory-review-20` for pull request 20's review terminal.
 
 When Code Factory's own environment, or the worker's, sets no locale (`LC_ALL`, `LC_CTYPE` or `LANG`), every terminal and
 job starts with a UTF-8 one: `LANG=en_US.UTF-8` on a Mac, `LANG=C.UTF-8` on Linux. For another in a shell, set `LANG` in
@@ -57,8 +58,8 @@ commits of its own. Otherwise both are kept, as a failed job's are, until you re
 
 ## Triage terminals
 
-**Start triage** opens a Claude terminal whose first prompt is `/triage` and the issue's number. An issue has one at a
-time, and it works in a worktree and branch of its own, under the same rules as a blank **Claude** terminal's.
+**Start triage** opens a Claude terminal whose first prompt is `/triage` and the issue's number. An issue has one triage or
+[explain terminal](#explain-terminals) at a time, and it works in a worktree and branch of its own, under the same rules as a blank **Claude** terminal's.
 [The triage queue](/docs/concepts/queue/#the-triage-queue) says which issues are listed there, and what `/triage` needs.
 
 In a repo set to **Only assigned to me**, opening one also assigns the issue to you when nobody is assigned to it, so
@@ -66,6 +67,28 @@ jobs can pick it once it's ready. You are the account `gh` is signed in as on th
 worker. An issue that has an assignee is left as it is. The assignment stays whatever the triage decides, and when you
 close the terminal. If GitHub can't be read or doesn't take the assignment, the terminal opens all the same, and its row
 in the **Terminals** view says that the issue wasn't assigned to you, and why: assign it by hand.
+
+## Explain terminals
+
+**Explain** on an issue in the card's [**Human** or **Waiting** section](/docs/concepts/queue/#the-human-and-waiting-sections)
+opens a Claude terminal that reads the issue for you and says what it comes to:
+
+- For a human issue: what you have to do, step by step, what you need for it, which parts the session can do, and any
+  open blocker.
+- For a waiting issue: what it waits for, whether that has happened and how it knows, and what to do next. When it can't
+  tell, it says so, with how you can check, and it says so when the issue doesn't say what it waits for.
+
+Then it stops. It is told to change nothing until you ask: no files, commits, pushes, comments, labels or assignees. You can then ask
+it to help with the work, to put the ready label back, or to close the issue. It never assigns the issue to you, in a repo
+set to **Only assigned to me** too. Text by people outside the repo is
+[read as data](/docs/concepts/jobs/#what-a-session-reads-from-an-issue), as in a job.
+
+The session starts with `/code-factory:explain-issue`, a skill Code Factory brings along, on a worker too, so it needs no
+plugin of yours. It works in a worktree and branch of its own, under the same rules as a blank **Claude** terminal's.
+
+An issue has one explain or triage terminal at a time, on any machine, whichever button opened it. While it is open, each
+of the issue's rows, under **Triage** too, has a window icon, **Open its terminal**, instead. It stays open after the issue
+loses its label, until you close it.
 
 ## Review terminals
 
@@ -119,14 +142,14 @@ review it even when the fork or its branch was deleted, since GitHub keeps the d
 
 ## When a Claude terminal needs you
 
-A **Claude** terminal, a triage or review terminal too, shows in **Needs you** while its screen waits for your answer: a
+A **Claude** terminal, a triage, explain or review terminal too, shows in **Needs you** while its screen waits for your answer: a
 permission prompt, a question in a dialog, Claude Code's folder-trust check or its first-run setup. It shows there too
 when it finished its turn and Claude's last message ends in a question mark, such as "Want me to open a pull request?".
 
-The entry says why, links a triage terminal's issue or a review terminal's pull request, and has **Show window**, unless
+The entry says why, links a triage or explain terminal's issue or a review terminal's pull request, and has **Show window**, unless
 the terminal's window is already in front (see [Statuses](/docs/concepts/jobs/#statuses)). Its
-window, its taskbar button and its row in the **Terminals** view are marked too, as is the issue's row in the **Triage**
-section or the pull request's in **Open pull requests**. You get one notification, such as "code-factory-triage-9 needs
+window, its taskbar button and its row in the **Terminals** view are marked too, as is the issue's row in the **Triage**,
+**Human** or **Waiting** section or the pull request's in **Open pull requests**. You get one notification, such as "code-factory-triage-9 needs
 you"; clicking it opens the terminal's window (when Code Factory runs as the menu bar app).
 
 Code Factory never answers for you. Once you answer, or the terminal ends, it leaves **Needs you** by itself. A
@@ -141,7 +164,7 @@ responding](/docs/concepts/jobs/#when-a-session-isnt-responding); a review termi
 
 ## Terminals on a worker
 
-With [workers](/docs/workers/), the repo's card's **By hand on** menu picks where **Shell**, **Claude**, **Start triage**,
+With [workers](/docs/workers/), the repo's card's **By hand on** menu picks where **Shell**, **Claude**, **Start triage**, **Explain**,
 **Review** and **Review & fix** open, as it does for **Start**: Auto's pick until you pick
 another. Without workers there is no menu, and every terminal opens on this Mac. A worker you picked stays picked when its
 sessions at once fill up, and still opens terminals, since they hold no slot. [Start by
@@ -158,7 +181,7 @@ hand](/docs/where-jobs-run/#start-by-hand) says when these buttons are disabled.
 - A worker that can't be reached, or isn't ready, refuses the terminal with why, and nothing opens. So
   does every worker for a repo that [never uses workers](/docs/where-jobs-run/#never-use-workers). A first clone that fails says the clone on the
   worker failed, with the end of what `gh` said.
-- **Start triage** for an issue whose triage terminal is already open, on any machine, brings that one forward, and so
+- **Start triage** or **Explain** for an issue whose triage or explain terminal is already open, on any machine, brings that one forward, and so
   do **Review** and **Review & fix** for a pull request.
 
 The **Terminals** view and [the taskbar](/docs/using-the-console/#the-desktops-windows) name the worker a terminal runs

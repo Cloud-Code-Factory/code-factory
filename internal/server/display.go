@@ -479,8 +479,10 @@ func jobTitle(j state.Job) string {
 func (s *Server) terminalTitle(t state.Terminal) string {
 	q, _, _ := s.Jobs.LastQueue(t.Repo)
 	if t.Issue > 0 {
-		if i := slices.IndexFunc(q.Triage, func(is tracker.TriageIssue) bool { return is.Number == t.Issue }); i >= 0 {
-			return q.Triage[i].Title
+		for _, list := range [][]tracker.ListedIssue{q.Triage, q.Human, q.Waiting} {
+			if i := slices.IndexFunc(list, func(is tracker.ListedIssue) bool { return is.Number == t.Issue }); i >= 0 {
+				return list[i].Title
+			}
 		}
 	}
 	if t.PullRequest > 0 {

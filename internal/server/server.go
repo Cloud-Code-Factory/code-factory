@@ -410,7 +410,7 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	for i, repo := range repos {
 		wg.Go(func() {
 			rs := RepoState{RepoConfig: repoConfigView(repo), Queue: []QueueItem{}, Held: []tracker.Held{}, Skipped: s.skipped(repo.Name),
-				MissingLabels: []tracker.MissingLabel{}, Triage: []TriageIssue{}, PullRequests: []OpenPullRequest{}}
+				MissingLabels: []tracker.MissingLabel{}, Triage: []ListedIssue{}, Human: []ListedIssue{}, Waiting: []ListedIssue{}, PullRequests: []OpenPullRequest{}}
 			s.autoView(&rs, repo, all)
 			s.appView(&rs, repo)
 			rs.ToolChecks = toolChecks(toolsOn, repo, rs.AppMissing != nil)
@@ -430,17 +430,19 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case !read, refusedRead && !known && !limited:
 				rs.QueueReading = true
-				rs.Triage = openTriage(repo.Name, terms)
+				openIssues(&rs, terms)
 			case !known:
 				if !limited {
 					rs.Error = err.Error()
 				}
-				rs.Triage = openTriage(repo.Name, terms)
+				openIssues(&rs, terms)
 			default:
 				rs.Queue = append(rs.Queue, s.queueView(repo.Name, q.Items)...)
 				rs.Held = append(rs.Held, q.Held...)
 				rs.MissingLabels = append(rs.MissingLabels, q.MissingLabels...)
-				rs.Triage = triageView(repo.Name, q.Triage, terms)
+				rs.Triage = listedView(repo.Name, q.Triage, terms)
+				rs.Human = listedView(repo.Name, q.Human, terms)
+				rs.Waiting = listedView(repo.Name, q.Waiting, terms)
 			}
 			if s.Sched != nil {
 				rs.WaitingForWorker = s.Sched.WaitingForWorker(repo, rs.Machines, q)
@@ -485,11 +487,12 @@ func (s *Server) notResponding(w window.Window) *NotResponding {
 	return mark
 }
 
-// triageView is a repo's triage queue as the page shows it: each issue with its open triage terminal, if any.
-func triageView(repo string, issues []tracker.TriageIssue, terms []state.Terminal) []TriageIssue {
-	out := make([]TriageIssue, len(issues))
+// listedView is a repo's triage queue, or its human or waiting issues, as the page shows them: each issue with its open
+// terminal, if any.
+func listedView(repo string, issues []tracker.ListedIssue, terms []state.Terminal) []ListedIssue {
+	out := make([]ListedIssue, len(issues))
 	for i, is := range issues {
-		out[i] = TriageIssue{Number: is.Number, Title: is.Title, Mine: is.Mine}
+		out[i] = ListedIssue{Number: is.Number, Title: is.Title, Mine: is.Mine, CreatedAt: is.CreatedAt}
 		if j := slices.IndexFunc(terms, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == is.Number }); j >= 0 {
 			out[i].Terminal, out[i].NeedsYou = terms[j].ID, terms[j].WaitKind != ""
 		}
@@ -497,17 +500,26 @@ func triageView(repo string, issues []tracker.TriageIssue, terms []state.Termina
 	return out
 }
 
-// openTriage is the triage list while repo's queue isn't read (being read, or its read failed): only the issues whose
-// triage terminal is open, by the issue number each terminal keeps, with no title, so Open its terminal stays offered.
-func openTriage(repo string, terms []state.Terminal) []TriageIssue {
-	out := []TriageIssue{}
+// openIssues fills rs's triage, human and waiting lists while its queue isn't read (being read, or its read failed): only
+// the issues whose triage or explain terminal is open, each in the list that was opened from, by the issue number the
+// terminal keeps, with no title, so Open its terminal stays offered.
+func openIssues(rs *RepoState, terms []state.Terminal) {
 	for _, t := range terms {
-		if t.Repo == repo && t.Issue > 0 {
-			out = append(out, TriageIssue{Number: t.Issue, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
+		if t.Repo != rs.Name || t.Issue == 0 {
+			continue
 		}
+		list := &rs.Triage
+		switch t.Explain {
+		case config.AsideHuman:
+			list = &rs.Human
+		case config.AsideWaiting:
+			list = &rs.Waiting
+		}
+		*list = append(*list, ListedIssue{Number: t.Issue, Terminal: t.ID, NeedsYou: t.WaitKind != ""})
 	}
-	slices.SortFunc(out, func(a, b TriageIssue) int { return a.Number - b.Number })
-	return out
+	for _, list := range [][]ListedIssue{rs.Triage, rs.Human, rs.Waiting} {
+		slices.SortFunc(list, func(a, b ListedIssue) int { return a.Number - b.Number })
+	}
 }
 
 // pullsView is a repo's open pull requests as the page shows them, each with the running job that has it and its
@@ -527,7 +539,7 @@ func pullsView(repo string, prs []tracker.PullRequest, all []state.Job, terms []
 }
 
 // openReviews is the open pull requests while repo's aren't read (being read, or their read failed): only those whose
-// review terminal is open, newest first, by the number each terminal keeps, as openTriage does for the triage queue; one known to have merged isn't open.
+// review terminal is open, newest first, by the number each terminal keeps, as openIssues does for the issues; one known to have merged isn't open.
 func openReviews(repo string, terms []state.Terminal) []OpenPullRequest {
 	out := []OpenPullRequest{}
 	for _, t := range terms {

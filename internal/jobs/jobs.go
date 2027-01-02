@@ -99,7 +99,7 @@ type Manager struct {
 
 	openMu  sync.Mutex
 	opening map[string]int // names of blank terminals' windows made and not yet on the state file's list, and how many of each
-	// itemMu guards itemLocks: an issue's triage terminal and a pull request's review terminal each open under its own
+	// itemMu guards itemLocks: an issue's triage or explain terminal and a pull request's review terminal each open under its own
 	// lock there (itemLock), so it has at most one, and one opening on a slow worker holds up no other's.
 	itemMu    sync.Mutex
 	itemLocks map[string]*itemLock
@@ -457,7 +457,7 @@ func (m *Manager) startItem(ctx context.Context, repoName, kind string, numbers 
 			return state.Job{}, err
 		}
 	}
-	prompt := specPrompt(numbers[0], repo.Labels.Ready, implementers)
+	prompt := specPrompt(numbers[0], repo.Labels, implementers)
 	if kind == tracker.Issues {
 		prompt = issuesPrompt(numbers, implementers)
 	}
@@ -596,13 +596,17 @@ func newID() string {
 	return hex.EncodeToString(b[:])
 }
 
-// specPrompt is a spec job's first prompt: the spec, the ready label (the only tickets implement-spec builds), and
-// the machine's implementers at once (--implementers, how many implementer subagents it runs together).
-func specPrompt(spec int, ready string, implementers int) string {
-	if strings.ContainsAny(ready, " \t\"'") {
-		ready = strconv.Quote(ready)
+// specPrompt is a spec job's first prompt: the spec, the ready label (the only tickets implement-spec builds), the
+// human and waiting labels (the tickets it leaves out all the same, as the queue does: config.Labels.Aside), and the machine's implementers at once (--implementers, how many implementer subagents it runs together).
+func specPrompt(spec int, l config.Labels, implementers int) string {
+	quoted := func(label string) string {
+		if strings.ContainsAny(label, " \t\"'") {
+			return strconv.Quote(label)
+		}
+		return label
 	}
-	return fmt.Sprintf("/code-factory:implement-spec %d --ready %s --implementers %d", spec, ready, implementers)
+	return fmt.Sprintf("/code-factory:implement-spec %d --ready %s --human %s --waiting %s --implementers %d", spec,
+		quoted(l.Ready), quoted(l.Human), quoted(l.Waiting), implementers)
 }
 
 // issuesPrompt is an issue group's first prompt: its numbers, and the machine's implementers at once.

@@ -142,7 +142,7 @@ describe("Prepare your work", () => {
   });
 
   it("names the labels Code Factory reads, and the settings that rename them", () => {
-    for (const term of ["ready-for-agent", "in-progress", "needs-triage", "Ready label", "In-progress label", "Triage label", "Skip labels"]) {
+    for (const term of ["ready-for-agent", "in-progress", "needs-triage", "ready-for-human", "waiting", "Ready label", "In-progress label", "Triage label", "Human label", "Waiting label", "Skip labels"]) {
       expect(text()).toContain(term);
     }
   });
@@ -552,7 +552,7 @@ describe("The queue", () => {
   it("covers specs, groups, what keeps an issue out, the claim, waiting, steering, triage and open pull requests", () => {
     const text = page("docs/concepts/queue/index.html").querySelector("main")!.textContent!.replace(/\s+/g, " ");
     for (const term of ["Refresh from GitHub", "sub-issues", "Start anyway", "waiting for its tickets to settle", "issues per group", "Blocked by", "Held out", "Mine",
-      "Skip labels", "Only assigned to me", "in-progress label", "waiting for a change", "Unskip", "Start triage", "Review & fix", "changes requested"]) {
+      "Skip labels", "human label", "waiting label", "Only assigned to me", "in-progress label", "waiting for a change", "Unskip", "Start triage", "Review & fix", "changes requested"]) {
       expect(text).toContain(term);
     }
   });
@@ -589,9 +589,9 @@ describe("Terminals", () => {
     expect(main().querySelector("h1")?.textContent).toBe("Terminals");
   });
 
-  it("covers blank, triage and review terminals, when one needs you, and a worker's", () => {
+  it("covers blank, triage, explain and review terminals, when one needs you, and a worker's", () => {
     const text = main().textContent!.replace(/\s+/g, " ");
-    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Review & fix", "/code-review --fix", "fork",
+    for (const term of ["Open terminal", "Shell", "Remote Control", "term-<id>", "Start triage", "/triage", "Explain", "/code-factory:explain-issue", "Review & fix", "/code-review --fix", "fork",
       "Needs you", "question mark", "By hand on", "worker unreachable", "Other windows"]) {
       expect(text).toContain(term);
     }

@@ -115,12 +115,12 @@ const busy: Scene = {
 };
 
 // The queue page: one repo's card, its filter, the queue's first 10 items (a spec and issue groups, one Auto waits on
-// for a change) with Show all,
-// Held out opened to show why, Skipped collapsed under its count, Triage opened, each issue with Start triage, one of them yours,
-// and Open pull requests opened: one a running job has, a draft, a fork's and a bot's.
+// for a change) with Show all, Held out opened to show why, Skipped collapsed under its count, Triage opened, each issue with
+// Start triage, one of them yours, Human and Waiting opened, each issue with Explain, one human issue yours, and Open pull
+// requests opened: one a running job has, a draft, a fork's and a bot's.
 const queue: Scene = {
   name: "queue",
-  viewport: { width: 1100, height: 2350 },
+  viewport: { width: 1100, height: 2720 },
   state: state({
     repos: [
       repo("storefront", {
@@ -148,6 +148,11 @@ const queue: Scene = {
           { number: 244, title: "Checkout button does nothing on Safari 17" },
           { number: 246, title: "Support Apple Pay?", mine: true },
         ],
+        human: [
+          { number: 198, title: "Sign up for the address lookup service", createdAt: ago(60 * 24 * 21), mine: true },
+          { number: 227, title: "Try the checkout with a screen reader", createdAt: ago(60 * 24 * 6) },
+        ],
+        waiting: [{ number: 207, title: "Move to the payments API's new version once it is out", createdAt: ago(60 * 24 * 15) }],
         pullRequests: [
           { number: 248, title: "Gift cards at checkout", author: "alex", branch: "code-factory/storefront-issues-212", checks: "running", mine: true, job: "j1" },
           { number: 245, title: "Bump the payments SDK to 9.2", author: "dependabot[bot]", branch: "dependabot/payments-9.2", checks: "passing", review: "approved" },
@@ -162,6 +167,8 @@ const queue: Scene = {
     await turnTo("Repos")(page);
     await page.getByRole("button", { name: "Held out (2)" }).click();
     await page.getByRole("button", { name: "Triage (2)" }).click();
+    await page.getByRole("button", { name: "Human (2)" }).click();
+    await page.getByRole("button", { name: "Waiting (1)" }).click();
     await page.getByRole("button", { name: "Open pull requests (4)" }).click();
   },
 };
@@ -1071,7 +1078,7 @@ scenes.push({
 // worker over their hints, and its Install commands open: one given, and one needed.
 scenes.push({
   name: "repo-settings",
-  viewport: { width: 1100, height: 1500 },
+  viewport: { width: 1100, height: 1700 },
   state: state({
     repos: [
       repo("storefront", {
@@ -1145,8 +1152,8 @@ scenes.push({
 });
 
 // Overview, a phone's first tab (Using the console, "On a phone"), with something in every section: a permission prompt and a pull
-// request that wait on you, a job on the Mac and one on a worker, a failed job, what is up next in each repo, an account
-// at its usage cap and a busy worker. Tall enough to show it whole.
+// request that wait on you, a job on the Mac and one on a worker, a failed job, what is up next in each repo, the
+// human issues of two repos, an account at its usage cap and a busy worker. Tall enough to show it whole.
 const overviewWaits = [
   waiting(job("o1", "storefront", "issues", [219], 26, { title: "Search results lose their filters on Back" }), "Run npm test -- search?", 12),
   waiting(
@@ -1158,11 +1165,25 @@ const overviewWaits = [
 ];
 scenes.push({
   name: "overview-phone",
-  viewport: { width: 390, height: 1560 },
+  viewport: { width: 390, height: 1845 },
   state: state({
     repos: [
-      repo("storefront", { auto: true, sessionsAtOnce: 3, slotsHeld: 2, queue: [spec(205, "Saved carts")] }),
-      repo("billing-api", { account: "work", slotsHeld: 1, queue: [issues([61, "Retry failed webhooks with backoff"])] }),
+      repo("storefront", {
+        auto: true,
+        sessionsAtOnce: 3,
+        slotsHeld: 2,
+        queue: [spec(205, "Saved carts")],
+        human: [
+          { number: 198, title: "Sign up for the address lookup service", createdAt: ago(60 * 24 * 21) },
+          { number: 227, title: "Try the checkout with a screen reader", createdAt: ago(60 * 24 * 6) },
+        ],
+      }),
+      repo("billing-api", {
+        account: "work",
+        slotsHeld: 1,
+        queue: [issues([61, "Retry failed webhooks with backoff"])],
+        human: [{ number: 52, title: "Check the new invoice layout with finance", createdAt: ago(60 * 24 * 9) }],
+      }),
       repo("docs-site", { queue: [issues([23, "Search the docs by version"])] }),
     ],
     jobs: [

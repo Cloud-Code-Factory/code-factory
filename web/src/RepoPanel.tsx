@@ -1,21 +1,19 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AccountSelect } from "./Accounts";
 import { AutoControls } from "./Auto";
-import { type Account, type BlankTerminal, editRepo, type Job, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState, type TriageIssue } from "./api";
+import { type Account, type BlankTerminal, editRepo, type Job, type MissingLabel, type Model, numbers, type QueueItem, type RepoEdit, type RepoState } from "./api";
 import { CloningRepos, cloningIn, useStartWords } from "./cloning";
 import { useConsole } from "./consoleState";
 import { clock, limitSays } from "./githubLimit";
 import { IssueLink, IssueLinks } from "./IssueLink";
-import { statusWord } from "./statusWords";
-import { MineSwitch, noneShown, underMine, useMine } from "./Mine";
+import { IssueSection, openForMatch, useIssueList } from "./IssueSection";
+import { underMine, useMine } from "./Mine";
 import { OpenPullRequestsSection } from "./OpenPullRequests";
 import { PendingButton } from "./Pending";
 import { PopoverIcon } from "./PopoverIcon";
 import { FILTER_FROM, Filter, HEAD, itemMatches, key, matcher, SectionHeading, useShown } from "./QueueSections";
 import { ByHandOn, useByHand } from "./RepoMachines";
 import { RepoSettings } from "./Repos";
-import { WindowButton } from "./RowIcons";
-import { TerminalAllowed } from "./Terminal";
 import { OpenTerminal } from "./Terminals";
 
 type Act = (repo: string, it: QueueItem) => Promise<void>;
@@ -24,12 +22,12 @@ type Act = (repo: string, it: QueueItem) => Promise<void>;
 type StartAct = (repo: string, it: QueueItem, worker?: string, anyway?: boolean) => Promise<void>;
 
 // A repo's panel: its queue (specs, then issue groups) with Start and Skip, the issues held out and why, and what
-// the operator skipped, with Unskip, its triage queue, with Start triage, and its open pull requests, each a collapsible
-// section (see Sections). With more than one account, its
+// the operator skipped, with Unskip, its triage queue, with Start triage, its human and waiting issues, with Explain, and
+// its open pull requests, each a collapsible section (see Sections). With more than one account, its
 // Account shows the repo's, and picking another saves it (as its settings' Account does), so Auto and Start by hand both
 // start jobs on it; jobs already running keep theirs. Its controls are grouped by who starts the work. Beside Auto, with
 // workers, is where it runs and where its next job would go (RunsOn, nextJob). By hand on (ByHandOn) picks the machine for
-// Shell and Claude beside it, which open a blank terminal in its checkout, Start, Start triage and Review: Auto's pick
+// Shell and Claude beside it, which open a blank terminal in its checkout, Start, Start triage, Explain and Review: Auto's pick
 // until you pick another. The server says, for each machine, why Start can't start a job there, why no terminal opens
 // there, and whether the menu disables it: Start and the terminal buttons are disabled with that reason, so one kept from
 // jobs (at its sessions at once, say) still opens terminals. The side panel's Terminals view lists the open ones.
@@ -53,6 +51,7 @@ export function RepoPanel({
   onCreateLabel = async () => {},
   onOpenTerminal = async () => {},
   onTriage = async () => {},
+  onExplain = async () => {},
   onReview = async () => {},
   onShowTerminal = () => {},
   onShowJob = () => {},
@@ -73,12 +72,13 @@ export function RepoPanel({
   onAuto: (repo: string, on: boolean) => Promise<void>;
   onSave?: (repo: string, edit: RepoEdit) => Promise<void>;
   onCreateLabel?: (repo: string, name: string) => Promise<void>;
-  // Shell and Claude, Start triage (the issue's triage terminal) and Review (the pull request's review terminal), on the machine By hand on shows (worker
+  // Shell and Claude, Start triage (the issue's triage terminal), Explain (its explain terminal, from the section list) and Review (the pull request's review terminal), on the machine By hand on shows (worker
   // "" this machine; left out when there is no such menu).
   onOpenTerminal?: (repo: string, kind: BlankTerminal["kind"], worker?: string) => Promise<void>;
   onTriage?: (repo: string, issue: number, worker?: string) => Promise<void>;
+  onExplain?: (repo: string, issue: number, list: "human" | "waiting", worker?: string) => Promise<void>;
   onReview?: (repo: string, pullRequest: number, fix: boolean, worker?: string) => Promise<void>;
-  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage or review terminal, in front
+  onShowTerminal?: (id: string) => void; // Open its terminal: an open triage, explain or review terminal, in front
   onShowJob?: (id: string) => void; // Open its job: the window of the running job that has an open pull request, in front
   onRemove?: (repo: string) => Promise<void>; // with it, its Settings modal has Remove repo
 }) {
@@ -159,6 +159,7 @@ export function RepoPanel({
           onSkip={onSkip}
           onUnskip={onUnskip}
           onTriage={triage}
+          onExplain={(name, issue, list) => onExplain(name, issue, list, worker)}
           onReview={(name, pullRequest, fix) => onReview(name, pullRequest, fix, worker)}
           onShowTerminal={onShowTerminal}
           onShowJob={onShowJob}
@@ -307,9 +308,9 @@ export function MissingLabels({ labels, onCreate }: { labels: MissingLabel[]; on
   );
 }
 
-// Sections is a repo's queue, held out, skipped, triage and open pull requests, each a collapsible section whose heading
-// counts it. While the queue isn't read (being read, or its read failed) a line says so in place of the first three; the
-// server then lists only the issues whose triage terminal is open, so Open its terminal stays offered, and the open pull
+// Sections is a repo's queue, held out, skipped, triage, human, waiting and open pull requests, each a collapsible
+// section whose heading counts it. While the queue isn't read (being read, or its read failed) a line says so in place of the first three; the
+// server then lists only the issues whose triage or explain terminal is open, so Open its terminal stays offered, and the open pull
 // requests, which are read on their own. While GitHub limits requests a line says until when, above the last queue that was
 // read and when that was (or in place of the queue, with none read yet), and neither Start nor Review works; once that is over,
 // that the queue is being read again. The
@@ -327,6 +328,7 @@ function Sections({
   onSkip,
   onUnskip,
   onTriage,
+  onExplain,
   onReview,
   onShowTerminal,
   onShowJob,
@@ -336,12 +338,13 @@ function Sections({
   starting: boolean; // an account is being saved: Start waits for it
   limit?: string; // GitHub limits requests: what says so
   startWhy?: string; // why no job starts now: that, or the machine picked can't take one and Start waits for another pick
-  terminalWhy?: string; // why no terminal opens on it: Start triage and Review wait too
+  terminalWhy?: string; // why no terminal opens on it: Start triage, Explain and Review wait too
   onStart: Act;
   onStartAnyway: Act; // a spec with no tickets yet, held out, as an issue job of its own
   onSkip: Act;
   onUnskip: Act;
   onTriage: (repo: string, issue: number) => Promise<void>;
+  onExplain: (repo: string, issue: number, list: "human" | "waiting") => Promise<void>;
   onReview: (repo: string, pullRequest: number, fix: boolean) => Promise<void>;
   onShowTerminal: (id: string) => void;
   onShowJob: (id: string) => void;
@@ -351,21 +354,20 @@ function Sections({
   const items = unread ? [] : repo.queue;
   const held = unread ? [] : repo.held;
   const skipped = unread ? [] : repo.skipped;
-  const triage = repo.triage;
   const pulls = repo.pullRequests;
   // What each section's own All / Mine switch leaves.
-  const [triageMine, setTriageMine] = useMine("triage", repo.name);
-  const triageListed = triageMine ? triage.filter(underMine) : triage;
+  const triage = useIssueList("triage", repo.name, repo.triage);
+  const human = useIssueList("human", repo.name, repo.human);
+  const waiting = useIssueList("waiting", repo.name, repo.waiting);
   const [pullsMine, setPullsMine] = useMine("pulls", repo.name);
   const pullsListed = pullsMine ? pulls.filter(underMine) : pulls;
   const [pullsOpen, setPullsOpen] = useShown(repo.name, "pulls");
-  const [triageOpen, setTriageOpen] = useShown(repo.name, "triage");
   const [queueOpen, setQueueOpen] = useShown(repo.name, "queue");
   const [heldOpen, setHeldOpen] = useShown(repo.name, "held");
   const [skippedOpen, setSkippedOpen] = useShown(repo.name, "skipped");
   const [all, setAll] = useShown(repo.name, "all");
   const [filter, setFilter] = useState("");
-  const filterable = items.length + held.length + skipped.length + triage.length + pulls.length > FILTER_FROM;
+  const filterable = items.length + held.length + skipped.length + triage.issues.length + human.issues.length + waiting.issues.length + pulls.length > FILTER_FROM;
   // A filter box that hides (the repo down to FILTER_FROM items or fewer) takes its filter with it.
   useEffect(() => {
     if (!filterable) setFilter("");
@@ -380,13 +382,13 @@ function Sections({
     if (!queueOpen && items.some((it) => itemMatches(it, next))) setQueueOpen(true);
     if (!heldOpen && held.some((is) => next(is.number, is.title))) setHeldOpen(true);
     if (!skippedOpen && skipped.some((it) => itemMatches(it, next))) setSkippedOpen(true);
-    if (!triageOpen && triageListed.some((is) => next(is.number, is.title))) setTriageOpen(true);
+    for (const list of [triage, human, waiting]) openForMatch(list, next);
     if (!pullsOpen && pullsListed.some((pr) => next(pr.number, pr.title))) setPullsOpen(true);
   };
   const queue = m ? items.filter((it) => itemMatches(it, m)) : items;
   const heldShown = m ? held.filter((is) => m(is.number, is.title)) : held;
+  const explain = (list: "human" | "waiting") => ({ label: "Explain", why: terminalWhy, onStart: (name: string, issue: number) => onExplain(name, issue, list) });
   const skippedShown = m ? skipped.filter((it) => itemMatches(it, m)) : skipped;
-  const triageShown = m ? triageListed.filter((is) => m(is.number, is.title)) : triageListed;
   const pullsShown = m ? pullsListed.filter((pr) => m(pr.number, pr.title)) : pullsListed;
   const rows = !m && !all ? queue.slice(0, HEAD) : queue;
   return (
@@ -495,20 +497,9 @@ function Sections({
             ))}
         </>
       )}
-      <TriageSection
-        repo={repo.name}
-        id={id}
-        triage={triage}
-        shown={triageShown}
-        open={triageOpen}
-        onToggle={() => setTriageOpen(!triageOpen)}
-        filtering={m !== null}
-        mine={triageMine}
-        onMine={setTriageMine}
-        terminalWhy={terminalWhy}
-        onTriage={onTriage}
-        onShowTerminal={onShowTerminal}
-      />
+      <IssueSection repo={repo.name} id={id} of={triage} filter={m} start={{ label: "Start triage", why: terminalWhy, onStart: onTriage }} onShowTerminal={onShowTerminal} />
+      <IssueSection repo={repo.name} id={id} of={human} filter={m} start={explain("human")} onShowTerminal={onShowTerminal} />
+      <IssueSection repo={repo.name} id={id} of={waiting} filter={m} start={explain("waiting")} onShowTerminal={onShowTerminal} />
       <OpenPullRequestsSection
         repo={repo.name}
         id={id}
@@ -526,93 +517,6 @@ function Sections({
         onShowJob={onShowJob}
       />
     </>
-  );
-}
-
-// TriageSection is a repo's triage queue under its collapsible heading, with the All / Mine switch, shown (those the
-// switch and the filter leave) of triage; nothing when triage is empty.
-function TriageSection({
-  repo,
-  id,
-  triage,
-  shown,
-  open,
-  onToggle,
-  filtering,
-  mine,
-  onMine,
-  terminalWhy,
-  onTriage,
-  onShowTerminal,
-}: {
-  repo: string;
-  id: string;
-  triage: TriageIssue[];
-  shown: TriageIssue[];
-  open: boolean;
-  onToggle: () => void;
-  filtering: boolean; // by the panel's filter
-  mine: boolean; // only Mine
-  onMine: (mine: boolean) => void;
-  terminalWhy?: string; // why no terminal opens on the machine picked
-  onTriage: (repo: string, issue: number) => Promise<void>;
-  onShowTerminal: (id: string) => void;
-}) {
-  if (triage.length === 0) return null;
-  return (
-    <>
-      <SectionHeading id={`${id}-triage`} name="Triage" open={open} onToggle={onToggle} shown={shown.length} total={triage.length} filtering={filtering || mine} />
-      {open && <MineSwitch label="Which triage issues" mine={mine} onMine={onMine} />}
-      {open &&
-        (shown.length === 0 ? (
-          <p id={`${id}-triage`}>{noneShown(mine, triage)}</p>
-        ) : (
-          <ul aria-label="Triage" id={`${id}-triage`} className="section-scroll">
-            {shown.map((is) => (
-              <TriageRow key={is.number} repo={repo} issue={is} terminalWhy={terminalWhy} onTriage={onTriage} onShowTerminal={onShowTerminal} />
-            ))}
-          </ul>
-        ))}
-    </>
-  );
-}
-
-// TriageRow is one issue of the triage queue: its link and title, then Start triage, or Open its terminal while its
-// triage terminal is open, with "needs you" beside it while that waits on you. Neither button on a device that may not open terminals.
-function TriageRow({
-  repo,
-  issue,
-  terminalWhy,
-  onTriage,
-  onShowTerminal,
-}: {
-  repo: string;
-  issue: TriageIssue;
-  terminalWhy?: string;
-  onTriage: (repo: string, issue: number) => Promise<void>;
-  onShowTerminal: (id: string) => void;
-}) {
-  const terminals = useContext(TerminalAllowed);
-  const startWords = useStartWords(repo, "Starting…");
-  const open = issue.terminal;
-  return (
-    <li>
-      <div>
-        <span>
-          <IssueLink repo={repo} number={issue.number} />
-        </span>
-        <span>{issue.title}</span>
-      </div>
-      {issue.needsYou && <span data-status="needs-you">{statusWord("needs-you")}</span>}
-      {terminals &&
-        (open ? (
-          <WindowButton does="Open its terminal" of={`#${issue.number}`} onClick={() => onShowTerminal(open)} />
-        ) : (
-          <PendingButton aria-label={`Start triage #${issue.number}`} busyLabel={startWords} disabled={!!terminalWhy} title={terminalWhy} onClick={() => onTriage(repo, issue.number)}>
-            Start triage
-          </PendingButton>
-        ))}
-    </li>
   );
 }
 

@@ -58,7 +58,7 @@ test("the scripts parse in bash", { skip: spawnSync("bash", ["-c", ":"]).status 
   }
 });
 
-for (const name of ["implement-issues", "implement-spec", "pull-request", "merge"]) {
+for (const name of ["implement-issues", "implement-spec", "pull-request", "merge", "explain-issue"]) {
   test(`${name}: checks node before its first script, and never works around it`, () => {
     const skill = readFileSync(join(pluginDir, "skills", name, "SKILL.md"), "utf8");
     const check = skill.indexOf("sh ${CLAUDE_PLUGIN_ROOT}/scripts/needs-node.sh");

@@ -21,7 +21,7 @@ const toolsHint = (have: string[]) =>
   "What its jobs run beyond tmux, git, gh, node and claude, such as go and make: they go only to workers that have all of it. docker counts only while its daemon answers." +
   (have.length > 0 ? ` Your workers already have: ${have.join(", ")}.` : "");
 
-const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage" };
+const DEFAULT_LABELS: Labels = { ready: "ready-for-agent", inProgress: "in-progress", triage: "needs-triage", human: "ready-for-human", waiting: "waiting" };
 // MODEL_NAMES are the models sessions can start on, as the console names them.
 export const MODEL_NAMES: Record<Model, string> = { opus: "Opus", sonnet: "Sonnet" };
 const EMPTY_ADD: RepoAdd = { name: "", sessionsAtOnce: 1, issuesPerGroup: 5, account: "", onlyAssignedToMe: false };
@@ -205,8 +205,8 @@ function SettingsForm({
     await onSave(repo.name, { ...place, ...rest, skipLabels, ...workerTools });
     onDone();
   }, setProblem);
-  const label = (key: keyof Labels, name: string) => (
-    <Field label={name}>
+  const label = (key: keyof Labels, name: string, hint?: string) => (
+    <Field label={name} hint={hint}>
       {(id) => (
         <input
           id={id}
@@ -302,9 +302,11 @@ function SettingsForm({
         {label("ready", "Ready label")}
         {label("inProgress", "In-progress label")}
         {label("triage", "Triage label")}
+        {label("human", "Human label", "On issues a person has to do. No job starts on one, even with the ready label.")}
+        {label("waiting", "Waiting label", "On issues that wait for something outside the repo's issues, such as a launch. No job starts on one either.")}
         <Field label="Skip labels">
           {(id) => (
-            <input id={id} type="text" placeholder="waiting, blocked" value={edit.skipLabels} onChange={(e) => setEdit({ ...edit, skipLabels: e.target.value })} />
+            <input id={id} type="text" placeholder="blocked, on-hold" value={edit.skipLabels} onChange={(e) => setEdit({ ...edit, skipLabels: e.target.value })} />
           )}
         </Field>
         <Field label="Merge">

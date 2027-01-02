@@ -25,8 +25,8 @@ func (it Item) Numbers() []int {
 	return ns
 }
 
-// NoTicketCanStart starts the Reason of a spec held because none of its ready tickets can start: each waits on an open
-// blocker outside the spec, or on a ticket that can't start itself.
+// NoTicketCanStart starts the Reason of a spec held because none of its ready tickets can start: each is a human
+// or waiting issue, or waits on an open blocker outside the spec or on a ticket that can't start itself.
 const NoTicketCanStart = "no ready ticket can start: "
 
 // Heading is the spec's title, or the title of the group's first issue.
@@ -62,7 +62,11 @@ type Queue struct {
 	MissingLabels []MissingLabel
 	// Triage is its triage queue: every open issue with its triage label, oldest first, whatever other labels it has.
 	// None of it is work left, and Auto never starts any of it.
-	Triage []TriageIssue
+	Triage []ListedIssue
+	// Human and Waiting are its human and its waiting issues: every open issue with the label, oldest first, whatever other
+	// labels it has and wherever it is among sub-issues; one with both is in Waiting alone (config.Labels.Aside). None of
+	// either is work left.
+	Human, Waiting []ListedIssue
 	// Pulls are its open pull requests, newest first, read on the same pass. None of it is work left, and Auto never
 	// starts any of it. PullsErr is why they couldn't be read (Pulls is empty then): it says nothing of the rest of the
 	// queue, and a queue that couldn't be read still has its Pulls.
@@ -78,11 +82,12 @@ type Queue struct {
 // last one that was.
 func (q Queue) Known(err error) bool { return err == nil || !q.ReadAt.IsZero() }
 
-// TriageIssue is one issue of the triage queue. Mine: the login gh is signed in as on the Mac opened it or is assigned
+// ListedIssue is one issue of the triage queue, or a human or waiting issue. Mine: the login gh is signed in as on the Mac opened it or is assigned
 // to it; false for every issue when that login isn't known.
-type TriageIssue struct {
+type ListedIssue struct {
 	Issue
-	Mine bool
+	Mine      bool
+	CreatedAt time.Time
 }
 
 // Kinds of queue item.
@@ -113,6 +118,14 @@ type ghUser struct {
 }
 
 func (is ghIssue) has(label string) bool { return slices.Contains(is.Labels, ghLabel{label}) }
+
+// aside is whether it is a human or a waiting issue, as config.Labels.Aside says: no job starts on one. GitHub has one
+// label for a name in any case, and nothing warns of one set in another case than GitHub's.
+func (is ghIssue) aside(l config.Labels) (role, label string) {
+	return l.Aside(func(label string) bool {
+		return slices.ContainsFunc(is.Labels, func(on ghLabel) bool { return strings.EqualFold(on.Name, label) })
+	})
+}
 
 func (is ghIssue) assignedTo(login string) bool { return slices.Contains(is.Assignees, ghUser{login}) }
 
@@ -178,7 +191,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		// The reads beside it may have found that gh is signed in as someone else since: it is remembered otherwise.
 		me, userErr = github.Login(ctx)
 	}
-	// Without "only assigned to me" the login only says which triage issues are Mine: none is, until a later read.
+	// Without "only assigned to me" the login only says which listed issues are Mine: none is, until a later read.
 	if userErr != nil && (r.OnlyAssignedToMe || github.IsRateLimit(userErr)) {
 		return Queue{}, userErr
 	}
@@ -203,8 +216,15 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 	t.places = Places(t.nodes())
 	q := Queue{Started: started}
 	for _, is := range list {
+		listed := ListedIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me), is.CreatedAt}
 		if is.has(r.Labels.Triage) {
-			q.Triage = append(q.Triage, TriageIssue{Issue{Number: is.Number, Title: is.Title}, is.isFor(me)})
+			q.Triage = append(q.Triage, listed)
+		}
+		switch role, _ := is.aside(r.Labels); role {
+		case config.AsideHuman:
+			q.Human = append(q.Human, listed)
+		case config.AsideWaiting:
+			q.Waiting = append(q.Waiting, listed)
 		}
 	}
 	tickets := map[int][]int{} // each spec's open sub-issues, oldest first
@@ -214,7 +234,7 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		}
 	}
 	// The specs that could be picked, whether or not they have the ready label themselves, with their ready tickets, and
-	// the blockers to read: every ready ticket of theirs (buildable says why), and every issue that could go in a group
+	// the blockers to read: every ready ticket of theirs that isn't a human or waiting issue (buildable says why), and every issue that could go in a group
 	// by itself (blockedBecause), all side by side. A spec still in the triage queue stays there.
 	var specs []ghIssue
 	ready := map[int][]int{} // each of specs' ready tickets, oldest first
@@ -230,9 +250,11 @@ func readQueue(ctx context.Context, r config.Repo, skipped []int) (Queue, error)
 		for _, n := range tickets[is.Number] {
 			if t.open[n].has(r.Labels.Ready) {
 				ready[is.Number] = append(ready[is.Number], n)
+				if t.aside(n) == "" {
+					toRead = append(toRead, n)
+				}
 			}
 		}
-		toRead = append(toRead, ready[is.Number]...)
 	}
 	slices.Sort(toRead)
 	if err := t.readBlockers(slices.Compact(toRead)); err != nil {
@@ -458,11 +480,22 @@ type tracker struct {
 	blockers map[int][]int    // issue -> its open blockers, as read so far
 }
 
+// aside says that open issue n is a human or waiting issue, naming its label, or is "".
+func (t *tracker) aside(n int) string {
+	role, label := t.open[n].aside(t.repo.Labels)
+	if role == "" {
+		return ""
+	}
+	return "has the " + role + " label " + label
+}
+
 // unavailable says why an open issue or spec can't be picked, or is "" when it can (its blockers aside).
 func (t *tracker) unavailable(is ghIssue) string {
-	l := t.repo.Labels
+	if why := t.aside(is.Number); why != "" {
+		return why
+	}
 	switch {
-	case is.has(l.InProgress):
+	case is.has(t.repo.Labels.InProgress):
 		return "is in progress"
 	case slices.Contains(t.skipped, is.Number):
 		return "is skipped"

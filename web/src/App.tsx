@@ -27,6 +27,7 @@ import {
   openTerminal,
   startJob,
   startReview,
+  startExplain,
   startTriage,
   unskipItem,
   type Window,
@@ -396,6 +397,9 @@ export function App() {
   // triage is Start triage: the issue's triage terminal (the one open already, if any), shown like a blank terminal.
   const triage = (repo: string, issue: number, worker?: string) =>
     act(() => startTriage(repo, issue, worker), showNew);
+  // explain is Explain: the issue's explain terminal, in the same way.
+  const explain = (repo: string, issue: number, list: "human" | "waiting", worker?: string) =>
+    act(() => startExplain(repo, issue, list, worker), showNew);
   // review is Review, or with fix Review & fix: the pull request's review terminal, in the same way.
   const review = (repo: string, pullRequest: number, fix: boolean, worker?: string) =>
     act(() => startReview(repo, pullRequest, fix, worker), showNew);
@@ -699,6 +703,7 @@ export function App() {
                             onCreateLabel={label}
                             onOpenTerminal={openBlank}
                             onTriage={triage}
+                            onExplain={explain}
                             onReview={review}
                             onShowTerminal={(id) => showKey(`term:${id}`)}
                             onShowJob={showKey}

@@ -35,17 +35,30 @@ func (e BadKind) Error() string {
 	return fmt.Sprintf("a blank terminal is %q or %q, not %q", state.TermShell, state.TermClaude, e.Kind)
 }
 
-// BadTriage is a triage terminal asked for wrongly: a negative issue number, or a shell (a triage terminal is claude).
-type BadTriage struct {
-	Issue int
-	Kind  string
+// BadIssueTerminal is a triage or explain terminal asked for wrongly: a negative issue number, a shell (either is
+// claude), or to explain no issue, or one that is neither human nor waiting.
+type BadIssueTerminal struct {
+	Issue         int
+	Kind, Explain string
 }
 
-func (e BadTriage) Error() string {
-	if e.Issue < 0 {
-		return fmt.Sprintf("no issue #%d: a triage terminal's issue is a positive number", e.Issue)
+func (e BadIssueTerminal) Error() string {
+	switch {
+	case !canExplain(e.Explain):
+		return fmt.Sprintf("an explain terminal is for a %s or %s issue, not %q", config.AsideHuman, config.AsideWaiting, e.Explain)
+	case e.Issue < 0:
+		return fmt.Sprintf("no issue #%d: a terminal's issue is a positive number", e.Issue)
+	case e.Explain != "" && e.Issue == 0:
+		return "an explain terminal needs an issue"
+	case e.Explain != "":
+		return fmt.Sprintf("a %s terminal can't be an explain terminal: that is a %s terminal", e.Kind, state.TermClaude)
 	}
 	return fmt.Sprintf("a %s terminal can't be a triage terminal: triage runs in a %s terminal", e.Kind, state.TermClaude)
+}
+
+// canExplain is whether explain is one a terminal can have (state.Terminal's Explain), "" included.
+func canExplain(explain string) bool {
+	return explain == "" || explain == config.AsideHuman || explain == config.AsideWaiting
 }
 
 // NoTerminal is a blank terminal id the state file doesn't have.
@@ -54,17 +67,19 @@ type NoTerminal struct{ ID string }
 func (e NoTerminal) Error() string { return "no blank terminal " + e.ID }
 
 // TerminalOpening is a blank terminal to open: its repo, its kind (state.TermShell or state.TermClaude) and the worker it
-// opens on ("" the Mac), with the issue of a triage terminal, or the pull request of a review terminal
+// opens on ("" the Mac), with the issue of a triage terminal, or of an explain terminal and the
+// list it is opened from (state.Terminal's Explain), or the pull request of a review terminal
 // and whether that one also fixes what it finds (Review & fix).
 type TerminalOpening struct {
 	Repo, Kind, Worker string
 	Issue, PullRequest int
+	Explain            string
 	Fix                bool
 }
 
 // OpenTerminal opens a blank terminal on the Mac (worker "") or on the worker with that alias, through its
 // machine (internal/machine): Begin's gate, then the shell in the repo's checkout (no worktree, no branch), or claude
-// without the job hooks, with no prompt and Remote Control on under its window name (a triage terminal's aside,
+// without the job hooks, with no prompt and Remote Control on under its window name (a triage or explain terminal's aside,
 // and a review terminal's, below), in a worktree of its own: term-<id4> on the branch code-factory/term-<id4>, from the machine's base
 // (terminalDir), then Open, through code-factory's launcher. A gate that refuses (on this Mac, a repo folder that is
 // missing; on a worker, its readiness check) or a worktree that can't be made is Refused, with nothing opened; when
@@ -74,10 +89,11 @@ type TerminalOpening struct {
 // a WorkerNotReady. On a cloud worker it reaches GitHub through a grant of its own, as a job does:
 // placed before its checkout or worktree, and revoked, with its folder removed, when it ends or fails to open.
 //
-// With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>. An issue has at most
-// one open, on any machine: while one runs, it is returned and nothing new opens. Its name (window.TerminalName) may be
+// With an issue (above 0) it is a triage terminal: claude, whose first prompt is /triage <issue>; or, with Explain too, an
+// explain terminal, whose first prompt is code-factory's own explain-issue. An issue has at most one of the two
+// open, on any machine: while one runs, it is returned and nothing new opens. Its name (window.TerminalName) may be
 // another's too: a terminal is told apart by its id, never by its name. In a repo set to "only assigned to me", an issue
-// that is nobody's is assigned to you once its terminal is open (assignTriaged).
+// that is nobody's is assigned to you once its triage terminal is open (assignTriaged); an explain terminal assigns nobody.
 //
 // With a pull request (above 0) it is a review terminal, one at a time in the same way: the pull request is read again
 // (readForReview, which refuses what can't be reviewed), and its worktree has the pull request's own branch checked out
@@ -92,8 +108,8 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 	if kind != state.TermShell && kind != state.TermClaude {
 		return state.Terminal{}, BadKind{kind}
 	}
-	if issue < 0 || (issue > 0 && kind != state.TermClaude) {
-		return state.Terminal{}, BadTriage{Issue: issue, Kind: kind}
+	if issue < 0 || (issue > 0 && kind != state.TermClaude) || !canExplain(o.Explain) || (o.Explain != "" && issue == 0) {
+		return state.Terminal{}, BadIssueTerminal{Issue: issue, Kind: kind, Explain: o.Explain}
 	}
 	if o.PullRequest < 0 || (o.PullRequest > 0 && (kind != state.TermClaude || issue > 0)) || (o.Fix && o.PullRequest == 0) {
 		return state.Terminal{}, BadReview{PullRequest: o.PullRequest, Issue: issue, Kind: kind, Fix: o.Fix}
@@ -102,15 +118,15 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		return state.Terminal{}, err
 	}
 	if issue > 0 {
-		// One at a time for the issue, so two Start triage clicks at once can't both find none open; other issues' open
+		// One at a time for the issue, so two clicks at once, Explain and Start triage too, can't both find none open; other issues' open
 		// alongside.
 		defer m.itemLock(repo.Name, issue)()
-		if t, ok := m.TriageTerminal(ctx, repo.Name, issue); ok {
+		if t, ok := m.IssueTerminal(ctx, repo.Name, issue); ok {
 			return t, nil
 		}
 	}
 	id := newID()
-	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Created: time.Now().UTC(), Issue: issue, PullRequest: o.PullRequest, Fix: o.Fix, Worker: worker}
+	t := state.Terminal{ID: id, Repo: repo.Name, Kind: kind, Created: time.Now().UTC(), Issue: issue, Explain: o.Explain, PullRequest: o.PullRequest, Fix: o.Fix, Worker: worker}
 	t.Name = window.TerminalName(t)
 	if o.PullRequest > 0 {
 		// One at a time for the pull request, as for an issue's triage.
@@ -126,7 +142,7 @@ func (m *Manager) OpenTerminal(ctx context.Context, o TerminalOpening) (state.Te
 		}
 	}
 	t, err := m.openNew(ctx, repo, t)
-	if err != nil || issue == 0 || !repo.OnlyAssignedToMe {
+	if err != nil || issue == 0 || o.Explain != "" || !repo.OnlyAssignedToMe {
 		return t, err
 	}
 	return m.assignTriaged(ctx, repo, t), nil
@@ -198,7 +214,7 @@ func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Termina
 	// Until it is on the list, its window is opening, so a state read in between doesn't list it as unknown.
 	m.markOpening(t.Name, true)
 	defer m.markOpening(t.Name, false)
-	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: t.PullRequest > 0 && !t.Fork && !t.Apart}) // the plugin is for Merge, which neither of those has
+	opened, err := begun.Open(ctx, machine.Opening{Name: t.Name, Dir: dir, Terminal: t.ID, Prompt: firstPrompt(t), Plugin: needsPlugin(t)})
 	if err != nil {
 		m.discardTerminal(ctx, t)
 		if st.gone() {
@@ -212,6 +228,12 @@ func (m *Manager) openNew(ctx context.Context, repo config.Repo, t state.Termina
 	}
 	t.PluginDir = opened.PluginDir
 	return m.keepTerminal(ctx, st, t, opened.Window)
+}
+
+// needsPlugin is whether t's session gets a command of code-factory's own plugin typed: an explain terminal's first
+// prompt, or Merge in a review terminal, which a fork's and one that is Apart don't have.
+func needsPlugin(t state.Terminal) bool {
+	return t.Explain != "" || t.PullRequest > 0 && !t.Fork && !t.Apart
 }
 
 // keepTerminal puts t, which st opened in window w, on the state file's list; when it can't, or its worker was removed
@@ -266,7 +288,7 @@ func (m *Manager) terminalDir(ctx context.Context, repo config.Repo, acct config
 		return fmt.Errorf("no shell opened: %w", err)
 	}
 	begun, err := m.machineFor(t.Worker).Begin(ctx, machine.What{Kind: machine.KindOf(t.Kind), Repo: repo, Account: acct,
-		Model: m.Cfg.ModelFor(repo), Triage: t.Issue > 0})
+		Model: m.Cfg.ModelFor(repo), Triage: t.Issue > 0 && t.Explain == ""})
 	if err != nil {
 		return nil, "", refused(err)
 	}
@@ -322,8 +344,8 @@ func terminalUnreachable(worker string, err error) error {
 	return WorkerNotReady{Worker: worker, Msg: fmt.Sprintf("worker %s is unreachable: no terminal opened: %v", worker, err)}
 }
 
-// TriageTerminal is the triage terminal running for repo's issue, if one is.
-func (m *Manager) TriageTerminal(ctx context.Context, repo string, issue int) (state.Terminal, bool) {
+// IssueTerminal is the triage or explain terminal running for repo's issue, if one is.
+func (m *Manager) IssueTerminal(ctx context.Context, repo string, issue int) (state.Terminal, bool) {
 	ts := m.Terminals(ctx)
 	i := slices.IndexFunc(ts, func(t state.Terminal) bool { return t.Repo == repo && t.Issue == issue })
 	if i < 0 {
@@ -332,14 +354,14 @@ func (m *Manager) TriageTerminal(ctx context.Context, repo string, issue int) (s
 	return ts[i], true
 }
 
-// itemLock is the lock of one issue's triage terminal or one pull request's review terminal, with how many hold it or wait for it.
+// itemLock is the lock of one issue's triage or explain terminal or one pull request's review terminal, with how many hold it or wait for it.
 type itemLock struct {
 	mu sync.Mutex
 	n  int
 }
 
 // itemLock takes the lock of repo's issue or pull request n (GitHub numbers the two together), waiting while another
-// triage or review terminal for it opens, and returns what lets it go. itemMu is held only to find the lock, never
+// terminal for it opens, and returns what lets it go. itemMu is held only to find the lock, never
 // across the opening (a worker's clone, fetch and readiness check over ssh), so a terminal for another opens meanwhile.
 func (m *Manager) itemLock(repo string, n int) (unlock func()) {
 	key := fmt.Sprintf("%s#%d", repo, n)
@@ -365,7 +387,7 @@ func (m *Manager) itemLock(repo string, n int) (unlock func()) {
 	}
 }
 
-// markOpening marks a blank terminal's window name as opening, or no longer. It counts them: two triage or review
+// markOpening marks a blank terminal's window name as opening, or no longer. It counts them: two triage, explain or review
 // terminals of one name can open at once, and the first one done leaves the other's mark.
 func (m *Manager) markOpening(name string, on bool) {
 	m.openMu.Lock()

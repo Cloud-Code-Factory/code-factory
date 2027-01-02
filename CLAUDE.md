@@ -45,7 +45,7 @@ Those run on Linux. The `Mac tests` workflow (`.github/workflows/mac-tests.yml`)
 The public site's pages (Home, the product page at `/`, whose words are in `site/src/home.ts` and layout in `site/src/pages/index.astro`, Pricing, the product page at `/pricing/`, whose words are in `site/src/pricing.ts` and layout in `site/src/pages/pricing/index.astro`, and the docs pages in `site/src/content/docs/docs/`, served under `/docs/`; ADR 0004) describe what users see, so a PR that changes what users see updates the matching page in the same PR. Which page:
 
 - **Overview**: the main ideas, and the links by task. **Install**: requirements, installing, first launch. **Prepare your work**: the workflow plugin, adding and setting up a repo, labels, specs, tickets and triage.
-- **The queue**, **Jobs and sessions**, **Terminals** (blank, triage and review), **Merging**, **Accounts and usage**: each its own subject.
+- **The queue**, **Jobs and sessions**, **Terminals** (blank, triage, explain and review), **Merging**, **Accounts and usage**: each its own subject.
 - **Using the console**: the side panel, windows, images, installing it, phones, push notifications.
 - **Remote access**: the levels, turning it on, links and tokens, passkeys, what a remote device can do. **Cloudflare Tunnel** and **Wall display**: each its own subject.
 - **Workers**: what one is and whether to add one. **Add a worker**: setup, tools, capacity. **Where jobs run**: a repo's workers and tools, slots, Auto's choice, the By hand on menu. **Worker sign-ins and security**: GitHub and Claude there, and what a worker holds. **Worker troubleshooting**: its states, problems, warnings and readiness. **Fly Sprites**: their setup.

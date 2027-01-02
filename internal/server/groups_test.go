@@ -189,7 +189,7 @@ func TestIssueGroupsLeaveOutWhatIsntAvailable(t *testing.T) {
 	testharness.Parallel(t)
 	spec := ready(1)
 	spec.SubIssues = []int{2, 3}
-	issues := []testharness.Issue{spec, ready(2), ready(3), ready(4, "in-progress"), ready(5, "waiting"),
+	issues := []testharness.Issue{spec, ready(2), ready(3), ready(4, "in-progress"), ready(5, "blocked"),
 		{Number: 6, Title: "Issue 6"}, ready(7), ready(8), ready(9), ready(10), ready(11), ready(12)}
 	issues[6].BlockedBy = []int{2}   // #7: blocked by a sub-issue
 	issues[7].BlockedBy = []int{4}   // #8: by a claimed issue
@@ -197,7 +197,7 @@ func TestIssueGroupsLeaveOutWhatIsntAvailable(t *testing.T) {
 	issues[9].BlockedBy = []int{6}   // #10: by one not ready
 	issues[10].BlockedBy = []int{10} // #11: by #10, held itself
 	s := issuesRepo(t, issues, testharness.Options{Repos: []testharness.Repo{{Name: "acme/widgets",
-		Folder: testharness.GitRepo(t), SkipLabels: []string{"waiting"}}}})
+		Folder: testharness.GitRepo(t), SkipLabels: []string{"blocked"}}}})
 	q, held := queueOf(t, s)
 	if got := groups(q); !equalGroups(got, [][]int{{12}}) {
 		t.Errorf("groups %v, want [[12]]", got)
@@ -205,7 +205,7 @@ func TestIssueGroupsLeaveOutWhatIsntAvailable(t *testing.T) {
 	want := []heldIssue{
 		{7, "Issue 7", "blocked by #2, which is a sub-issue of spec #1"},
 		{8, "Issue 8", "blocked by #4, which is in progress"},
-		{9, "Issue 9", "blocked by #5, which has the skip label waiting"},
+		{9, "Issue 9", "blocked by #5, which has the skip label blocked"},
 		{10, "Issue 10", "blocked by #6, which isn't labelled ready-for-agent"},
 		{11, "Issue 11", "blocked by #10, which is held out: blocked by #6, which isn't labelled ready-for-agent"},
 	}

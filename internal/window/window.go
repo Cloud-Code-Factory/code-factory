@@ -140,11 +140,13 @@ func CloseRule(t state.Terminal) machine.Rule {
 }
 
 // TerminalName is the name blank terminal t is given: <repo>-<kind>-<id4>, for a triage terminal
-// <repo>-triage-<issue>, or for a review terminal <repo>-review-<pull request>, with the repo shortened when the whole
+// <repo>-triage-<issue>, for an explain terminal <repo>-explain-<issue>, or for a review terminal <repo>-review-<pull request>, with the repo shortened when the whole
 // is too long for a window name.
 func TerminalName(t state.Terminal) string {
 	_, repo, _ := strings.Cut(t.Repo, "/")
 	switch {
+	case t.Issue > 0 && t.Explain != "":
+		return tmux.WindowNameEnding(repo, fmt.Sprintf("-explain-%d", t.Issue))
 	case t.Issue > 0:
 		return tmux.WindowNameEnding(repo, fmt.Sprintf("-triage-%d", t.Issue))
 	case t.PullRequest > 0:
@@ -153,7 +155,7 @@ func TerminalName(t state.Terminal) string {
 	return tmux.WindowName(fmt.Sprintf("%s-%s-%s", repo, t.Kind, t.ID[:min(4, len(t.ID))]))
 }
 
-// SharedName is whether t's name can be another terminal's too: a triage or review terminal named for its issue or pull
+// SharedName is whether t's name can be another terminal's too: a triage, explain or review terminal named for its issue or pull
 // request, not its id. An unmarked window of that name is never taken for t's: windows of such terminals are always
 // marked, and one just made for a later terminal has no mark yet (tmux.NewWindow).
 func SharedName(t state.Terminal) bool {

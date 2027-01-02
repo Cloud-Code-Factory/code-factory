@@ -83,6 +83,6 @@ Written fresh here for `/code-factory:implement-issues`, with its tests against 
 fake `gh`: `issue-place.ts` (where each issue sits among sub-issues, by the rule code-factory's
 queue reads in `internal/tracker/places.go`, so the skill leaves out what a spec builds).
 
-Written fresh here for the implement skills, with its tests against the fake `gh`:
+Written fresh here for the implement skills, and used by explain-issue too, with its tests against the fake `gh`:
 `issue-context.ts` (an issue as a session reads it: trusted authors' text as is, an untrusted
 author's body quoted as data, untrusted authors' comments left out; `docs/agents/trust.md`).

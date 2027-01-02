@@ -162,6 +162,18 @@ test("implement-spec: builds only the tickets with the ready label, and leaves t
   assert.match(text, /`Closes #<spec>` \(only when every open ticket was built/);
 });
 
+test("implement-spec: leaves out human and waiting tickets, with what waits on them, by the labels it is passed", () => {
+  const text = skillText("implement-spec");
+  const flat = text.replace(/\s+/g, " ");
+  assert.match(frontmatter(text).description, /\[--human <label>\] \[--waiting <label>\]/);
+  assert.match(flat, /The dispatcher always passes both/);
+  assert.match(flat, /Without one, it is the label `docs\/agents\/triage-labels\.md` gives for it/);
+  assert.match(flat, /\*\*A human or waiting ticket is never built\*\*, even with the ready label/);
+  assert.match(flat, /A spec that has either label is held back whole: build none of its tickets/);
+  assert.match(flat, /same as the ready label doesn't count/);
+  assert.match(flat, /blocked by a ticket left out \(not ready, human or waiting, or with no trusted brief\), can't be built here/);
+});
+
 test("implement-spec: a spec with no tickets is built itself only when it has the ready label", () => {
   const text = skillText("implement-spec").replace(/\s+/g, " ");
   assert.match(text, /when it is the one ticket: build it only when it has the ready label/);

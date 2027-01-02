@@ -450,7 +450,7 @@ func TestWhichWindowIsIts(t *testing.T) {
 	}
 }
 
-// A blank terminal is named for its repo, kind and id; a triage terminal for its repo and issue, and a
+// A blank terminal is named for its repo, kind and id; a triage or explain terminal for its repo and issue, and a
 // review terminal for its repo and pull request, whole however long the repo's name is.
 func TestTerminalName(t *testing.T) {
 	long := "acme/" + strings.Repeat("widget-", 8) + "store"
@@ -458,17 +458,20 @@ func TestTerminalName(t *testing.T) {
 		repo, kind string
 		issue, pr  int
 		want       string
+		explain    string
 	}{
-		{"acme/widgets", state.TermClaude, 0, 0, "widgets-claude-abcd"},
-		{"acme/widgets", state.TermShell, 0, 0, "widgets-shell-abcd"},
-		{"acme/widgets", state.TermClaude, 9, 0, "widgets-triage-9"},
-		{"acme/wid.gets", state.TermClaude, 9, 0, "wid-gets-triage-9"},
-		{long, state.TermClaude, 9, 0, "widget-widget-widget-widget-wid-triage-9"},
-		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widget-triage-12345"},
-		{"acme/widgets", state.TermClaude, 0, 20, "widgets-review-20"},
-		{long, state.TermClaude, 0, 12345, "widget-widget-widget-widget-review-12345"},
+		{"acme/widgets", state.TermClaude, 0, 0, "widgets-claude-abcd", ""},
+		{"acme/widgets", state.TermShell, 0, 0, "widgets-shell-abcd", ""},
+		{"acme/widgets", state.TermClaude, 9, 0, "widgets-triage-9", ""},
+		{"acme/widgets", state.TermClaude, 9, 0, "widgets-explain-9", "human"},
+		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widge-explain-12345", "waiting"},
+		{"acme/wid.gets", state.TermClaude, 9, 0, "wid-gets-triage-9", ""},
+		{long, state.TermClaude, 9, 0, "widget-widget-widget-widget-wid-triage-9", ""},
+		{long, state.TermClaude, 12345, 0, "widget-widget-widget-widget-triage-12345", ""},
+		{"acme/widgets", state.TermClaude, 0, 20, "widgets-review-20", ""},
+		{long, state.TermClaude, 0, 12345, "widget-widget-widget-widget-review-12345", ""},
 	} {
-		got := window.TerminalName(state.Terminal{ID: "abcd1234", Repo: c.repo, Kind: c.kind, Issue: c.issue, PullRequest: c.pr})
+		got := window.TerminalName(state.Terminal{ID: "abcd1234", Repo: c.repo, Kind: c.kind, Issue: c.issue, Explain: c.explain, PullRequest: c.pr})
 		if got != c.want || len(got) > 40 {
 			t.Errorf("TerminalName(%q, %q, issue %d, pull request %d) = %q, want %q", c.repo, c.kind, c.issue, c.pr, got, c.want)
 		}
